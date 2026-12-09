@@ -10,7 +10,7 @@ TEST = "receiptbench/results-test"
 DATASET = PROD
 RUNS = "runs.jsonl"
 # The one place to bump the CLI version people install. Must be a tag or a full commit SHA, never a branch.
-CLI_REF = "cli-v0.2.2"
+CLI_REF = "cli-v0.2.3"
 GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli"
 
 

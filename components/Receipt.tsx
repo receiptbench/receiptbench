@@ -38,7 +38,7 @@ export function Receipt({ run }: { run: Run }) {
     .join(", ");
   const groups: Row[][] = [
     [
-      ["Rig", hardwareLabel(hw.hardware_class)],
+      ["Rig", hardwareLabel(hw.hardware_class, hw.gpus)],
       ["Engine", [engineLabel(sw.engine), sw.engine_version].filter(Boolean).join(" ")],
       ["Quant", run.quant],
     ],

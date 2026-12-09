@@ -8,10 +8,12 @@ export const HARDWARE: Record<HardwareClass, { label: string; family: Family }> 
   "rtx-3090": { label: "RTX 3090", family: "rtx" },
   "rtx-3090-2x": { label: "2x RTX 3090", family: "rtx" },
   "rtx-3090-4x": { label: "4x RTX 3090", family: "rtx" },
+  "rtx-4070-ti": { label: "RTX 4070 Ti", family: "rtx" },
   "rtx-4080": { label: "RTX 4080", family: "rtx" },
   "rtx-4090": { label: "RTX 4090", family: "rtx" },
   "rtx-4090-2x": { label: "2x RTX 4090", family: "rtx" },
   "rtx-4090-4x": { label: "4x RTX 4090", family: "rtx" },
+  "rtx-5070-ti": { label: "RTX 5070 Ti", family: "rtx" },
   "rtx-5080": { label: "RTX 5080", family: "rtx" },
   "rtx-5090": { label: "RTX 5090", family: "rtx" },
   "rtx-5090-2x": { label: "2x RTX 5090", family: "rtx" },
@@ -57,7 +59,11 @@ export const ENGINES: Record<string, string> = {
   other: "Other",
 };
 
-export function hardwareLabel(c: string) {
+export function hardwareLabel(c: string, gpus?: string[]) {
+  if (c === "custom" && gpus?.length) {
+    const clean = gpus[0].replace(/^(?:NVIDIA GeForce |NVIDIA |AMD Radeon |AMD )/i, "").trim();
+    if (clean) return gpus.length > 1 ? `${gpus.length}x ${clean}` : clean;
+  }
   return HARDWARE[c as HardwareClass]?.label ?? c;
 }
 

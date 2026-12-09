@@ -120,7 +120,7 @@ export function ReceiptDrawer({
               <Badge level={run.cert_level} />
             </div>
             <p className="mt-1 text-sm text-muted">
-              {hardwareLabel(run.hardware.hardware_class)} · {engineLabel(run.software.engine)} · {run.quant} · {day(run.submitted_at)}
+              {hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)} · {engineLabel(run.software.engine)} · {run.quant} · {day(run.submitted_at)}
             </p>
           </div>
           <button
@@ -183,7 +183,7 @@ export function ReceiptDrawer({
                 </dl>
                 <hr className="paper-rule" />
                 <dl className="space-y-1">
-                  <PaperLeader k="Rig" v={hardwareLabel(run.hardware.hardware_class)} />
+                  <PaperLeader k="Rig" v={hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)} />
                   <PaperLeader k="Engine" v={[engineLabel(run.software.engine), run.software.engine_version].filter(Boolean).join(" ")} />
                   <PaperLeader k="Quant" v={run.quant} />
                   <PaperLeader k="Model rev" v={shortSha(run.model_revision, 12)} />

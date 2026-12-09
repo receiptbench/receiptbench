@@ -38,13 +38,13 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             url, ids = capture.check_openai_endpoint("http://localhost:8000")
         self.assertEqual(url, "http://localhost:8000/v1/models")
         self.assertEqual(ids, ["qwen3:32b"])
-        self.assertEqual(m.call_args[0][0].full_url, "http://localhost:8000/v1/models")
+        self.assertEqual(m.call_args_list[0][0][0].full_url, "http://localhost:8000/v1/models")
 
         with patch("urllib.request.urlopen", return_value=_FakeResp({"data": []})) as m2:
             url2, ids2 = capture.check_openai_endpoint("http://localhost:8000/v1/")
         self.assertEqual(url2, "http://localhost:8000/v1/models")
         self.assertEqual(ids2, [])
-        self.assertEqual(m2.call_args[0][0].full_url, "http://localhost:8000/v1/models")
+        self.assertEqual(m2.call_args_list[0][0][0].full_url, "http://localhost:8000/v1/models")
 
     def test_check_openai_endpoint_fails_fast(self):
         with patch("urllib.request.urlopen", side_effect=OSError("Connection refused")):
@@ -77,7 +77,8 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         )
         answers = iter(["", "Q4_K_M", "stock air"])
         sha = "b" * 40
-        with patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8080", ["qwen3-32b.gguf"])), \
+        with patch.object(capture, "inspect_local_processes", return_value={}), \
+             patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8080", ["qwen3-32b.gguf"])), \
              patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8080/v1/models", "model_ids": ["qwen3-32b.gguf"], "engine": "llamacpp", "context_window": 32768}), \
              patch.object(capture, "search_hf_models", return_value=["Qwen/Qwen3-32B", "unsloth/Qwen3-32B-GGUF"]), \
              patch.object(capture, "resolve_hf_revision", return_value=sha):
@@ -174,6 +175,55 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertTrue(res["available"])
         self.assertEqual(res["source"], "netstat")
         self.assertEqual(res["ports"], [8000, 11434])
+
+    def test_infer_quant_patterns(self):
+        self.assertEqual(capture.infer_quant("Qwen3-32B-UD-Q4_K_XL.gguf"), "UD-Q4_K_XL")
+        self.assertEqual(capture.infer_quant("model-Q4_K_M.gguf"), "Q4_K_M")
+        self.assertEqual(capture.infer_quant("DeepSeek-V3-FP8"), "FP8")
+        self.assertEqual(capture.infer_quant("EXL3-3.0bpw"), "EXL3-3.0bpw")
+        self.assertEqual(capture.infer_quant("Qwen3-32B-AWQ-4bit"), "AWQ-4bit")
+        self.assertIsNone(capture.infer_quant("qwen4-35b-a3b-abliterated"))
+
+    def test_read_gguf_quant_binary_header(self):
+        import struct
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as tf:
+            # GGUF v3 header: magic, version=3, n_tensors=0, n_kv=1, key="general.file_type", type=4(uint32), val=15(Q4_K_M)
+            key = b"general.file_type"
+            tf.write(b"GGUF")
+            tf.write(struct.pack("<IQQ", 3, 0, 1))
+            tf.write(struct.pack("<Q", len(key)) + key)
+            tf.write(struct.pack("<II", 4, 15))
+            path = Path(tf.name)
+        try:
+            self.assertEqual(capture.read_gguf_quant(path), "Q4_K_M")
+        finally:
+            path.unlink(missing_ok=True)
+
+    def test_parse_engine_cmdline_llamaswap_and_llama_server(self):
+        swap = capture._parse_engine_cmdline(["llama-swap.exe", "-config", "C:\\secret\\config.yaml", "-listen", "0.0.0.0:8091"])
+        self.assertEqual(swap["ports"], [8091])
+        self.assertEqual(swap["engine"], "llamacpp")
+
+        srv = capture._parse_engine_cmdline([
+            "llama-server.exe", "--port", "5800", "-m", "C:\\models\\Qwen4-35B-A3B-abliterated-Mix-33G.gguf",
+            "--spec-type", "draft-mtp", "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
+            "-c", "65536", "-ngl", "99",
+        ])
+        self.assertEqual(srv["engine"], "llamacpp")
+        self.assertEqual(srv["ports"], [5800])
+        self.assertEqual(srv["quant"], "Mix-33G")
+        self.assertEqual(srv["context_window"], 65536)
+        self.assertEqual(srv["spec_decoding"], "mtp")
+        self.assertIn("--cache-type-k", srv["launch_args"])
+        self.assertIn("q8_0", srv["launch_args"])
+        self.assertNotIn("C:\\models\\Qwen4-35B-A3B-abliterated-Mix-33G.gguf", " ".join(srv["launch_args"]))
+
+    def test_detect_rtx_4070_ti_and_5070_ti(self):
+        with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 4070 Ti"}]):
+            self.assertEqual(capture.detect_hardware_class(1), "rtx-4070-ti")
+        with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 5070 Ti"}]):
+            self.assertEqual(capture.detect_hardware_class(1), "rtx-5070-ti")
 
 
 if __name__ == "__main__":

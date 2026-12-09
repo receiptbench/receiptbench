@@ -49,16 +49,28 @@ def _prompt_value(label, default="", choices=None, ask=input):
         return val
 
 
+def _is_loopback(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
+
 def _fill_run_args(args, ask=input, interactive=None):
-    """Auto-discover local server, served model, engine, context window, and HF suggestions; prompt only for gaps."""
+    """Auto-discover local server, engine, quant, context, spec decoding, launch args, and HF suggestions."""
     is_tty = sys.stdin.isatty() if interactive is None else interactive
     detected_models = []
     detected_engine = None
+    detected_version = None
+    detected_quant = None
     detected_ctx = None
+    detected_tp = None
+    detected_spec = None
+    detected_launch = []
+
+    proc = capture.inspect_local_processes() if not args.dry_run else {}
 
     if not args.base_url:
         if not args.dry_run:
-            found_url, detected_models = capture.discover_local_server()
+            found_url, detected_models = capture.discover_local_server(extra_ports=proc.get("ports", ()))
             if found_url:
                 args.base_url = found_url
                 print(f"Detected local OpenAI-compatible server at {found_url}", file=sys.stderr)
@@ -74,13 +86,37 @@ def _fill_run_args(args, ask=input, interactive=None):
             if info["model_ids"]:
                 detected_models = info["model_ids"]
             detected_engine = info.get("engine")
+            detected_version = info.get("engine_version")
+            detected_quant = info.get("quant")
             detected_ctx = info.get("context_window")
+            detected_tp = info.get("parallelism")
+            detected_spec = info.get("spec_decoding")
         except RuntimeError as e:
             sys.exit(str(e))
 
+        if _is_loopback(args.base_url) and proc:
+            detected_engine = detected_engine or proc.get("engine")
+            detected_quant = detected_quant or proc.get("quant")
+            detected_ctx = detected_ctx or proc.get("context_window")
+            detected_tp = detected_tp or proc.get("parallelism")
+            detected_spec = detected_spec or proc.get("spec_decoding")
+            detected_launch = proc.get("launch_args") or []
+
     if not getattr(args, "context_window", None) and detected_ctx:
         args.context_window = detected_ctx
-        print(f"Auto-detected --context-window {detected_ctx} from /v1/models", file=sys.stderr)
+        print(f"Auto-detected --context-window {detected_ctx}", file=sys.stderr)
+    if not getattr(args, "engine_version", "") and detected_version:
+        args.engine_version = detected_version
+        print(f"Auto-detected --engine-version {detected_version}", file=sys.stderr)
+    if not getattr(args, "parallelism", "") and detected_tp:
+        args.parallelism = detected_tp
+        print(f"Auto-detected --parallelism {detected_tp}", file=sys.stderr)
+    if getattr(args, "spec_decoding", "none") == "none" and detected_spec:
+        args.spec_decoding = detected_spec
+        print(f"Auto-detected --spec-decoding {detected_spec}", file=sys.stderr)
+    if not getattr(args, "launch_args", None) and detected_launch:
+        args.launch_args = detected_launch
+        print(f"Auto-detected redacted --launch-args ({len(detected_launch)} tokens)", file=sys.stderr)
 
     default_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
     if not args.model_repo:
@@ -111,14 +147,18 @@ def _fill_run_args(args, ask=input, interactive=None):
     if not args.engine:
         if detected_engine and detected_engine in ENGINES:
             args.engine = detected_engine
-            print(f"Auto-detected --engine {detected_engine} from /v1/models", file=sys.stderr)
+            print(f"Auto-detected --engine {detected_engine}", file=sys.stderr)
         elif is_tty:
             args.engine = _prompt_value("Engine", default="vllm", choices=ENGINES, ask=ask)
         else:
             sys.exit("Missing --engine (" + ", ".join(ENGINES) + ").")
 
     if not args.quant:
-        if is_tty:
+        detected_quant = detected_quant or capture.infer_quant(args.model_repo, args.served_model)
+        if detected_quant:
+            args.quant = detected_quant
+            print(f"Auto-detected --quant {detected_quant}", file=sys.stderr)
+        elif is_tty:
             args.quant = _prompt_value("Quant (e.g. FP8, Q4_K_M, EXL3-3.0bpw)", default="Q4_K_M", ask=ask)
         else:
             sys.exit("Missing --quant (e.g. FP8, Q4_K_M).")
