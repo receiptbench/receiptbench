@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -363,6 +364,25 @@ class DeviceFlowHardeningTests(unittest.TestCase):
                 return hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=out or io.StringIO()), sl
             except hub.SignInError as e:
                 return e, sl
+
+    def test_prompt_shows_time_left_from_expires_in_and_org_choice(self):
+        for expires, words in ((300, "You have 5 minutes"), (60, "You have 1 minute"), (600, "You have 10 minutes"), (45, "You have 45 seconds")):
+            dev = (200, dict(self.DEV[1], expires_in=expires))
+            buf = io.StringIO()
+            self.login([dev, (200, {"access_token": "T", "scope": "openid profile write-discussions"})], out=buf)
+            text = buf.getvalue()
+            self.assertIn(words, text, expires)
+            self.assertIn('pick "Do not grant access to any of your organizations", then click Authorize', text)
+            self.assertIn("Authorize does nothing until that option is picked", text)
+        self.assertEqual(hub._time_left(1), "You have 1 second")
+
+    def test_opener_ignores_proxy_environment_and_redirects(self):
+        handlers = hub._opener().handlers
+        proxies = [h for h in handlers if isinstance(h, urllib.request.ProxyHandler)]
+        self.assertEqual(proxies, [], "an empty ProxyHandler adds no proxy handler, so environment proxies are not used")
+        redirects = [h for h in handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+        self.assertTrue(redirects)
+        self.assertIsInstance(redirects[0], hub._NoRedirect)
 
     def test_scope_is_required_and_exact(self):
         ok = "openid profile write-discussions"

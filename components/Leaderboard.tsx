@@ -159,6 +159,7 @@ function Dropdown({ name, value, active, children, wide = false }: { name: strin
         type="button"
         className="ctl ctl-filter"
         data-active={active}
+        aria-label={name + ": " + value}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -272,6 +273,21 @@ function Tip({ text, label }: { text: string; label: string }) {
   );
 }
 
+function Cols({ moreMetrics }: { moreMetrics: boolean }) {
+  return (
+    <colgroup>
+      <col className="c-rank" />
+      <col className="c-model" />
+      <col className="c-cert" />
+      <col className="c-hw" />
+      <col className="c-engine col-wide" />
+      {SORTS.map((s) => <col key={s.key} className="c-metric" />)}
+      {moreMetrics ? EXTRA.map((x) => <col key={x.field} className="c-extra" />) : null}
+      <col className="c-compare" />
+    </colgroup>
+  );
+}
+
 function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: boolean; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
   return (
     <tr>
@@ -382,7 +398,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
     let raf = 0;
     const check = () => {
       raf = 0;
-      const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 0;
+      const top = 0; // the header scrolls away; the filter bar sticks to the top of the viewport
       const stuck = s.getBoundingClientRect().top < top - 0.5;
       if (stuck) bar.setAttribute("data-stuck", "");
       else bar.removeAttribute("data-stuck");
@@ -768,6 +784,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
               <div ref={headRef} className="head-stick" data-overflow={overflow}>
                 <div ref={headInnerRef}>
                   <table className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
+                    <Cols moreMetrics={moreMetrics} />
                     <thead>
                       <HeadRow clone moreMetrics={moreMetrics} state={state} onSort={sortBy} />
                     </thead>
@@ -777,6 +794,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
               {overflow && <span className="scroll-chevron" aria-hidden="true"><Icon name="chevron-right" /></span>}
               <div ref={scrollRef} className="table-scroll" data-overflow={overflow} role="region" aria-labelledby={tableId} tabIndex={overflow ? 0 : undefined}>
                 <table ref={tableRef} className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
+                  <Cols moreMetrics={moreMetrics} />
                   <caption id={tableId} className="sr-only">{countText}, ranked by {sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}</caption>
                   <thead className="sr-only-head" aria-hidden="true">
                     <HeadRow moreMetrics={moreMetrics} state={state} onSort={sortBy} />

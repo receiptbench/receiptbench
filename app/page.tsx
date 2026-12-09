@@ -33,18 +33,18 @@ export default async function Home() {
   const ranked = runs.filter((r) => isRanked(r.cert_level));
 
   return (
-    <div className="space-y-6 lg:space-y-2">
-      <div className="space-y-2">
-        <div className="grid items-start gap-4 xl:grid-cols-12 xl:gap-6">
-          <div className="xl:col-span-7">
-            <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] xl:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
-            <p className="mt-2 text-base text-muted">Open standard for local AI. Pinned tools, signed bundles, raw data you can check.</p>
-          </div>
-          <div className="xl:col-span-5">
-            <WhyThisExists variant="home" />
-          </div>
+    <div className="home-stack">
+      <div className="home-hero">
+        <div className="hero-title">
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] xl:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
+          <p className="mt-2 text-base text-muted">Open standard for local AI. Pinned tools, signed bundles, raw data you can check.</p>
         </div>
-        <TrustStrip runs={runs} />
+        <div className="hero-why">
+          <WhyThisExists variant="home" />
+        </div>
+        <div className="hero-trust">
+          <TrustStrip runs={runs} />
+        </div>
       </div>
 
       {ranked.length === 0 ? (

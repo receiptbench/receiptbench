@@ -40,7 +40,7 @@ The CLI detects the hardware class. Check the checklist it prints. If "Hardware 
 
 ## 5. Submit
 
-`--submit` signs in to Hugging Face with its browser device-code flow if you are not signed in yet. When the code appears, stop and let the person approve it in their browser. The bundle is then uploaded as a pull request to the dataset receiptbench/results, and the link is printed.
+`--submit` signs in to Hugging Face with its browser device-code flow if you are not signed in yet. When the code appears, stop and let the person approve it in their browser. Tell them: On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The sign-in is kept in memory only, so each submit asks for a fresh approval. The bundle is then uploaded as a pull request to the dataset receiptbench/results, and the link is printed.
 
 If the checklist shows a failed check, report it with its fix. Do not submit a bundle that failed integrity checks. Dry runs (`--dry-run`) are never submitted.
 

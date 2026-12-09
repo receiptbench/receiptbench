@@ -143,7 +143,7 @@ html {
   background: var(--bg);
   color: var(--ink);
   -webkit-text-size-adjust: 100%;
-  scroll-padding-top: calc(var(--header-h) + 16px);
+  scroll-padding-top: calc(var(--filterbar-h, 56px) + 16px);
 }
 
 body {
@@ -262,7 +262,7 @@ kbd,
 
   .filterbar {
     position: sticky;
-    top: var(--header-h);
+    top: 0;
     z-index: 20;
     margin-inline: -1rem;
     padding: 0.625rem 1rem;
@@ -390,7 +390,7 @@ kbd,
   }
   .head-stick {
     position: sticky;
-    top: calc(var(--header-h) + var(--filterbar-h, 0px));
+    top: var(--filterbar-h);
     z-index: 15;
     overflow: hidden;
     border: 1px solid var(--line);
@@ -668,7 +668,7 @@ kbd,
 
   .scroll-chevron {
     position: sticky;
-    top: calc(var(--header-h) + var(--filterbar-h, 0px) + 8px);
+    top: calc(var(--filterbar-h) + 8px);
     float: right;
     z-index: 16;
     display: inline-flex;
@@ -709,6 +709,7 @@ kbd,
   --good: #6fcf97; --bad: #f08a7e; --neutral: var(--muted); --good-tint: #14271d; --bad-tint: #2c1714;
   --receipt: #161a20;
   --fbar-h: 56px;
+  --filterbar-h: 56px;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]):not([data-theme="oled"]):not([data-theme="white"]) {
@@ -729,7 +730,7 @@ kbd,
 .header-row { height: 56px; }
 @media (min-width: 768px) { .header-row { height: 64px; } }
 
-.anchor, main h2[id] { scroll-margin-top: calc(var(--header-h, 0px) + var(--fbar-h) + 16px); }
+.anchor, main h2[id] { scroll-margin-top: calc(var(--filterbar-h) + 16px); }
 
 @media (pointer: coarse) {
   button, select, input, summary, .btn-ghost, .quickpick, .ctl { min-height: 44px; }
@@ -746,7 +747,7 @@ kbd,
   .results { overflow-anchor: none; }
   .filterbar {
     position: sticky;
-    top: var(--header-h, 0px);
+    top: 0;
     z-index: 20;
     margin-inline: 0;
     height: var(--fbar-h);
@@ -1051,7 +1052,7 @@ kbd,
 .ctl-filter .ctl-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fbar-search { min-width: 0; flex: 1 1 180px; }
 @media (min-width: 1280px) {
-  :root { --fbar-h: 48px; }
+  :root { --fbar-h: 48px; --filterbar-h: 48px; }
   .trust { padding-top: 0; padding-bottom: 0; }
   .quickpicks { margin-top: 4px; }
   .stable-slot { margin-top: 4px !important; }
@@ -1086,7 +1087,7 @@ kbd,
 }
 
 /* S7: 44px tap targets on phones and touch screens */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 1023px), (pointer: coarse) {
   .site-header a[href="/submit"] { min-height: 44px; }
   .trust a, [aria-labelledby="why-h"] a.prose-link, nav[aria-label="Breadcrumb"] a, .newest a, a.row-link, a.prose-link.font-mono {
     display: inline-flex; align-items: center; min-height: 44px; padding-block: 0;
@@ -1094,3 +1095,94 @@ kbd,
   .newest { min-height: 44px; }
   .tip-btn { width: 44px; height: 44px; margin: -12px; }
 }
+
+/* ===== v6 audit: sticky offsets, filter labels, phone hero meta, podium height ===== */
+/* S3/S5: hero grid. Phones: stacked. 1024-1279: Why card beside the trust row. 1280+: Why card beside the H1. */
+.home-stack { display: flex; flex-direction: column; gap: 8px; }
+.home-hero { display: grid; gap: 8px 16px; align-items: start; }
+@media (min-width: 1024px) {
+  .home-stack { gap: 0; }
+  .home-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 24px; }
+  .hero-title { grid-column: 1 / -1; }
+  .hero-why { align-self: center; }
+  .hero-trust { align-self: center; }
+}
+@media (min-width: 1280px) {
+  .home-hero { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 24px; }
+  .hero-title { grid-column: 1; grid-row: 1; }
+  .hero-why { grid-column: 2; grid-row: 1; }
+  .hero-trust { grid-column: 1 / -1; grid-row: 2; margin-top: 4px; }
+}
+@media (max-width: 1023px) {
+  .hero-why section { padding-block: 8px; }
+}
+/* S3: meta row wraps with gaps (no "·"), social links stay left aligned */
+.trust { gap: 6px 16px; }
+.trust-pins { gap: 0 16px; }
+.trust-pin-list { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
+.trust-pin-list > svg { flex: none; }
+.trust-pins > svg { margin-right: 8px; }
+.trust-social { margin-left: 0; }
+/* S3 nit: the About link is plain inline text, so it keeps the paragraph's line spacing; the 44px tap area comes from a pseudo element */
+.why-more { position: relative; display: inline; line-height: inherit; white-space: nowrap; }
+.why-more .why-arrow { display: inline-block; vertical-align: -2px; }
+@media (max-width: 1023px), (pointer: coarse) {
+  .why-more::after { content: ""; position: absolute; inset: -13px -6px; }
+}
+
+/* S4: the repeat-values table scrolls inside its card instead of widening the page */
+.repeat-table-scroll { max-width: 100%; overflow-x: auto; }
+/* S2: below 1366 the filter buttons show the value only (the "Hardware:" prefix stays in aria-label and title) */
+@media (max-width: 1365px) {
+  .fbar-d .ctl-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+}
+/* N2: reserve column widths so the sticky header clone and the body table match from first paint (font swap no longer moves columns) */
+@media (min-width: 1024px) {
+  .lb-table:not(.lb-dense) { table-layout: fixed; }
+  .lb-table:not(.lb-dense) .c-rank { width: 56px; }
+  .lb-table:not(.lb-dense) .c-model { width: 19%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 15.2%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 17%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 9.4%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 9.2%; }
+}
+@media (min-width: 1235px) {
+  .lb-table:not(.lb-dense) .c-model { width: 20.1%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 12.1%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 13.4%; }
+  .lb-table:not(.lb-dense) .c-engine { width: 13.1%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 7.7%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 7%; }
+}
+/* S3: phones and tablets. Harness pins flow inline with the other meta items; rows are 32px visually, the 44px tap area is a pseudo element */
+@media (max-width: 1023px) {
+  .trust { row-gap: 2px; column-gap: 16px; padding-block: 2px; }
+  .trust-pins { display: contents; }
+  .trust { column-gap: 12px; }
+  .trust-pins > svg { margin-right: -4px; align-self: center; }
+  .trust > span, .trust > a { min-height: 32px; }
+  .trust a, .trust a.prose-link.font-mono { position: relative; min-height: 32px; }
+  .trust a::after { content: ""; position: absolute; inset: -6px 0; }
+  .trust .social-btn { width: 32px; height: 32px; }
+}
+@media (max-width: 1023px) {
+  .trust-pin-list > svg { display: inline-block; vertical-align: -3px; margin-right: 8px; }
+  .trust-pin-list > span { display: inline; }
+  .trust-pin-list > span + span { margin-left: 12px; }
+}
+/* S3/S5: tighter vertical rhythm on phones so the podium starts higher */
+@media (max-width: 767px) {
+  main#main { padding-top: 0; }
+  .home-stack { gap: 4px; }
+  .home-hero { gap: 4px 16px; }
+  .results .quickpicks { margin-top: 2px; }
+  .results .stable-slot { margin-top: 4px; }
+}
+/* S3: under 420px the decorative pin icon is dropped so both pinned harnesses share one line */
+@media (max-width: 419px) {
+  .trust-pin-list { column-gap: 8px; }
+  .trust-pin-list > svg { display: none; }
+  .trust-pin-list > span + span { margin-left: 0; }
+}
+/* S3: keep the About link inline on touch screens too (the 44px tap area is the ::after box) */
+[aria-labelledby="why-h"] a.why-more { display: inline; min-height: 0; line-height: inherit; }

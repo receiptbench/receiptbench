@@ -16,6 +16,10 @@ cd cli && python3 -m unittest discover -s tests
 
 Harnesses, run unmodified and pinned by commit: [harshilmathur/sparklab](https://github.com/harshilmathur/sparklab) and [SeraphimSerapis/tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), both MIT (see `third_party/`). ReceiptBench code is Apache-2.0. Results are CC-BY-4.0.
 
+## Signing in to submit
+
+`receiptbench run --submit` signs in to Hugging Face with a browser device-code flow. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The sign-in is kept in memory only, so each submit asks for a fresh approval.
+
 ## Security
 
 Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/receiptbench/receiptbench/security/advisories/new). See [SECURITY.md](SECURITY.md).

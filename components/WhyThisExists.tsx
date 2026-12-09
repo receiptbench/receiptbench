@@ -16,7 +16,7 @@ export function WhyThisExists({ headingLevel = "h2", variant = "about" }: { head
       <section aria-labelledby="why-h" className="rounded-xl border border-line bg-panel px-4 py-3 text-sm leading-5">
         <h2 id="why-h" className="inline font-semibold text-ink">Why this exists </h2>
         <p className="inline text-ink">No benchmark stayed the same for a week, so I built one that does: same tools, pinned by commit, signed bundles with raw data. The signature shows no edits after signing, not that the numbers are real. </p>
-        <Link href="/about" className="prose-link whitespace-nowrap">More on About <span aria-hidden="true">-&gt;</span></Link>
+        <Link href="/about" className="prose-link why-more">More on About <Icon name="arrow-right" size={14} className="why-arrow" /></Link>
       </section>
     );
   }

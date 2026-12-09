@@ -441,18 +441,53 @@ class TransientErrorTests(SentinelReauditTests):
             self.run_prod()
             self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid], status)
 
-    def test_three_transient_errors_close_the_pr_but_never_reject_it(self):
-        self.legit_prod_pr()
+    def test_repeated_transient_errors_never_strike_or_close_the_pr(self):
+        rid = self.legit_prod_pr()
 
         def down(*a, **k):
             raise ConnectionError("down")
         orig = self.api.hf_hub_download
         self.api.hf_hub_download = down
-        for _ in range(3):
-            self.run_prod()
+        for _ in range(4):
+            actions = self.run_prod()
+            self.assertTrue(any(a.get("errors") for a in actions), actions)
+            self.assertTrue(any(a.get("transient") for a in actions), actions)
         self.api.hf_hub_download = orig
-        self.assertEqual(self.prod.prs[1]["status"], "closed")
-        self.assertFalse(any("not accepted" in c for c in self.bodies(self.prod)))
+        self.assert_open_and_unpublished()
+        self.assertFalse(any("errors:" in c for c in self.bodies(self.prod)), self.bodies(self.prod))
+        self.run_prod()
+        self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid])
+
+    def test_transient_error_stops_the_pass_and_leaves_later_prs_untouched(self):
+        from test_bundle import make_bundle
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        for num, who in ((1, "alice"), (2, "bob")):
+            rid = str(uuid.uuid4())
+            p = self.tmp / (who + ".rbz")
+            make_bundle(p, Ed25519PrivateKey.generate(), submitter=who, run_id=rid, software={"engine": "vllm"}, submitted_at="2026-12-09T00:00:00+00:00", harness_version="0.1.0", quant="FP8")
+            self.put_pr(self.prod, num, "submissions/" + rid + ".rbz", p.read_bytes(), author=who)
+
+        def down(*a, **k):
+            raise ConnectionError("down")
+        self.api.hf_hub_download = down
+        self.run_prod()
+        self.assertEqual(self.prod.prs[1]["status"], "open")
+        self.assertEqual(self.prod.prs[2]["status"], "open")
+        self.assertEqual(rows_of(self.prod), [])
+        self.assertEqual(len([c for c in self.bodies(self.prod) if "errors:" in c]), 0)
+
+    def test_bot_main_exits_nonzero_on_transient_error(self):
+        self.legit_prod_pr()
+
+        def down(*a, **k):
+            raise ConnectionError("down")
+        self.api.hf_hub_download = down
+        with mock.patch.object(hub, "_hub") as h, mock.patch.object(hfbot, "hub_model_exists", lambda *a: True), mock.patch.object(hfbot, "load_registry", lambda *a: {}):
+            h.return_value.HfApi.return_value = self.api
+            with self.assertRaises(SystemExit) as cm:
+                hfbot.main(["--dataset", self.prod.repo])
+        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(self.prod.prs[1]["status"], "open")
 
     def test_malformed_bundle_is_still_rejected_and_closed(self):
         self.put_pr(self.test, 1, "submissions/test-junk.rbz", b"not a bundle at all")

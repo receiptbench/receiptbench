@@ -217,8 +217,8 @@ def _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_ma
     """Validate the candidate bundles of one pull request.
 
     Parse and validation errors reject and close the pull request. Transient errors (network, timeout, HTTP 429
-    and 5xx) are re-raised to the retry path in process_dataset, which counts them and closes the pull request
-    only after MAX_ERRORS in a row, so a hiccup on the Hub never rejects a legitimate submission.
+    and 5xx) are re-raised to process_dataset, which stops the run with an error exit without recording a strike
+    or closing anything, so the next scheduled run retries and a hiccup on the Hub never rejects a legitimate submission.
     """
     try:
         return _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
@@ -359,12 +359,18 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
         except Exception as e:
             stats["errors"] += 1
             log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__ + ": " + str(e)[:200]}))
+            if is_transient_error(e):
+                # A Hub or network hiccup says nothing about the bundle: no strike, no close. Stop this run with an
+                # error exit so the next scheduled run retries every open pull request.
+                stats["transient"] = 1
+                log(json.dumps({"dataset": dataset, "pr": pr.num, "aborted": "transient Hub error; pull requests left open, strike counts unchanged"}))
+                break
             if not dry_run:
                 _record_error(api, dataset, pr, bot, log)
     if deferred:
         log(json.dumps({"dataset": dataset, "deferred": deferred}))
     if stats["errors"]:
-        actions.append({"dataset": dataset, "errors": stats["errors"]})
+        actions.append({"dataset": dataset, "errors": stats["errors"], "transient": stats.get("transient", 0)})
     return actions
 
 
@@ -377,7 +383,7 @@ def _record_error(api, dataset, pr, bot, log):
         api.comment_discussion(dataset, pr.num, state_comment(n, head), repo_type="dataset")
         if n >= MAX_ERRORS:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
-                                         comment="Closed by the ReceiptBench bot: it failed " + str(n) + " times in a row. Open a new pull request with a fixed bundle.")
+                                         comment="Closed by the ReceiptBench bot after " + str(n) + " internal errors in a row while processing this pull request. This does not mean your bundle was rejected; ask a maintainer to reopen it.")
             log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "errored " + str(n) + " times"}))
     except Exception:
         pass
@@ -393,7 +399,7 @@ def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model
         log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "errored " + str(errs) + " times on this head"}))
         if not dry_run:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
-                                         comment="Closed by the ReceiptBench bot: it failed " + str(errs) + " times in a row on this version. Open a new pull request with a fixed bundle.")
+                                         comment="Closed by the ReceiptBench bot after " + str(errs) + " internal errors in a row while processing this version. This does not mean your bundle was rejected; ask a maintainer to reopen it.")
         return {"dataset": dataset, "pr": pr.num, "skipped": "too many errors", "evaluated": False}
     seen = trusted_markers(details, bot)
     m_sha = main_sha(api, dataset)
@@ -469,8 +475,12 @@ def main(argv=None):
     api = hub._hub().HfApi()
     errors = 0
     for d in datasets:
+        stop = False
         for a in process_dataset(api, d, dry_run=args.dry_run):
             errors += a.get("errors", 0)
+            stop = stop or bool(a.get("transient"))
+        if stop:
+            break
     if errors:
         sys.exit(1)
 

@@ -73,7 +73,7 @@ _OPENER = None
 def _opener():
     global _OPENER
     if _OPENER is None:
-        _OPENER = urllib.request.build_opener(_NoRedirect)
+        _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
     return _OPENER
 
 
@@ -155,6 +155,14 @@ def _positive_int(v, default):
     return n if n > 0 else default
 
 
+def _time_left(seconds):
+    """Human wording for the device code lifetime from the server's expires_in."""
+    if seconds < 60:
+        return "You have " + str(seconds) + (" second" if seconds == 1 else " seconds")
+    minutes = seconds // 60
+    return "You have " + str(minutes) + (" minute" if minutes == 1 else " minutes")
+
+
 def _clamp_interval(v):
     """Polling interval in seconds, kept between 5 and 60."""
     return max(MIN_POLL_INTERVAL, min(MAX_POLL_INTERVAL, _positive_int(v, MIN_POLL_INTERVAL)))
@@ -179,7 +187,8 @@ def _device_login(client_id, out=None):
             detail = ", " + info["error"]
         raise SignInError(f"Hugging Face did not start the device sign-in (HTTP {status}{detail})")
     interval = _clamp_interval(info.get("interval"))
-    deadline = time.monotonic() + _positive_int(info.get("expires_in"), 900)
+    expires_in = _positive_int(info.get("expires_in"), 900)
+    deadline = time.monotonic() + expires_in
     verify = info.get("verification_uri_complete") or info.get("verification_uri")
     if not isinstance(verify, str) or not verify.startswith(VERIFICATION_PREFIXES):
         raise SignInError("Hugging Face returned an unexpected verification address, so sign-in was stopped")
@@ -188,6 +197,8 @@ def _device_login(client_id, out=None):
         raise SignInError("Hugging Face returned no sign-in code")
     print("To sign in to Hugging Face, open " + _printable(verify) + " and enter the code " + _printable(user_code), file=out)
     print("ReceiptBench asks only for: openid, profile, write-discussions (open a pull request on the results dataset).", file=out)
+    print("On the Hugging Face screen, pick \"Do not grant access to any of your organizations\", then click Authorize. "
+          "Authorize does nothing until that option is picked. " + _time_left(expires_in) + ".", file=out)
     time.sleep(interval)
     while time.monotonic() < deadline:
         try:

@@ -19,7 +19,7 @@ Follow https://receiptbench.dev/agents.md exactly.
 1. Ask me for: the server URL, the HF model repo and its 40-character revision, the engine, the quant, and my cooling (and cable if this is a multi-box rig).
 2. Run: uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench run --submit ...with those values.
 3. Show me the validation checklist. If anything fails, tell me how to fix it and do not submit.
-4. When the Hugging Face sign-in code appears, stop and let me approve it in my browser. Never ask for or print tokens.
+4. When the Hugging Face sign-in code appears, stop and let me approve it in my browser. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The sign-in is kept in memory only, so each submit asks for a fresh approval. Never ask for or print tokens.
 5. Send me the pull request link.`;
 
 export default async function Submit() {
