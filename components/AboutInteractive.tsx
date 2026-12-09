@@ -66,7 +66,7 @@ const NETWORK_CALLS = [
 ];
 
 export function TrustLadderInteractive() {
-  const [selected, setSelected] = useState<Level>("valid");
+  const [selected, setSelected] = useState<Level>("submitted");
   const idx = LEVEL_ORDER.indexOf(selected);
   const meta = STAGE_META[selected];
   const info = LEVELS[selected];
