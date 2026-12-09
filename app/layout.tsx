@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { EasterEggs } from "@/components/EasterEggs";
 import { HeaderSize } from "@/components/HeaderSize";
 import { Icon } from "@/components/Icon";
@@ -127,6 +128,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </footer>
         <EasterEggs />
+        <Analytics />
       </body>
     </html>
   );
