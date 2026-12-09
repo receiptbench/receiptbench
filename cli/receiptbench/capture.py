@@ -46,10 +46,13 @@ def cuda_version():
 
 def clocks():
     out = sh(["nvidia-smi", "--query-gpu=index,clocks.sm,clocks.mem,clocks.max.sm,temperature.gpu,power.draw", "--format=csv,noheader,nounits"])
-    if out is None:
-        return {"at": now(), **unavailable("nvidia-smi not found")}
-    keys = ["index", "sm_mhz", "mem_mhz", "max_sm_mhz", "temp_c", "power_w"]
-    return {"at": now(), "available": True, "gpus": [dict(zip(keys, [_num(x.strip()) for x in line.split(",")])) for line in out.strip().splitlines()]}
+    if out is not None:
+        keys = ["index", "sm_mhz", "mem_mhz", "max_sm_mhz", "temp_c", "power_w"]
+        return {"at": now(), "available": True, "source": "nvidia-smi", "gpus": [dict(zip(keys, [_num(x.strip()) for x in line.split(",")])) for line in out.strip().splitlines()]}
+    amd = sh(["rocm-smi", "--showclocks", "--showtemp", "--showpower", "--json"])
+    if amd is not None:
+        return {"at": now(), "available": True, "source": "rocm-smi", "raw": amd[:4000]}
+    return {"at": now(), **unavailable("nvidia-smi/rocm-smi not found")}
 
 
 def link_state():
@@ -67,7 +70,18 @@ def listening_ports():
     out = sh(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"])
     if out is not None:
         return {"available": True, "source": "lsof", "ports": sorted({int(m.group(1)) for m in re.finditer(r":(\d+) \(LISTEN\)", out)})}
-    return unavailable("no ss or lsof")
+    out = sh(["netstat", "-ano", "-p", "tcp"])
+    if out is not None:
+        ports = sorted({
+            int(m.group(1))
+            for line in out.splitlines()
+            if "LISTENING" in line.upper()
+            for m in [re.search(r"^\s*TCP\s+\S+:(\d+)\s+", line, re.IGNORECASE)]
+            if m
+        })
+        if ports:
+            return {"available": True, "source": "netstat", "ports": ports}
+    return unavailable("no ss, lsof, or netstat")
 
 
 def gpu_processes():
@@ -108,21 +122,65 @@ def container_digest(name):
     return {"available": True, "container": name, "image": json.loads(ref), "image_id": image_id, "repo_digests": json.loads(digests) if digests else []}
 
 
+def _multi_tier(base, count):
+    if count >= 4:
+        return f"{base}-4x"
+    if count >= 2:
+        return f"{base}-2x"
+    return base
+
+
 def detect_hardware_class(nodes):
-    names = " ".join(g["name"] for g in gpus())
+    gpu_list = gpus()
+    count = len(gpu_list)
+    names = " ".join(g["name"] for g in gpu_list)
     upper = names.upper()
     if "GB10" in upper:
         return f"spark-{max(1, min(nodes, 4))}x"
     if "PRO" in upper and "BLACKWELL" in upper:
-        return "rtx-pro-blackwell"
-    for key, cls in [("5090", "rtx-5090"), ("4090", "rtx-4090"), ("3090", "rtx-3090")]:
+        return "rtx-pro-blackwell-2x" if count >= 2 else "rtx-pro-blackwell"
+    if "6000 ADA" in upper:
+        return "rtx-6000-ada"
+    if "A6000" in upper:
+        return "rtx-a6000"
+    if "H100" in upper:
+        return "h100"
+    if "L40S" in upper:
+        return "l40s"
+    for key, base in [("5090", "rtx-5090"), ("4090", "rtx-4090"), ("3090", "rtx-3090")]:
         if key in upper:
-            return cls
+            return _multi_tier(base, count)
+    if "5080" in upper:
+        return "rtx-5080"
+    if "4080" in upper:
+        return "rtx-4080"
+
     cpu = system()["cpu"]
-    for key, cls in [("M3 Ultra", "mac-m3-ultra"), ("M4 Max", "mac-m4-max"), ("M3 Max", "mac-m3-max"), ("M4 Pro", "mac-m4-pro")]:
-        if key in cpu:
+    cpu_upper = cpu.upper()
+    for key, cls in [
+        ("M4 ULTRA", "mac-m4-ultra"),
+        ("M4 MAX", "mac-m4-max"),
+        ("M4 PRO", "mac-m4-pro"),
+        ("M3 ULTRA", "mac-m3-ultra"),
+        ("M3 MAX", "mac-m3-max"),
+        ("M2 ULTRA", "mac-m2-ultra"),
+        ("M1 ULTRA", "mac-m1-ultra"),
+    ]:
+        if key in cpu_upper:
             return cls
-    return None
+    if "AI MAX+" in cpu_upper or "AI MAX 395" in cpu_upper or "STRIX HALO" in cpu_upper:
+        return "amd-strix-halo"
+
+    amd_out = (sh(["rocm-smi", "--showproductname"]) or "").upper()
+    if "MI300X" in amd_out:
+        return "amd-mi300x"
+    if "7900 XTX" in amd_out:
+        xtx_count = amd_out.count("7900 XTX")
+        return "amd-7900-xtx-2x" if xtx_count >= 2 else "amd-7900-xtx"
+    if "8060S" in amd_out or "STRIX" in amd_out:
+        return "amd-strix-halo"
+
+    return "custom"
 
 
 def hf_weight_hashes(repo, revision, timeout=20):

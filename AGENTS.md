@@ -7,7 +7,7 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 Nothing to install ahead of time. `uvx` fetches the CLI from git:
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.0#subdirectory=cli" receiptbench --version
+uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli" receiptbench --version
 ```
 
 ## 2. Collect the inputs
@@ -16,7 +16,7 @@ Check which local OpenAI-compatible server is running (the CLI auto-probes ports
 
 - the server URL (optional if running on a standard local port)
 - the Hugging Face model repo (optional `--revision`; omit to auto-resolve HEAD)
-- the engine (`vllm`, `sglang`, `llamacpp`, `mlx`, `other`) and the quant
+- the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `ollama`, `mlx`, `other`) and the quant
 - their cooling, and on multi-box rigs their cable
 
 Never ask for, read or print tokens or keys.
@@ -24,7 +24,7 @@ Never ask for, read or print tokens or keys.
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.0#subdirectory=cli" receiptbench run --submit \
+uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
@@ -35,7 +35,7 @@ This runs a fast preflight check (Hugging Face sign-in and `/v1/models` reachabi
 
 ## 4. Verify the hardware
 
-The CLI detects the hardware class. Check the checklist it prints. If "Hardware class recognized" fails, rerun with `--hardware-class` set to one of: spark-1x, spark-2x, spark-3x, spark-4x, rtx-3090, rtx-4090, rtx-5090, rtx-pro-blackwell, mac-m3-max, mac-m4-max, mac-m3-ultra, mac-m4-pro.
+The CLI detects the hardware class automatically (including multi-GPU RTX 3090/4090/5090, Apple Silicon, AMD Strix Halo / 7900 XTX / MI300X, DGX Spark, workstation GPUs, and `custom` fallback). Pass `--hardware-class` only if you want to override detection.
 
 ## 5. Submit
 
@@ -46,7 +46,7 @@ If the checklist shows a failed check, report it with its fix. Do not submit a b
 To submit a bundle made earlier:
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.0#subdirectory=cli" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent

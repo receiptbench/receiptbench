@@ -8,7 +8,7 @@ import math
 import re
 from datetime import datetime
 
-from .pins import HARDWARE_CLASSES
+from .pins import ENGINES, HARDWARE_CLASSES
 
 MAX_RESULT_BYTES = 64 * 1024
 MAX_NOTES = 1000
@@ -29,7 +29,6 @@ QUANT = re.compile(r"^[A-Za-z0-9._+-]{1,32}$")
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 TEST_RUN_ID = re.compile(r"^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$")
 VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$")
-ENGINES = ("vllm", "sglang", "llamacpp", "mlx", "other")
 SPEC = ("none", "ngram", "draft", "eagle", "mtp")
 METRIC_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "quality_score")
 REPEAT_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")
