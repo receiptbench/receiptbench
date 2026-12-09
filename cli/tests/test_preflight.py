@@ -290,6 +290,41 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("--repeats", cmd_q)
         self.assertIn("1", cmd_q)
 
+    def test_parse_qsfp_eeprom_and_docker_detection(self):
+        sample = """
+        Identifier                                : 0x11 (QSFP28)
+        Transceiver technology                    : Passive Copper
+        Length (Copper or Active cable)           : 1m
+        """
+        self.assertEqual(capture.parse_qsfp_eeprom(sample, speed_gbps=200), "QSFP28 200G Passive Copper DAC 1m")
+
+        docker_out = "my-vllm\tvllm/vllm-openai:latest\t0.0.0.0:8000->8000/tcp\npostgres\tpostgres:16\t5432/tcp\n"
+        with patch.object(capture, "sh", return_value=docker_out):
+            self.assertEqual(capture.detect_docker_container(port=8000), "my-vllm")
+
+    def test_low_parallel_warning_helper(self):
+        self.assertEqual(cli._low_parallel_warning(["-c", "65536", "-np", "2"]), 2)
+        self.assertIsNone(cli._low_parallel_warning(["-c", "65536", "-np", "8"]))
+
+    def test_retok_falls_back_to_hf_base_model_for_gguf_repos(self):
+        import urllib.error
+        from receiptbench import retok
+
+        def fake_open(url, timeout=60):
+            if "orcarouter/model-GGUF" in url and "tokenizer.json" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+            if "api/models/orcarouter/model-GGUF" in url:
+                return _FakeResp({"cardData": {"base_model": "Qwen/Qwen3-32B"}})
+            if "Qwen/Qwen3-32B/resolve/main/tokenizer.json" in url:
+                return _FakeResp({"version": "1.0"})
+            raise AssertionError("unexpected url " + url)
+
+        with patch("urllib.request.urlopen", side_effect=fake_open):
+            raw, src, err = retok.resolve_tokenizer_source("orcarouter/model-GGUF", "a" * 40)
+        self.assertIsNone(err)
+        self.assertIn("Qwen/Qwen3-32B@main", src)
+        self.assertIn("version", raw)
+
 
 if __name__ == "__main__":
     unittest.main()

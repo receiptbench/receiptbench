@@ -10,6 +10,31 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "v0-2-6",
+    version: "cli-v0.2.6",
+    date: "2026-12-09",
+    title: "Bundled tokenizers, GGUF base_model fallback, DGX Spark cluster auto-detect & TTFT noise fix",
+    scopes: ["cli", "standard", "site"],
+    items: [
+      {
+        scope: "cli",
+        text: "Bundled tokenizers directly in receiptbench[hub], added HF cardData.base_model fallback + --tokenizer-repo preflight for GGUF-only repos, and warned upfront when llama-server runs with -np < 4.",
+      },
+      {
+        scope: "cli",
+        text: "Added automatic DGX Spark cluster and container detection: detects --nodes (Ray / ConnectX-7 peers), --interconnect speed, QSFP EEPROM --cable via ethtool/mlxlink, and running Docker --container.",
+      },
+      {
+        scope: "standard",
+        text: "Scoped the 10% repeat-noise gate to throughput metrics (C1/C4/C8 tok/s) so sub-second KV-cache TTFT jitter no longer falsely fails tight runs.",
+      },
+      {
+        scope: "cli",
+        text: "Cleaned up --quick output to show integrity checks cleanly without noisy rank failures, and updated Certified ETA guidance for fast vs. ~30 tok/s CPU-offloaded rigs.",
+      },
+    ],
+  },
+  {
     id: "v0-2-5",
     version: "cli-v0.2.5 · Site",
     date: "2026-12-09",

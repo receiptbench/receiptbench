@@ -100,6 +100,38 @@ class BundleTests(unittest.TestCase):
         failed = [c["label"] for c in rep.checks if not c["ok"]]
         self.assertTrue(any("window" in lbl.lower() for lbl in failed), failed)
 
+    def test_ttft_jitter_does_not_fail_throughput_repeat_noise(self):
+        # Tight throughput repeats (~2% spread), wide KV-cache TTFT swing (150ms vs 600ms) -> still Harness-valid.
+        path = self.tmp / "ttft.rbz"
+        buf_d, buf_a = io.StringIO(), io.StringIO()
+        for buf, wl, scale in ((buf_d, "draftable", 100), (buf_a, "adversarial", 80)):
+            w = csv.DictWriter(buf, fieldnames=FIELDS)
+            w.writeheader()
+            for rep, (jit, ttft) in enumerate([(0.99, 600.0), (1.0, 150.0), (1.01, 390.0)], start=1):
+                for c in (1, 4, 8):
+                    w.writerow({"workload": wl, "concurrency": c, "repeat": rep, "window_s": MEASURE_SECONDS,
+                                "requests_ok": 10, "requests_err": 0, "aggregate_tok_s": round(scale * c * jit, 3),
+                                "ttft_p50_ms": ttft, "token_source": "usage"})
+        files = {"raw/draftable.csv": buf_d.getvalue().encode(), "raw/adversarial.csv": buf_a.getvalue().encode(),
+                 "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
+        s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
+        result = {
+            "run_id": "test", "submitter": "alice", "spec_version": SPEC_VERSION, "dry_run": False,
+            "signer_key_id": bundle.key_id(bundle.raw_public(self.key)),
+            "harnesses": {n: {"head": p["commit"], "clean": True} for n, p in HARNESSES.items()},
+            "model_repo": "org/model", "model_revision": "a" * 40,
+            "hardware": {"hardware_class": "rtx-4090", "cooling": "air"},
+            "metrics": {k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")},
+            "retokenized": {"match": True},
+            "provenance": {"clocks_before": {"available": True}, "clocks_after": {"available": True},
+                           "idle": {"listening": {"available": True}}, "kernel_errors": {"available": True, "lines": []},
+                           "weights": {"files": {"model.safetensors": "b" * 64}}},
+        }
+        files["result.json"] = json.dumps(result).encode()
+        bundle.write(files, path, self.key, "2026-12-09T00:00:00+00:00")
+        rep, _ = validate_members(bundle.read(path))
+        self.assertEqual(rep.level, "valid", [c for c in rep.checks if not c["ok"]])
+
     def test_self_verification_rejected(self):
         a = make_bundle(self.tmp / "a.rbz", self.key)
         b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="Alice")

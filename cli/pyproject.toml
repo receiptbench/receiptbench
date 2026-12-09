@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "receiptbench"
-version = "0.2.5"
+version = "0.2.6"
 description = "Run the ReceiptBench certification harnesses and write one signed bundle."
 readme = "README.md"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ dependencies = ["cryptography>=41"]
 
 [project.optional-dependencies]
 retok = ["tokenizers>=0.15"]
-hub = ["huggingface_hub>=1.20"]
+hub = ["huggingface_hub>=1.20", "tokenizers>=0.15"]
 
 [project.scripts]
 receiptbench = "receiptbench.cli:main"

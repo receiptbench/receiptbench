@@ -9,6 +9,7 @@ from .pins import (BUNDLE_FORMAT, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 MULTI_BOX = {"spark-2x", "spark-3x", "spark-4x"}
 LEVELS = ("submitted", "valid", "verified", "reference")
+THROUGHPUT_REPEAT_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks")
 
 
 class Report:
@@ -107,8 +108,8 @@ def check_rank(rep, r, members):
     add("Draftable and adversarial both ran", all(w in s["workloads"] for w in WORKLOADS))
     drift = [k for k in TOLERANCE if not _close(s.get(k), m.get(k))]
     add("Metrics recomputed from raw CSV match", bool(rows) and not drift, ", ".join(drift))
-    worst = max((spread(v) for v in s["repeat_values"].values() if v), default=0.0)
-    add("Repeat noise under 10%", worst <= NOISE_FAIL, f"worst {worst:.1%}" + (", flagged over 5%" if worst > NOISE_FLAG else ""))
+    worst = max((spread(s["repeat_values"].get(k) or []) for k in THROUGHPUT_REPEAT_KEYS), default=0.0)
+    add("Throughput repeat noise under 10%", worst <= NOISE_FAIL, f"worst {worst:.1%}" + (", flagged over 5%" if worst > NOISE_FLAG else ""))
     sources = [t for t in s["token_sources"] if t]
     add("Tokens from the API usage field", bool(sources) and all("usage" in t for t in sources), ", ".join(sources))
     retok = _dict(r.get("retokenized", {}))

@@ -198,11 +198,33 @@ def _step(num, total, msg, t0):
     print(f"[{num}/{total}] {msg} (elapsed {_fmt_elapsed(time.monotonic() - t0)})", file=sys.stderr, flush=True)
 
 
+def _low_parallel_warning(launch_args):
+    """Warn if llama-server was launched with -np < 4, which causes C8 queue timeouts."""
+    toks = list(launch_args or [])
+    for idx, t in enumerate(toks):
+        if t in ("-np", "--parallel") and idx + 1 < len(toks):
+            try:
+                slots = int(toks[idx + 1])
+                if slots < 4:
+                    return slots
+            except ValueError:
+                pass
+        if t.startswith("--parallel="):
+            try:
+                slots = int(t.split("=", 1)[1])
+                if slots < 4:
+                    return slots
+            except ValueError:
+                pass
+    return None
+
+
 def cmd_run(args):
     t0 = time.monotonic()
     is_quick = bool(getattr(args, "quick", False))
+    is_tty = sys.stdin.isatty()
     if is_quick and args.submit:
-        sys.exit("--quick is a local Tier 1 check (~2 min, unranked) and cannot be submitted to the leaderboard. Drop --quick for a Certified ranked run (~20-25 min).")
+        sys.exit("--quick is a local Tier 1 check (~2 min, unranked) and cannot be submitted to the leaderboard. Drop --quick for a Certified ranked run (~20-35 min).")
     if is_quick and args.dry_run:
         sys.exit("Pass either --quick or --dry-run, not both.")
     submit_user = None
@@ -215,24 +237,61 @@ def cmd_run(args):
             sys.exit(f"--submitter {args.submitter} does not match your Hugging Face sign-in ({submit_user}). The bot only accepts bundles whose submitter is the pull request author.")
         args.submitter = submit_user
     _fill_run_args(args)
+    port = urlparse(args.base_url).port
+    if not args.dry_run and _is_loopback(args.base_url):
+        cluster = capture.detect_cluster_info(port=port)
+        if args.nodes is None and cluster.get("nodes"):
+            args.nodes = cluster["nodes"]
+            print(f"Auto-detected --nodes {args.nodes} from cluster interconnect", file=sys.stderr)
+        if not args.interconnect and cluster.get("interconnect"):
+            args.interconnect = cluster["interconnect"]
+            print(f"Auto-detected --interconnect {args.interconnect}", file=sys.stderr)
+        if not args.cable and cluster.get("cable"):
+            args.cable = cluster["cable"]
+            print(f"Auto-detected --cable {args.cable}", file=sys.stderr)
+        if not args.container and cluster.get("container"):
+            args.container = cluster["container"]
+            print(f"Auto-detected --container {args.container}", file=sys.stderr)
+    nodes = args.nodes or 1
+    args.launch_args = redact_args(args.launch_args)
+    key = bundle.keygen(args.key)
+    signer = bundle.key_id(bundle.raw_public(key))
+    hw_class = args.hardware_class or capture.detect_hardware_class(nodes)
+    if hw_class and hw_class not in HARDWARE_CLASSES:
+        sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
+    if hw_class in ("spark-2x", "spark-3x", "spark-4x") and not args.cable and not is_quick and not args.dry_run and is_tty:
+        default_cable = f"QSFP {args.interconnect.split()[0]} DAC 1m" if args.interconnect else "QSFP 200G DAC 1m"
+        args.cable = _prompt_value("Cable (required for multi-box Check #11, e.g. QSFP 200G DAC 1m)", default=default_cable)
     if not args.dry_run:
         try:
             capture.check_chat_completion(args.base_url, args.served_model or args.model_repo)
         except RuntimeError as e:
             sys.exit(str(e))
         print(f"Chat preflight OK ({args.base_url}/chat/completions)", file=sys.stderr, flush=True)
-    args.launch_args = redact_args(args.launch_args)
-    key = bundle.keygen(args.key)
-    signer = bundle.key_id(bundle.raw_public(key))
-    hw_class = args.hardware_class or capture.detect_hardware_class(args.nodes)
-    if hw_class and hw_class not in HARDWARE_CLASSES:
-        sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
-    port = urlparse(args.base_url).port
+        low_np = _low_parallel_warning(args.launch_args)
+        if low_np is not None and not is_quick:
+            print(
+                f"Warning: server appears to run with -np {low_np} (parallel slots). "
+                "Certified C8 concurrency sends 8 parallel requests and may hit timeouts; consider -np 4 or -np 8.",
+                file=sys.stderr,
+                flush=True,
+            )
+    tokenizer_repo = getattr(args, "tokenizer_repo", "") or ""
+    if not args.dry_run and not is_quick:
+        tok_raw, tok_src, tok_err = retok.resolve_tokenizer_source(args.model_repo, args.revision, tokenizer_repo=tokenizer_repo)
+        if tok_raw is None:
+            print(f"Note: {tok_err}", file=sys.stderr, flush=True)
+            if is_tty and not tokenizer_repo:
+                picked_tok = input("Base HF repo for tokenizer.json (optional, Enter to skip): ").strip()
+                if picked_tok:
+                    tokenizer_repo = picked_tok
+        else:
+            print(f"Tokenizer preflight OK ({tok_src})", file=sys.stderr, flush=True)
     started = capture.now()
     if is_quick:
-        print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
+        print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2-3 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
     elif not args.dry_run:
-        print("Starting ReceiptBench Certified run (~20-25 min total).", file=sys.stderr, flush=True)
+        print("Starting ReceiptBench Certified run (~20-35 min on fast GPUs; longer on ~30 tok/s CPU-offloaded rigs).", file=sys.stderr, flush=True)
     harness_names = ("sparklab",) if is_quick else tuple(HARNESSES)
     total_steps = 2 if is_quick else 4
     _step(1, total_steps, "Fetching pinned sparklab harness..." if is_quick else "Fetching pinned harnesses (sparklab + tool-eval-bench)...", t0)
@@ -246,19 +305,25 @@ def cmd_run(args):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         if is_quick:
-            _step(2, 2, "Running sparklab quick check (1 repeat x C1/C4, 15s window, ~90s)...", t0)
+            _step(2, 2, "Running sparklab quick check (1 repeat x C1/C4, 15s window, ~2-3 min)...", t0)
             for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=True):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
         elif not args.dry_run:
             _step(2, 4, "Running sparklab throughput harness (3 repeats x C1/C4/C8, 45s window, ~16 min)...", t0)
             for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=False):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
-            _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~5-10 min)...", t0)
+            _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~10-40 min depending on tok/s)...", t0)
             for mode, p in harness.run_tool_eval(paths["tool-eval-bench"], args, out).items():
                 files[f"raw/tool-eval-{mode}.json"] = p.read_bytes()
                 tool_eval[mode] = _tool_eval_score(p)
             _step(4, 4, "Re-counting tokens, hashing weights, and signing bundle...", t0)
-            retokenized = retok.recount(args.base_url, args.served_model or args.model_repo, args.model_repo, args.revision)
+            retokenized = retok.recount(
+                args.base_url,
+                args.served_model or args.model_repo,
+                args.model_repo,
+                args.revision,
+                tokenizer_repo=tokenizer_repo or None,
+            )
         else:
             _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
     prov["clocks_after"] = capture.clocks()
@@ -333,7 +398,14 @@ def cmd_run(args):
     print(f"Finished in {_fmt_elapsed(time.monotonic() - t0)} -> {out_path}", file=sys.stderr, flush=True)
     print(out_path)
     rep, _ = validate_members(bundle.read(out_path))
-    _print_report(rep)
+    if is_quick:
+        for c in rep.checks:
+            if c["kind"] == "integrity":
+                mark = "PASS" if c["ok"] else "FAIL"
+                print(f"  {mark}  [integrity] {c['label']}")
+        print("Quick check complete (Tier 1, unranked; Certified rank checks skipped in --quick).")
+    else:
+        _print_report(rep)
     print("\n" + capture.format_markdown_receipt(result) + "\n", file=sys.stderr)
     if args.submit:
         submit_bundle(out_path, args.dataset, yes=args.yes)
@@ -549,13 +621,14 @@ def main(argv=None):
     r.add_argument("--model-repo", default="", help="HF repo id (optional: prompted interactively if omitted)")
     r.add_argument("--revision", default="", help="40-char HF commit sha (optional: auto-resolved from HF HEAD when omitted)")
     r.add_argument("--served-model", help="model name the server expects, if not the repo id (auto-detected from /v1/models)")
+    r.add_argument("--tokenizer-repo", default="", help="optional HF repo containing tokenizer.json (for GGUF repos without base_model metadata)")
     r.add_argument("--engine", default="", choices=["", *ENGINES])
     r.add_argument("--engine-version", default="")
     r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
     r.add_argument("--cooling", default="", help="the one field you type by hand")
     r.add_argument("--cable", default="", help="multi-box rigs only")
     r.add_argument("--hardware-class", choices=HARDWARE_CLASSES)
-    r.add_argument("--nodes", type=int, default=1)
+    r.add_argument("--nodes", type=int, default=None, help="number of nodes in multi-box clusters (auto-detected when omitted)")
     r.add_argument("--parallelism", default="")
     r.add_argument("--interconnect", default="")
     r.add_argument("--container", help="docker container name serving the model")
