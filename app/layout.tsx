@@ -5,6 +5,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { EasterEggs } from "@/components/EasterEggs";
 import { HeaderSize } from "@/components/HeaderSize";
+import { HeaderSubmit } from "@/components/HeaderSubmit";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { MobileMenu } from "@/components/MobileMenu";
@@ -16,13 +17,23 @@ import "./globals.css";
 const geist = Geist({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist", display: "swap" });
 const geistMono = Geist_Mono({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist-mono", display: "swap" });
 
-const description = "An open benchmark standard for local AI. Signed, self-reported submissions checked against pinned tools; Verified runs are re-run by someone else.";
-const title = SITE.name + ": " + SITE.tagline;
+const description = "Open local AI inference benchmark standard for GPUs and Apple Silicon. Pinned throughput and tool-use harnesses, signed bundles, and reproducible raw data.";
+const title = SITE.name + " · Local AI Inference Benchmark (" + SITE.tagline + ")";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
-  title: { default: title, template: "%s · " + SITE.name },
+  title: { default: title, template: "%s · " + SITE.name + " Local AI Benchmark" },
   description,
+  keywords: [
+    "local AI benchmark",
+    "LLM inference benchmark",
+    "vLLM benchmark",
+    "llama.cpp benchmark",
+    "MLX benchmark",
+    "tokens per second",
+    "signed benchmark receipts",
+    "ReceiptBench",
+  ],
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48" },
@@ -32,7 +43,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    siteName: SITE.name,
+    siteName: SITE.name + " (Local AI Inference Benchmark)",
     title,
     description,
     url: "/",
@@ -95,10 +106,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </ul>
             </nav>
             <div className="flex items-center gap-1">
-              <Link href="/submit" className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-amber px-2 text-base font-semibold text-on-amber hover:bg-[#ffc457] min-[421px]:px-4">
-                <Icon name="upload" className="hidden lg:block" />
-                Submit
-              </Link>
+              <HeaderSubmit />
               <span className="header-theme contents"><ThemeToggle /></span>
               <MobileMenu items={NAV} />
             </div>
