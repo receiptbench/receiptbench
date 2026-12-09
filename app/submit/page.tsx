@@ -36,7 +36,7 @@ export default async function Submit() {
         <p className="flex items-start gap-2 font-medium text-good">
           <Icon name="shield-check" size={16} className="mt-0.5 shrink-0" />
           <span>
-            Fast preflight checks auth &amp; <code className="font-mono">/v1/models</code> before benchmarking
+            Fast preflight checks auth, <code className="font-mono">/v1/models</code> &amp; 1-token chat before benchmarking
           </span>
         </p>
       </div>

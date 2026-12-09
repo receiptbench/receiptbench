@@ -58,6 +58,7 @@ def _is_loopback(url):
 def _fill_run_args(args, ask=input, interactive=None):
     """Auto-discover local server, engine, quant, context, spec decoding, launch args, and HF suggestions."""
     is_tty = sys.stdin.isatty() if interactive is None else interactive
+    is_quick = bool(getattr(args, "quick", False))
     detected_models = []
     detected_engine = None
     detected_version = None
@@ -77,9 +78,10 @@ def _fill_run_args(args, ask=input, interactive=None):
                 print(f"Detected local OpenAI-compatible server at {found_url}", file=sys.stderr)
         if not args.base_url:
             if is_tty:
-                args.base_url = _prompt_value("Engine URL", default="http://localhost:8000", ask=ask)
+                args.base_url = _prompt_value("Engine URL", default="http://localhost:8000/v1", ask=ask)
             else:
                 sys.exit("Missing --base-url and no local OpenAI-compatible server was found on common ports (8000, 8080, 11434, 1234, 30000).")
+    args.base_url = capture.normalize_openai_base_url(args.base_url)
 
     if not args.dry_run:
         try:
@@ -121,7 +123,9 @@ def _fill_run_args(args, ask=input, interactive=None):
 
     default_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
     if not args.model_repo:
-        if is_tty:
+        if is_quick:
+            args.model_repo = default_repo or (detected_models[0] if detected_models else "local-model")
+        elif is_tty:
             suggestions = []
             if not default_repo and detected_models:
                 suggestions = capture.search_hf_models(detected_models[0], limit=3)
@@ -149,6 +153,8 @@ def _fill_run_args(args, ask=input, interactive=None):
         if detected_engine and detected_engine in ENGINES:
             args.engine = detected_engine
             print(f"Auto-detected --engine {detected_engine}", file=sys.stderr)
+        elif is_quick:
+            args.engine = "other"
         elif is_tty:
             args.engine = _prompt_value("Engine", default="vllm", choices=ENGINES, ask=ask)
         else:
@@ -159,20 +165,27 @@ def _fill_run_args(args, ask=input, interactive=None):
         if detected_quant:
             args.quant = detected_quant
             print(f"Auto-detected --quant {detected_quant}", file=sys.stderr)
+        elif is_quick:
+            args.quant = "unknown"
         elif is_tty:
             args.quant = _prompt_value("Quant (e.g. FP8, Q4_K_M, EXL3-3.0bpw)", default="Q4_K_M", ask=ask)
         else:
             sys.exit("Missing --quant (e.g. FP8, Q4_K_M).")
 
-    if not args.cooling and is_tty and not args.dry_run:
+    if is_quick:
+        args.cooling = args.cooling or "unspecified (quick)"
+    elif not args.cooling and is_tty and not args.dry_run:
         args.cooling = _prompt_value("Cooling (required for Check #6, e.g. stock air)", default="stock air", ask=ask)
 
     if not (args.revision or "").strip():
-        try:
-            args.revision = capture.resolve_hf_revision(args.model_repo)
-        except RuntimeError as e:
-            sys.exit(str(e))
-        print(f"Resolved {args.model_repo} HEAD revision: {args.revision}", file=sys.stderr)
+        if is_quick:
+            args.revision = "0" * 40
+        else:
+            try:
+                args.revision = capture.resolve_hf_revision(args.model_repo)
+            except RuntimeError as e:
+                sys.exit(str(e))
+            print(f"Resolved {args.model_repo} HEAD revision: {args.revision}", file=sys.stderr)
 
 
 def _fmt_elapsed(seconds):
@@ -187,6 +200,11 @@ def _step(num, total, msg, t0):
 
 def cmd_run(args):
     t0 = time.monotonic()
+    is_quick = bool(getattr(args, "quick", False))
+    if is_quick and args.submit:
+        sys.exit("--quick is a local Tier 1 check (~2 min, unranked) and cannot be submitted to the leaderboard. Drop --quick for a Certified ranked run (~20-25 min).")
+    if is_quick and args.dry_run:
+        sys.exit("Pass either --quick or --dry-run, not both.")
     submit_user = None
     if args.submit and not args.dry_run:
         hub.sign_in()
@@ -197,6 +215,12 @@ def cmd_run(args):
             sys.exit(f"--submitter {args.submitter} does not match your Hugging Face sign-in ({submit_user}). The bot only accepts bundles whose submitter is the pull request author.")
         args.submitter = submit_user
     _fill_run_args(args)
+    if not args.dry_run:
+        try:
+            capture.check_chat_completion(args.base_url, args.served_model or args.model_repo)
+        except RuntimeError as e:
+            sys.exit(str(e))
+        print(f"Chat preflight OK ({args.base_url}/chat/completions)", file=sys.stderr, flush=True)
     args.launch_args = redact_args(args.launch_args)
     key = bundle.keygen(args.key)
     signer = bundle.key_id(bundle.raw_public(key))
@@ -205,23 +229,31 @@ def cmd_run(args):
         sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
     port = urlparse(args.base_url).port
     started = capture.now()
-    if not args.dry_run:
-        print("Starting ReceiptBench run (typically 10-25 min depending on model speed).", file=sys.stderr, flush=True)
-    _step(1, 4, "Fetching pinned harnesses (sparklab + tool-eval-bench)...", t0)
+    if is_quick:
+        print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
+    elif not args.dry_run:
+        print("Starting ReceiptBench Certified run (~20-25 min total).", file=sys.stderr, flush=True)
+    harness_names = ("sparklab",) if is_quick else tuple(HARNESSES)
+    total_steps = 2 if is_quick else 4
+    _step(1, total_steps, "Fetching pinned sparklab harness..." if is_quick else "Fetching pinned harnesses (sparklab + tool-eval-bench)...", t0)
     paths, harnesses = {}, {}
-    for name in HARNESSES:
+    for name in harness_names:
         paths[name], harnesses[name] = harness.fetch(name)
     prov = {"clocks_before": capture.clocks(), "idle": capture.idle_proof(port), "link_state": capture.link_state()}
     files = {}
     tool_eval = {}
-    retokenized = {"available": False, "reason": "dry run", "match": None}
+    retokenized = {"available": False, "reason": "quick check" if is_quick else "dry run", "match": None}
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        if not args.dry_run:
-            _step(2, 4, "Running sparklab throughput harness (3 repeats x C1/C4/C8, ~3-10 min)...", t0)
-            for csv_path in harness.run_sparklab(paths["sparklab"], args, out):
+        if is_quick:
+            _step(2, 2, "Running sparklab quick check (1 repeat x C1/C4, 15s window, ~90s)...", t0)
+            for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=True):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
-            _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~5-15 min)...", t0)
+        elif not args.dry_run:
+            _step(2, 4, "Running sparklab throughput harness (3 repeats x C1/C4/C8, 45s window, ~16 min)...", t0)
+            for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=False):
+                files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
+            _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~5-10 min)...", t0)
             for mode, p in harness.run_tool_eval(paths["tool-eval-bench"], args, out).items():
                 files[f"raw/tool-eval-{mode}.json"] = p.read_bytes()
                 tool_eval[mode] = _tool_eval_score(p)
@@ -232,7 +264,7 @@ def cmd_run(args):
     prov["clocks_after"] = capture.clocks()
     prov["kernel_errors"] = capture.kernel_errors()
     prov["container"] = capture.container_digest(args.container)
-    prov["weights"] = capture.hf_weight_hashes(args.model_repo, args.revision)
+    prov["weights"] = capture.unavailable("skipped in --quick mode") if is_quick else capture.hf_weight_hashes(args.model_repo, args.revision)
     prov["raw_csv_sha256"] = {n: sha256_bytes(v) for n, v in files.items() if n.endswith(".csv")}
     rows = [r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())]
     s = summarize(rows)
@@ -252,6 +284,7 @@ def cmd_run(args):
         "harness_version": HARNESS_VERSION,
         "cli_version": __version__,
         "dry_run": bool(args.dry_run),
+        "quick": is_quick,
         "signer_key_id": signer,
         "harnesses": harnesses,
         "model_repo": args.model_repo,
@@ -418,6 +451,8 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
         sys.exit("The bundle failed integrity checks, so it was not submitted.")
     if result.get("dry_run"):
         sys.exit("Dry-run bundles are not submitted.")
+    if result.get("quick"):
+        sys.exit("Quick-check bundles (Tier 1) are local only and cannot be submitted. Run without --quick for a Certified ranked run.")
     if check_only:
         _print_report(rep)
         print("Check only: nothing was uploaded and no sign-in was requested.")
@@ -536,6 +571,7 @@ def main(argv=None):
     r.add_argument("--out")
     r.add_argument("--key")
     r.add_argument("--dry-run", action="store_true", help="fetch harnesses and capture provenance, skip the model")
+    r.add_argument("--quick", action="store_true", help="Tier 1 local dev check (~2 min, C1/C4, 15s window, unranked; cannot be submitted)")
     r.add_argument("--submit", action="store_true", help="after the run, sign in to Hugging Face and open a pull request on the results dataset")
     r.add_argument("--dataset", default=hub.DATASET)
     r.add_argument("--yes", action="store_true", help="skip the upload confirmation (the preview still prints)")

@@ -31,8 +31,8 @@ const PIPELINE_TIERS: {
     title: "sparklab",
     ranked: true,
     icon: "trending-up",
-    summary: "Unmodified agent_bench.py throughput across C1, C4, and C8.",
-    details: "Uses API usage tokens, requires both draftable and adversarial corpora, runs 3+ repeats, and bundles raw CSVs.",
+    summary: "Unmodified agent_bench.py throughput across C1, C4, and C8 (~16 min).",
+    details: "Uses API usage tokens, requires both draftable and adversarial corpora, runs 3 repeats with 10s warmup + >= 45s measurement window per point, and bundles raw CSVs.",
   },
   {
     tag: "TIER 2B · ACCURACY",
@@ -52,11 +52,11 @@ const PIPELINE_TIERS: {
   },
   {
     tag: "TIER 1 · OPTIONAL",
-    title: "Dev smoke checks",
+    title: "Dev smoke checks (--quick)",
     ranked: false,
     icon: "terminal",
-    summary: "Fast local sanity checks while tuning your engine.",
-    details: "Useful for debugging flags before a full 10 to 25 minute benchmark. Never eligible for public leaderboard ranking.",
+    summary: "Fast ~2-minute local check while tuning your engine.",
+    details: "Runs C1 + C4 for 1 repeat (15s window) and prints a local Markdown receipt. Never submitted or ranked on the leaderboard.",
   },
 ];
 
@@ -82,8 +82,8 @@ const THREAT_MODEL: {
     icon: "check",
   },
   {
-    attack: "Cherry-pick only the fastest repeat",
-    defense: "Every repeat is stored in the bundle and the median is reported. Repeat spread over 5% is flagged publicly; over 10% fails.",
+    attack: "Cherry-pick only the fastest repeat or short bursts",
+    defense: "Every repeat is stored in the bundle and the median is reported. The bot enforces >= 45s measurement windows (blocking --quick bursts), flags repeat spread over 5%, and fails over 10%.",
     status: "flagged",
     statusLabel: "Flagged / fails",
     icon: "triangle-alert",
@@ -181,6 +181,7 @@ export default function Standard() {
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
               <ReceiptRow k="Tool-Eval band" v="<= 1.5 pts" />
+              <ReceiptRow k="Window rule" v=">= 45s (10s warm)" />
               <ReceiptRow k="Repeat noise" v=">5% flag · >10% fail" />
             </dl>
             <hr className="paper-rule" />

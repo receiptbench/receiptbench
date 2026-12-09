@@ -4,7 +4,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .pins import CONCURRENCY, HARNESSES, REPEATS, WORKLOADS
+from .capture import normalize_openai_base_url
+from .pins import (CONCURRENCY, HARNESSES, MEASURE_SECONDS, QUICK_CONCURRENCY, QUICK_MEASURE_SECONDS,
+                   QUICK_REPEATS, QUICK_WARMUP_SECONDS, REPEATS, WARMUP_SECONDS, WORKLOADS)
 
 
 def cache_dir():
@@ -33,14 +35,20 @@ def fetch(name):
     }
 
 
-def run_sparklab(path, args, outdir):
+def run_sparklab(path, args, outdir, quick=False):
     csvs = []
+    base_url = normalize_openai_base_url(args.base_url)
+    conc = QUICK_CONCURRENCY if quick else CONCURRENCY
+    reps = QUICK_REPEATS if quick else REPEATS
+    warm = QUICK_WARMUP_SECONDS if quick else WARMUP_SECONDS
+    meas = QUICK_MEASURE_SECONDS if quick else MEASURE_SECONDS
     for workload in WORKLOADS:
         before = set(outdir.glob("*.csv"))
         cmd = [sys.executable, str(path / "bench" / "agent_bench.py"),
-               "--base-url", args.base_url, "--model", args.served_model or args.model_repo,
+               "--base-url", base_url, "--model", args.served_model or args.model_repo,
                "--engine", args.engine, "--workload", workload,
-               "--concurrency", *map(str, CONCURRENCY), "--repeats", str(REPEATS),
+               "--concurrency", *map(str, conc), "--repeats", str(reps),
+               "--warmup-seconds", str(warm), "--measure-seconds", str(meas),
                "--outdir", str(outdir)]
         subprocess.run(cmd, check=True)
         csvs += sorted(set(outdir.glob("*.csv")) - before)
@@ -62,10 +70,11 @@ def run_tool_eval(path, args, outdir):
         subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
         subprocess.run([str(py), "-m", "pip", "install", "--quiet", str(path)], check=True)
     tool_eval_bin = _venv_bin(venv, "tool-eval-bench")
+    base_url = normalize_openai_base_url(args.base_url)
     out = {}
     for mode, extra in [("think", []), ("no_think", ["--no-think"])]:
         target = outdir / f"tool-eval-{mode}.json"
         subprocess.run([str(tool_eval_bin), "run", "--hardmode", "--seed", "42",
-                        "--base-url", args.base_url, "--json-file", str(target), *extra], check=True)
+                        "--base-url", base_url, "--json-file", str(target), *extra], check=True)
         out[mode] = target
     return out

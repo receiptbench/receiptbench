@@ -38,9 +38,11 @@ def summarize(rows):
         "c8_agg_toks": both(8),
         "ttft_ms_p50": series("draftable", 1, "ttft_p50_ms"),
     }
+    windows = [w for w in (_f(r.get("window_s")) for r in rows) if w is not None]
     out = {k: (round(statistics.median(v), 3) if v else None) for k, v in repeat_values.items()}
     out.update(
         repeats=min((len(v) for k, v in by.items() if k[1] in CONCURRENCY), default=0),
+        min_window_s=min(windows) if windows else None,
         error_count=errors,
         repeat_values=repeat_values,
         workloads=sorted({k[0] for k in by if k[0]}),
