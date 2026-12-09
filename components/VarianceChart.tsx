@@ -20,11 +20,11 @@ export function VarianceChart({ series }: { series: Series[] }) {
   return (
     <figure>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={summary}>
-        <rect x={padL} y={y(5)} width={W - padL - padR} height={y(-5) - y(5)} fill="#56d36418" />
+        <rect x={padL} y={y(5)} width={W - padL - padR} height={y(-5) - y(5)} fill="var(--gold-soft)" />
         {[-5, 0, 5].map((t) => (
           <g key={t}>
-            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke={t === 0 ? "#5a6473" : "#2a303a"} strokeDasharray={t === 0 ? undefined : "4 4"} />
-            <text x={padL - 6} y={y(t) + 4} textAnchor="end" fontSize="12" fill="#a0a8b5" className="font-mono">{(t > 0 ? "+" : "") + t + "%"}</text>
+            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke={t === 0 ? "var(--muted)" : "var(--line-strong)"} strokeDasharray={t === 0 ? undefined : "4 4"} />
+            <text x={padL - 6} y={y(t) + 4} textAnchor="end" fontSize="12" fill="var(--muted)" className="font-mono">{(t > 0 ? "+" : "") + t + "%"}</text>
           </g>
         ))}
         {devs.map((s, i) => {
@@ -32,16 +32,15 @@ export function VarianceChart({ series }: { series: Series[] }) {
           const step = Math.min(14, (colW - 20) / Math.max(1, s.dev.length - 1));
           return (
             <g key={s.name}>
-              <text x={cx} y={H - 8} textAnchor="middle" fontSize="12" fill="#a0a8b5">{s.name}</text>
+              <text x={cx} y={H - 8} textAnchor="middle" fontSize="12" fill="var(--muted)">{s.name}</text>
               {s.dev.map((d, j) => (
-                <circle key={j} cx={cx - ((s.dev.length - 1) * step) / 2 + j * step} cy={y(d)} r={4.5} fill="#6cb6ff" />
+                <circle key={j} cx={cx - ((s.dev.length - 1) * step) / 2 + j * step} cy={y(d)} r={4.5} fill="var(--gold)" />
               ))}
             </g>
           );
         })}
       </svg>
       <figcaption className="mt-2 text-sm text-muted">
-        <span aria-hidden="true" className={inside ? "text-green" : "text-amber"}>{inside ? "✓ " : "! "}</span>
         Largest spread {(worst * 100).toFixed(1)}%. {inside ? "Inside the ±5% band." : "Outside the ±5% band, flagged."}
       </figcaption>
       <details className="disclosure mt-3">

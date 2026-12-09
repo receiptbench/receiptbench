@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag } from "@/components/Badge";
-import { Command } from "@/components/Command";
+import { Icon, type IconName } from "@/components/Icon";
+import { RunCommand } from "@/components/RunCommand";
 import { Metric } from "@/components/Metric";
 import { VarianceChart } from "@/components/VarianceChart";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, shortSha, spreadPct } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
-import { UVX } from "@/lib/site";
 import type { MetricKey, Run } from "@/lib/types";
 
 export const revalidate = 600;
@@ -28,22 +28,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 function spreadNote(run: Run, key: MetricKey) {
   const s = spreadPct(run.repeat_values?.[key]);
   return s === null ? undefined : `spread ${(s * 100).toFixed(1)}%`;
-}
-
-function reproduce(run: Run) {
-  const hw = run.hardware;
-  const parts = [
-    "receiptbench run",
-    "--base-url http://localhost:8000",
-    `--model-repo ${run.model_repo}`,
-    `--revision ${run.model_revision}`,
-    `--engine ${run.software.engine}`,
-    `--quant ${run.quant}`,
-    `--hardware-class ${hw.hardware_class}`,
-    '--cooling "describe your cooling"',
-  ];
-  if (/^spark-[234]x$/.test(hw.hardware_class)) parts.push('--cable "type and length"');
-  return `${UVX} receiptbench keygen\n${UVX} ${parts.join(" \\\n  ")}`;
 }
 
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
@@ -78,15 +62,15 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Signer key", run.signer_key_id],
   ];
   const history = [
-    ...(run.verifications ?? []).map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: v.result === "pass" ? "✓✓" : "✗", tone: v.result === "pass" ? "text-green" : "text-red" })),
-    ...(run.cert_level !== "submitted" ? [{ who: "ReceiptBench bot", when: run.submitted_at, what: "Every automated check passed.", icon: "✓", tone: "text-blue" }] : []),
-    { who: run.submitter, when: run.submitted_at, what: "Uploaded one signed bundle.", icon: "○", tone: "text-muted" },
+    ...(run.verifications ?? []).map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: (v.result === "pass" ? "check-check" : "x") as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
+    ...(run.cert_level !== "submitted" ? [{ who: "ReceiptBench bot", when: run.submitted_at, what: "Every automated check passed.", icon: "check" as IconName, tone: "text-muted" }] : []),
+    { who: run.submitter, when: run.submitted_at, what: "Uploaded one signed bundle.", icon: "circle" as IconName, tone: "text-muted" },
   ];
 
   return (
     <article className="space-y-8">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>Run {shortSha(run.run_id, 8)}</span>
+        <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>{modelName(run)} on {hardwareLabel(run.hardware.hardware_class)}</span>
       </nav>
 
       <header className="space-y-3">
@@ -125,7 +109,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </details>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <section aria-labelledby="hw" className="card">
           <h2 id="hw" className="text-lg font-semibold">Hardware and stack</h2>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -168,7 +152,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <ol className="mt-3 space-y-4">
             {history.map((e, i) => (
               <li key={i} className="flex gap-3">
-                <span aria-hidden="true" className={`w-6 shrink-0 text-center font-bold ${e.tone}`}>{e.icon}</span>
+                <span aria-hidden="true" className={`flex w-6 shrink-0 justify-center pt-1 ${e.tone}`}><Icon name={e.icon} /></span>
                 <div>
                   <p><span className="font-semibold">{e.who}</span> <span className="text-sm text-muted">· {day(e.when)}</span></p>
                   <p className="text-muted">{e.what}</p>
@@ -182,7 +166,12 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         <section aria-labelledby="repro" className="card">
           <h2 id="repro" className="text-lg font-semibold">Reproduce this run</h2>
           <p className="mb-3 text-sm text-muted">Same pinned model revision and harness. Your bundle gets compared to this one.</p>
-          <Command text={reproduce(run)} />
+          <RunCommand
+            submit={false}
+            keygen
+            initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: sw.engine, quant: run.quant }}
+            extra={["--hardware-class " + hw.hardware_class, ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
+          />
         </section>
       </div>
     </article>

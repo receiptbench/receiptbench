@@ -1,12 +1,33 @@
 import { CopyButton } from "./CopyButton";
 
-export function Command({ text, label }: { text: string; label?: string }) {
+export function CommandText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(<[^<>\n]+>)/g).map((part, i) =>
+        part.startsWith("<") && part.endsWith(">") ? (
+          <span key={i} className="ph">{part}</span>
+        ) : (
+          <span key={i}>
+            {part.split(/(?<=[\/#=])/).map((seg, j) => (
+              <span key={j}>
+                {j ? <wbr /> : null}
+                {seg}
+              </span>
+            ))}
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
+export function Command({ text, label, copyable = true, disabledHint }: { text: string; label?: string; copyable?: boolean; disabledHint?: string }) {
   return (
     <div className="min-w-0 space-y-3">
-      <pre className="overflow-x-auto rounded-lg border border-line bg-bg p-4 font-mono text-sm leading-relaxed text-ink" tabIndex={0} aria-label="Command">
-        <code>{text}</code>
+      <pre className="cmd" tabIndex={0} role="region" aria-label="Command">
+        <code><CommandText text={text} /></code>
       </pre>
-      <CopyButton text={text} label={label} />
+      <CopyButton text={text} label={label} disabled={!copyable || /<[^<>\n]+>/.test(text)} disabledHint={disabledHint ?? "Replace the gold placeholders before you copy and run it."} />
     </div>
   );
 }
