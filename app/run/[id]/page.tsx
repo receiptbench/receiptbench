@@ -5,16 +5,17 @@ import { Badge, ExampleTag } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
 import { RunCommand } from "@/components/RunCommand";
+import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
 import { Receipt } from "@/components/Receipt";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
-import { postText } from "@/lib/share";
+import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, shortSha } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
-import { UVX } from "@/lib/site";
+import { datasetUrl, UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
@@ -37,7 +38,7 @@ const HERO: { field: Field; label: string; unit: string; better: Better; digits:
   { field: "c1_draftable_toks", label: "C1", unit: "tok/s", better: "desc", digits: 0, primary: true },
   { field: "c4_agg_toks", label: "C4", unit: "tok/s", better: "desc", digits: 0 },
   { field: "ttft_ms_p50", label: "TTFT", unit: "ms", better: "asc", digits: 0 },
-  { field: "quality_score", label: "Quality (self-reported)", unit: "/100", better: "desc", digits: 1 },
+  { field: "quality_score", label: "Tool-Eval (self-reported)", unit: "/100", better: "desc", digits: 1 },
 ];
 
 function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[number] }) {
@@ -91,6 +92,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const hw = run.hardware;
   const sw = run.software;
   const hfUrl = "https://huggingface.co/" + run.model_repo + "/tree/" + run.model_revision;
+  const bundleUrl = run.example
+    ? null
+    : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
   const ranked = isRanked(run.cert_level);
 
   const byC1 = (rs: Run[]) => [...rs].sort((a, b) => (b.metrics.c1_draftable_toks ?? -1) - (a.metrics.c1_draftable_toks ?? -1));
@@ -103,13 +107,46 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: sw.engine, quant: run.quant, hardwareClass: hw.hardware_class });
   const reproduce = [
     UVX + " receiptbench run",
-    "  --base-url '<engine-url>'",
     "  --model-repo " + (run.example ? "'<model-repo>'" : shellQuote(run.model_repo)),
     "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
     "  --engine " + shellQuote(sw.engine),
     "  --quant " + shellQuote(run.quant),
     "  --hardware-class " + shellQuote(hw.hardware_class),
-  ].join(" \\n");
+  ].join(" \\\n");
+
+  const manifestJson = JSON.stringify(
+    {
+      run_id: run.run_id,
+      cert_level: run.cert_level,
+      submitter: run.submitter,
+      submitted_at: run.submitted_at,
+      spec_version: run.spec_version,
+      harness_version: run.harness_version,
+      signer_key_id: run.signer_key_id ?? null,
+      bundle_sha256: run.bundle_sha256 ?? null,
+      harnesses: run.harnesses ?? null,
+      model_repo: run.model_repo,
+      model_revision: run.model_revision,
+      quant: run.quant,
+      hardware: run.hardware,
+      software: {
+        engine: sw.engine,
+        engine_version: sw.engine_version ?? null,
+        stack_hash: sw.stack_hash ?? null,
+        spec_decoding: sw.spec_decoding ?? null,
+      },
+      metrics: run.metrics,
+      repeat_values: run.repeat_values ?? null,
+      verifications: run.verifications ?? [],
+    },
+    null,
+    2,
+  );
+  const verifyCmd = bundleUrl
+    ? `${UVX} receiptbench validate ${run.run_id}.rbz`
+    : `${UVX} receiptbench validate <bundle>.rbz`;
+  const mdText = markdownReceipt(run);
+  const oneLinePost = postText(run);
 
   const repeats = [
     { name: "C1 draft", values: run.repeat_values?.c1_draftable_toks ?? [] },
@@ -177,10 +214,17 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:flex-nowrap lg:justify-end">
-          {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}
-          <CopyButton text={postText(run)} label="Copy post text" />
+        <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:justify-end">
+          {bundleUrl ? (
+            <a href={bundleUrl} className="btn-primary text-sm">
+              <Icon name="download" size={16} />
+              Download .rbz
+            </a>
+          ) : (
+            <CopyButton text={mdText} label="Copy Markdown" primary />
+          )}
           <Link href={"/compare?a=" + encodeURIComponent(run.run_id)} className="btn-secondary min-w-[120px]"><Icon name="columns-3" />Compare</Link>
+          {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}
         </div>
       </header>
 
@@ -196,7 +240,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         <section aria-labelledby="variance" className="card lg:col-span-7">
           <h2 id="variance" className="flex items-center gap-2 text-xl font-semibold">
             Repeat spread
-            <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Inside the band means the repeats agree within 5%." />
+            <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Shaded band is ±5% tight; the standard accepts up to 10% spread." />
           </h2>
           <div className="mt-3">
             <VarianceChart series={repeats} />
@@ -249,12 +293,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </section>
       </div>
 
+      <RunProofTabs
+        manifestJson={manifestJson}
+        markdown={mdText}
+        post={oneLinePost}
+        verifyCmd={verifyCmd}
+        bundleUrl={bundleUrl}
+      />
+
       <details className="disclosure card w-full">
         <summary className="text-xl font-semibold"><Icon name="terminal" size={20} />Reproduce this run</summary>
-        <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Your bundle gets compared to this one.</p>
+        <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Leave Engine URL blank in the CLI to auto-detect your local server.</p>
         <RunCommand
           submit={false}
-          keygen
           initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: sw.engine, quant: run.quant }}
           extra={["--hardware-class " + shellQuote(hw.hardware_class), ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
         />

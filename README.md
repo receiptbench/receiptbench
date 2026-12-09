@@ -44,19 +44,19 @@ You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-comp
 # 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time)
 uvx --from "receiptbench[hub]" receiptbench --version
 
-# 2. Create your signing key once (optional: the run creates one if it is missing)
-uvx --from "receiptbench[hub]" receiptbench keygen
+# 2. Run both harnesses and open a submission pull request
+# Auto-detects local OpenAI-compatible ports (8000, 8080, 11434, 1234, 30000), served model ID, and HF HEAD commit
+uvx --from "receiptbench[hub]" receiptbench run --submit
 
-# 3. Run both harnesses and open a submission pull request
+# Or pass explicit flags (revision is optional and auto-resolves from HF HEAD when omitted):
 uvx --from "receiptbench[hub]" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
-  --revision FULL_40_CHAR_SHA \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli"`.
+The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.0#subdirectory=cli"`.
 
 **Signing in to submit.** `--submit` signs in to Hugging Face with a browser device-code flow.
 
@@ -76,7 +76,7 @@ Before uploading, the CLI prints every file in the bundle and the full text of `
 | Verified | A different account re-ran it and matched within tolerance. A maintainer records this by hand; hardware is not checked. | Yes |
 | Reference | Maintainers ran it on reference hardware, checked by an outside verifier. | Yes |
 
-Quality scores come from the submitter's own harness output and are labeled "self-reported" on the site.
+Tool-Eval scores come from the submitter's own harness output and are labeled "self-reported" on the site.
 
 ## How a submission is checked
 

@@ -4,6 +4,17 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES = [
   {
+    id: "v0-2-0",
+    date: "2026-12-09",
+    title: "Workbench, zero-form CLI, and CLI v0.2.0",
+    items: [
+      "Hardware-first leaderboard workbench: dropped the 220px podium so the table sits above the fold, renamed Quality to Tool-Eval, added a Speed vs. Tool-Eval Frontier chart toggle, an In-review queue indicator, and a 1-click Thermal Receipt drawer with signed JSON and .rbz downloads.",
+      "Zero-form submission on /submit and CLI v0.2.0: auto-detects common local OpenAI-compatible ports, served model IDs, and Hugging Face HEAD revisions, adds fast /v1/models preflight, fixes Windows venv execution, and prints a Reddit-ready Markdown receipt.",
+      "Run detail polish: apples-to-apples same-rig deltas, 10% repeat pass threshold aligned with the standard, Signed JSON / Verify .rbz / Share Markdown tabs, and fixed multiline reproduce commands.",
+    ],
+  },
+  {
+    id: "v0-1-0",
     date: "2026-12-09",
     title: "Launch: ReceiptBench v0.1 preview",
     items: [
@@ -20,9 +31,9 @@ export default function Changelog() {
     <article className="mx-auto max-w-2xl space-y-8">
       <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">Changelog</h1>
       {ENTRIES.map((e) => (
-        <section key={e.date} aria-labelledby={"c-" + e.date}>
+        <section key={e.id} aria-labelledby={"c-" + e.id}>
           <p className="font-mono text-sm text-muted"><time dateTime={e.date}>{e.date}</time></p>
-          <h2 id={"c-" + e.date} className="mt-1 text-xl font-semibold">{e.title}</h2>
+          <h2 id={"c-" + e.id} className="mt-1 text-xl font-semibold">{e.title}</h2>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-muted">
             {e.items.map((i) => <li key={i}>{i}</li>)}
           </ul>

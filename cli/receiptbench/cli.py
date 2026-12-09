@@ -34,6 +34,86 @@ def _tool_eval_score(path):
     return None
 
 
+ENGINES = ("vllm", "sglang", "llamacpp", "mlx", "other")
+
+
+def _prompt_value(label, default="", choices=None, ask=input):
+    hint = f" [{default}]" if default else ""
+    if choices:
+        hint = f" ({'/'.join(choices)}){hint}"
+    while True:
+        val = ask(f"{label}{hint}: ").strip() or default
+        if not val:
+            print(f"  {label} is required.", file=sys.stderr)
+            continue
+        if choices and val not in choices:
+            print(f"  Pick one of: {', '.join(choices)}", file=sys.stderr)
+            continue
+        return val
+
+
+def _fill_run_args(args, ask=input, interactive=None):
+    """Auto-discover local server + served model, then prompt interactively only for missing fields."""
+    is_tty = sys.stdin.isatty() if interactive is None else interactive
+    detected_models = []
+
+    if not args.base_url:
+        if not args.dry_run:
+            found_url, detected_models = capture.discover_local_server()
+            if found_url:
+                args.base_url = found_url
+                print(f"Detected local OpenAI-compatible server at {found_url}", file=sys.stderr)
+        if not args.base_url:
+            if is_tty:
+                args.base_url = _prompt_value("Engine URL", default="http://localhost:8000", ask=ask)
+            else:
+                sys.exit("Missing --base-url and no local OpenAI-compatible server was found on common ports (8000, 8080, 11434, 1234, 30000).")
+
+    if not args.dry_run:
+        try:
+            _, model_ids = capture.check_openai_endpoint(args.base_url)
+            if model_ids:
+                detected_models = model_ids
+        except RuntimeError as e:
+            sys.exit(str(e))
+
+    default_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
+    if not args.model_repo:
+        if is_tty:
+            args.model_repo = _prompt_value("Hugging Face model repo (org/model)", default=default_repo, ask=ask)
+        elif default_repo:
+            args.model_repo = default_repo
+            print(f"Auto-selected --model-repo {default_repo} from /v1/models", file=sys.stderr)
+        else:
+            sys.exit("Missing --model-repo (e.g. Qwen/Qwen3-32B).")
+
+    if not args.served_model and detected_models and args.model_repo not in detected_models:
+        args.served_model = detected_models[0]
+        print(f"Auto-detected --served-model {args.served_model} from /v1/models", file=sys.stderr)
+
+    if not args.engine:
+        if is_tty:
+            args.engine = _prompt_value("Engine", default="vllm", choices=ENGINES, ask=ask)
+        else:
+            sys.exit("Missing --engine (vllm, sglang, llamacpp, mlx, other).")
+
+    if not args.quant:
+        if is_tty:
+            args.quant = _prompt_value("Quant (e.g. FP8, Q4_K_M, EXL3-3.0bpw)", default="Q4_K_M", ask=ask)
+        else:
+            sys.exit("Missing --quant (e.g. FP8, Q4_K_M).")
+
+    if not args.cooling and is_tty and not args.dry_run:
+        args.cooling = _prompt_value("Cooling (required for Check #6, e.g. stock air)", default="stock air", ask=ask)
+
+    if not (args.revision or "").strip():
+        try:
+            args.revision = capture.resolve_hf_revision(args.model_repo)
+        except RuntimeError as e:
+            sys.exit(str(e))
+        print(f"Resolved {args.model_repo} HEAD revision: {args.revision}", file=sys.stderr)
+
+
 def cmd_run(args):
     submit_user = None
     if args.submit and not args.dry_run:
@@ -44,6 +124,7 @@ def cmd_run(args):
         if args.submitter and args.submitter.strip().lower() != submit_user.lower():
             sys.exit(f"--submitter {args.submitter} does not match your Hugging Face sign-in ({submit_user}). The bot only accepts bundles whose submitter is the pull request author.")
         args.submitter = submit_user
+    _fill_run_args(args)
     args.launch_args = redact_args(args.launch_args)
     key = bundle.keygen(args.key)
     signer = bundle.key_id(bundle.raw_public(key))
@@ -140,6 +221,7 @@ def cmd_run(args):
     print(out_path)
     rep, _ = validate_members(bundle.read(out_path))
     _print_report(rep)
+    print("\n" + capture.format_markdown_receipt(result) + "\n", file=sys.stderr)
     if args.submit:
         submit_bundle(out_path, args.dataset, yes=args.yes)
 
@@ -348,13 +430,13 @@ def main(argv=None):
     k.set_defaults(fn=cmd_keygen)
 
     r = sub.add_parser("run", help="run the pinned harnesses and write one signed bundle")
-    r.add_argument("--base-url", required=True)
-    r.add_argument("--model-repo", required=True, help="HF repo id")
-    r.add_argument("--revision", required=True, help="40-char HF commit sha")
-    r.add_argument("--served-model", help="model name the server expects, if not the repo id")
-    r.add_argument("--engine", required=True, choices=["vllm", "sglang", "llamacpp", "mlx", "other"])
+    r.add_argument("--base-url", default="", help="OpenAI-compatible server URL (optional: auto-probes local ports)")
+    r.add_argument("--model-repo", default="", help="HF repo id (optional: prompted interactively if omitted)")
+    r.add_argument("--revision", default="", help="40-char HF commit sha (optional: auto-resolved from HF HEAD when omitted)")
+    r.add_argument("--served-model", help="model name the server expects, if not the repo id (auto-detected from /v1/models)")
+    r.add_argument("--engine", default="", choices=["", "vllm", "sglang", "llamacpp", "mlx", "other"])
     r.add_argument("--engine-version", default="")
-    r.add_argument("--quant", required=True)
+    r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
     r.add_argument("--cooling", default="", help="the one field you type by hand")
     r.add_argument("--cable", default="", help="multi-box rigs only")
     r.add_argument("--hardware-class", choices=HARDWARE_CLASSES)

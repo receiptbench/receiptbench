@@ -3,10 +3,16 @@ import { HARNESSES } from "@/lib/harnesses";
 import { day } from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { Icon } from "./Icon";
+import { Tip } from "./Tip";
+
+const HARNESS_TIPS: Record<string, string> = {
+  sparklab: "Throughput harness (C1, C4, C8, TTFT). Runs on any local GPU, Mac, or multi-box rig, not DGX Spark-only.",
+  "tool-eval-bench": "Measures tool-calling accuracy in Hard Mode (thinking on and off).",
+};
 
 const SOCIAL = [
-  { href: "https://github.com/beastllama", label: "GitHub beastllama", icon: "github" as const },
-  { href: "https://github.com/receiptbench/receiptbench", label: "ReceiptBench repo", icon: "folder-git-2" as const },
+  { href: "https://github.com/beastllama", label: "GitHub", ariaLabel: "GitHub beastllama", icon: "github" as const },
+  { href: "https://github.com/receiptbench/receiptbench", label: "Repo", ariaLabel: "ReceiptBench repository", icon: "folder-git-2" as const },
 ];
 
 /** Pins, data date, changelog, CLI note and the maker links. Items wrap with gaps instead of "·" separators. */
@@ -19,8 +25,9 @@ export function TrustStrip({ runs }: { runs: Run[] }) {
         <Icon name="pin" aria-hidden="true" />
         <span className="sr-only">Pinned harnesses:</span>
         {HARNESSES.map((h) => (
-          <span key={h.name} className="whitespace-nowrap">
-            <a className="prose-link font-mono" href={h.url + "/commit/" + h.commit}>{h.name} {h.commit.slice(0, 7)}</a>
+          <span key={h.name} className="pin-chip inline-flex items-center gap-1 whitespace-nowrap">
+            <a className="prose-link font-mono" href={h.url + "/commit/" + h.commit}>{h.name} <span className="text-muted">{h.commit.slice(0, 7)}</span></a>
+            {HARNESS_TIPS[h.name] ? <Tip label={h.name} text={HARNESS_TIPS[h.name]} /> : null}
           </span>
         ))}
         </span>
@@ -32,11 +39,12 @@ export function TrustStrip({ runs }: { runs: Run[] }) {
       </span>
       <Link href="/changelog" className="prose-link inline-flex min-h-8 items-center gap-2 whitespace-nowrap"><Icon name="history" />Changelog</Link>
       <Link href="/about#cli" className="prose-link inline-flex min-h-8 items-center gap-2 whitespace-nowrap"><Icon name="shield-check" />What the CLI does</Link>
-      <span className="trust-social inline-flex items-center gap-1">
-        <a href="https://x.com/Beast_Llama_" className="prose-link inline-flex min-h-8 items-center gap-2 whitespace-nowrap px-1"><Icon name="x-logo" size={14} />@Beast_Llama_</a>
+      <span className="trust-social inline-flex flex-wrap items-center gap-2">
+        <a href="https://x.com/Beast_Llama_" className="prose-link inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap px-1"><Icon name="x-logo" size={14} />@Beast_Llama_</a>
         {SOCIAL.map((s) => (
-          <a key={s.href} href={s.href} aria-label={s.label} title={s.label} className="social-btn">
-            <Icon name={s.icon} />
+          <a key={s.href} href={s.href} aria-label={s.ariaLabel} title={s.ariaLabel} className="social-pill">
+            <Icon name={s.icon} size={14} />
+            <span>{s.label}</span>
           </a>
         ))}
         </span>

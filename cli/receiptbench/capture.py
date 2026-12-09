@@ -136,6 +136,88 @@ def hf_weight_hashes(repo, revision, timeout=20):
     return {"available": True, "source": "hf-api", "sha": data.get("sha"), "files": files}
 
 
+def resolve_hf_revision(repo, timeout=20):
+    """Resolve the current 40-char HEAD commit SHA for a Hugging Face model repo."""
+    url = f"https://huggingface.co/api/models/{repo}"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            data = json.load(r)
+    except Exception as e:
+        raise RuntimeError(f"Could not resolve HEAD revision for {repo} from Hugging Face ({type(e).__name__}: {e}). Pass --revision explicitly.") from e
+    sha = str(data.get("sha") or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RuntimeError(f"Hugging Face API did not return a 40-character commit SHA for {repo}. Pass --revision explicitly.")
+    return sha
+
+
+COMMON_LOCAL_URLS = (
+    "http://127.0.0.1:8000",   # vLLM / llama-server default
+    "http://127.0.0.1:8080",   # llama.cpp server
+    "http://127.0.0.1:11434",  # Ollama
+    "http://127.0.0.1:1234",   # LM Studio
+    "http://127.0.0.1:30000",  # SGLang
+)
+
+
+def check_openai_endpoint(base_url, timeout=10):
+    """Fast preflight check that the OpenAI-compatible /v1/models endpoint is reachable.
+
+    Returns (models_url, model_ids) where model_ids is a list of served model IDs if present.
+    """
+    root = base_url.rstrip("/")
+    models_url = root + "/models" if root.endswith("/v1") else root + "/v1/models"
+    req = urllib.request.Request(models_url, headers={"Accept": "application/json"}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            status = getattr(r, "status", 200)
+            if status >= 400:
+                raise RuntimeError(f"Endpoint {models_url} returned HTTP {status}.")
+            raw = r.read(256 * 1024)
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError(f"Preflight failed: could not reach {models_url} ({type(e).__name__}: {e}). Check that your inference server is running and --base-url is correct.") from e
+    model_ids = []
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+        if isinstance(payload, dict) and isinstance(payload.get("data"), list):
+            model_ids = [str(item["id"]).strip() for item in payload["data"] if isinstance(item, dict) and item.get("id")]
+    except (ValueError, UnicodeDecodeError):
+        pass
+    return models_url, model_ids
+
+
+def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5):
+    """Probe common local OpenAI-compatible server ports. Returns (base_url, model_ids) or (None, [])."""
+    for base in urls:
+        try:
+            _, ids = check_openai_endpoint(base, timeout=timeout)
+            return base, ids
+        except RuntimeError:
+            continue
+    return None, []
+
+
+def format_markdown_receipt(result):
+    """Render a copy-ready Reddit/GitHub Markdown summary table for a completed run."""
+    m = result.get("metrics") or {}
+    hw = result.get("hardware") or {}
+    sw = result.get("software") or {}
+    fmt = lambda v, d=1: f"{v:.{d}f}" if isinstance(v, (int, float)) else "n/a"
+    run_id = result.get("run_id", "")
+    url = f"https://receiptbench.dev/run/{run_id}" if run_id else "https://receiptbench.dev"
+    lines = [
+        f"### ReceiptBench Receipt — `{result.get('model_repo', '')}` ({result.get('quant', '')})",
+        "",
+        "| Hardware | Engine | C1 tok/s | C4 tok/s | TTFT ms | Tool-Eval |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+        f"| `{hw.get('hardware_class') or 'unclassified'}` | `{sw.get('engine', '')}` | {fmt(m.get('c1_draftable_toks'), 1)} | {fmt(m.get('c4_agg_toks'), 1)} | {fmt(m.get('ttft_ms_p50'), 0)} | {fmt(m.get('quality_score'), 1)} |",
+        "",
+        f"Revision: `{(result.get('model_revision') or '')[:12]}` · Receipt: {url}",
+    ]
+    return "\n".join(lines)
+
+
 def _num(s):
     try:
         return float(s) if "." in s else int(s)

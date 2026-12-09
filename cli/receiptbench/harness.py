@@ -47,16 +47,25 @@ def run_sparklab(path, args, outdir):
     return csvs
 
 
+def _venv_bin(venv, name):
+    """Cross-platform path to an executable inside a Python venv (Scripts on Windows, bin on POSIX)."""
+    if sys.platform == "win32":
+        exe = venv / "Scripts" / (name + ".exe")
+        return exe if exe.exists() else venv / "Scripts" / name
+    return venv / "bin" / name
+
+
 def run_tool_eval(path, args, outdir):
     venv = cache_dir() / "venv" / f"tool-eval-bench-{HARNESSES['tool-eval-bench']['commit'][:12]}"
-    py = venv / "bin" / "python"
+    py = _venv_bin(venv, "python")
     if not py.exists():
         subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
         subprocess.run([str(py), "-m", "pip", "install", "--quiet", str(path)], check=True)
+    tool_eval_bin = _venv_bin(venv, "tool-eval-bench")
     out = {}
     for mode, extra in [("think", []), ("no_think", ["--no-think"])]:
         target = outdir / f"tool-eval-{mode}.json"
-        subprocess.run([str(venv / "bin" / "tool-eval-bench"), "run", "--hardmode", "--seed", "42",
+        subprocess.run([str(tool_eval_bin), "run", "--hardmode", "--seed", "42",
                         "--base-url", args.base_url, "--json-file", str(target), *extra], check=True)
         out[mode] = target
     return out

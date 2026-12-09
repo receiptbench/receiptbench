@@ -1,0 +1,131 @@
+import argparse
+import io
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from receiptbench import capture, cli, harness
+
+
+class _FakeResp(io.BytesIO):
+    def __init__(self, payload, status=200):
+        super().__init__(json.dumps(payload).encode("utf-8"))
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class PreflightAndZeroFormTests(unittest.TestCase):
+    def test_resolve_hf_revision_valid(self):
+        sha = "a" * 40
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"sha": sha})) as m:
+            got = capture.resolve_hf_revision("Qwen/Qwen3-32B")
+        self.assertEqual(got, sha)
+        self.assertEqual(m.call_args[0][0], "https://huggingface.co/api/models/Qwen/Qwen3-32B")
+
+    def test_resolve_hf_revision_rejects_bad_sha(self):
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"sha": "short"})):
+            with self.assertRaises(RuntimeError):
+                capture.resolve_hf_revision("Qwen/Qwen3-32B")
+
+    def test_check_openai_endpoint_normalizes_and_parses_models(self):
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"data": [{"id": "qwen3:32b"}]})) as m:
+            url, ids = capture.check_openai_endpoint("http://localhost:8000")
+        self.assertEqual(url, "http://localhost:8000/v1/models")
+        self.assertEqual(ids, ["qwen3:32b"])
+        self.assertEqual(m.call_args[0][0].full_url, "http://localhost:8000/v1/models")
+
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"data": []})) as m2:
+            url2, ids2 = capture.check_openai_endpoint("http://localhost:8000/v1/")
+        self.assertEqual(url2, "http://localhost:8000/v1/models")
+        self.assertEqual(ids2, [])
+        self.assertEqual(m2.call_args[0][0].full_url, "http://localhost:8000/v1/models")
+
+    def test_check_openai_endpoint_fails_fast(self):
+        with patch("urllib.request.urlopen", side_effect=OSError("Connection refused")):
+            with self.assertRaises(RuntimeError) as ctx:
+                capture.check_openai_endpoint("http://127.0.0.1:9999")
+        self.assertIn("Preflight failed", str(ctx.exception))
+
+    def test_discover_local_server_picks_first_live_port(self):
+        def fake_check(base, timeout=1.5):
+            if base.endswith(":11434"):
+                return base + "/v1/models", ["qwen3:32b"]
+            raise RuntimeError("down")
+
+        with patch.object(capture, "check_openai_endpoint", side_effect=fake_check):
+            url, ids = capture.discover_local_server()
+        self.assertEqual(url, "http://127.0.0.1:11434")
+        self.assertEqual(ids, ["qwen3:32b"])
+
+    def test_fill_run_args_auto_detects_served_model_and_prompts_only_gaps(self):
+        args = argparse.Namespace(
+            base_url="",
+            model_repo="",
+            revision="",
+            served_model=None,
+            engine="",
+            quant="",
+            cooling="",
+            dry_run=False,
+        )
+        answers = iter(["Qwen/Qwen3-32B", "llamacpp", "Q4_K_M", "stock air"])
+        sha = "b" * 40
+        with patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8080", ["qwen3-32b.gguf"])), \
+             patch.object(capture, "check_openai_endpoint", return_value=("http://127.0.0.1:8080/v1/models", ["qwen3-32b.gguf"])), \
+             patch.object(capture, "resolve_hf_revision", return_value=sha):
+            cli._fill_run_args(args, ask=lambda _p: next(answers), interactive=True)
+        self.assertEqual(args.base_url, "http://127.0.0.1:8080")
+        self.assertEqual(args.model_repo, "Qwen/Qwen3-32B")
+        self.assertEqual(args.served_model, "qwen3-32b.gguf")
+        self.assertEqual(args.engine, "llamacpp")
+        self.assertEqual(args.quant, "Q4_K_M")
+        self.assertEqual(args.cooling, "stock air")
+        self.assertEqual(args.revision, sha)
+
+    def test_cli_run_preflight_stops_before_harness_fetch(self):
+        with patch.object(cli.hub, "sign_in"), \
+             patch.object(cli.hub, "whoami", return_value="alice"), \
+             patch.object(capture, "check_openai_endpoint", side_effect=RuntimeError("Preflight failed: unreachable")), \
+             patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main([
+                    "run",
+                    "--submit",
+                    "--base-url", "http://127.0.0.1:9999",
+                    "--model-repo", "org/model",
+                    "--engine", "vllm",
+                    "--quant", "FP8",
+                ])
+        self.assertIn("Preflight failed", str(ctx.exception))
+        fetch.assert_not_called()
+
+    def test_venv_bin_resolves_windows_and_posix(self):
+        v = Path("/tmp/venv")
+        with patch.object(harness.sys, "platform", "linux"):
+            self.assertEqual(harness._venv_bin(v, "python"), v / "bin" / "python")
+        with patch.object(harness.sys, "platform", "win32"):
+            self.assertEqual(harness._venv_bin(v, "python").parent.name, "Scripts")
+
+    def test_format_markdown_receipt_contains_metrics_and_link(self):
+        md = capture.format_markdown_receipt({
+            "run_id": "test-123",
+            "model_repo": "Qwen/Qwen3-32B",
+            "model_revision": "c" * 40,
+            "quant": "Q4_K_M",
+            "hardware": {"hardware_class": "rtx-4090"},
+            "software": {"engine": "llamacpp"},
+            "metrics": {"c1_draftable_toks": 88.4, "c4_agg_toks": 210.2, "ttft_ms_p50": 145, "quality_score": 74.5},
+        })
+        self.assertIn("Qwen/Qwen3-32B", md)
+        self.assertIn("88.4", md)
+        self.assertIn("https://receiptbench.dev/run/test-123", md)
+
+
+if __name__ == "__main__":
+    unittest.main()

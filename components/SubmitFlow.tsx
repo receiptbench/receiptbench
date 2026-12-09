@@ -1,0 +1,198 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { UVX } from "@/lib/site";
+import { Command } from "./Command";
+import { CopyButton } from "./CopyButton";
+import { Icon } from "./Icon";
+import { RunCommand, buildRunCommand, type RunFields } from "./RunCommand";
+
+const EMPTY_FIELDS: RunFields = {
+  baseUrl: "",
+  modelRepo: "",
+  revision: "",
+  engine: "",
+  quant: "",
+  cooling: "",
+};
+
+const EXAMPLE_FIELDS: RunFields = {
+  baseUrl: "http://localhost:8000",
+  modelRepo: "Qwen/Qwen3-32B",
+  revision: "",
+  engine: "vllm",
+  quant: "Q4_K_M",
+  cooling: "stock air",
+};
+
+function buildAgentPrompt(values: RunFields, dsFlag: string, hasCustom: boolean) {
+  const extra = dsFlag ? [dsFlag.trim()] : [];
+  const cmd = hasCustom
+    ? buildRunCommand(values, true, extra)
+    : `${UVX} receiptbench run --submit${dsFlag}`;
+
+  const step1 = hasCustom
+    ? "1. Confirm the flags below with me (and ask for --cable if this is a multi-box rig)."
+    : "1. Check which local OpenAI-compatible server is running (ports 8000, 8080, 11434, 1234, 30000) and confirm my model repo, engine, quant, and cooling (plus cable if multi-box).";
+
+  return `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
+Follow https://receiptbench.dev/agents.md exactly.
+${step1}
+2. Run:
+${cmd}
+3. Show me the validation checklist and the Markdown receipt table. If anything fails, tell me how to fix it and do not submit.
+4. If the Hugging Face browser sign-in code appears, stop and let me approve it. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). Never ask for or print tokens.
+5. Send me the pull request link.`;
+}
+
+export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
+  const [mode, setMode] = useState<"terminal" | "agent">("terminal");
+  const [values, setValues] = useState<RunFields>(EMPTY_FIELDS);
+  const [showFlags, setShowFlags] = useState(false);
+
+  const hasAny = Object.values(values).some((v) => v.trim().length > 0);
+  const oneLineCmd = `${UVX} receiptbench run --submit${dsFlag}`;
+  const agentPrompt = useMemo(() => buildAgentPrompt(values, dsFlag, hasAny), [values, dsFlag, hasAny]);
+  const extra = dsFlag ? [dsFlag.trim()] : [];
+
+  return (
+    <section aria-label="Submission methods" className="space-y-6">
+      <div className="card space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+          <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto" role="tablist" aria-label="Choose how to run ReceiptBench">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "terminal"}
+              data-active={mode === "terminal"}
+              onClick={() => setMode("terminal")}
+              className="quickpick justify-center"
+            >
+              <Icon name="terminal" size={15} />
+              Terminal
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "agent"}
+              data-active={mode === "agent"}
+              onClick={() => setMode("agent")}
+              className="quickpick justify-center"
+            >
+              <Icon name="bot" size={15} />
+              Coding agent
+            </button>
+          </div>
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
+            <Icon name="calendar-clock" size={14} className="text-gold" />
+            ~6–12 min total · 3s preflight
+          </span>
+        </div>
+
+        {mode === "terminal" ? (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <h2 className="text-xl font-semibold text-ink">Run one command — zero form fields</h2>
+              <p className="max-w-prose text-sm text-muted">
+                Start your local model server, then run this. The CLI auto-detects common ports (<code className="font-mono text-ink">8000, 8080, 11434, 1234, 30000</code>), served model ID, GPU, and HF HEAD commit, and prompts only for what it cannot read.
+              </p>
+            </div>
+
+            <Command
+              text={oneLineCmd}
+              label="Copy command"
+              missing={[]}
+              primaryWhenReady={!showFlags}
+              readyNote="Ready to paste · works on Linux, macOS, and Windows"
+            />
+
+            <ol className="grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-3">
+              <li className="rounded-lg bg-panel2 px-3.5 py-3">
+                <span className="font-mono text-xs font-semibold text-gold">01 · PREFLIGHT (3s)</span>
+                <p className="mt-1 text-ink">Checks Hugging Face sign-in (reuses saved <code className="font-mono text-xs">hf</code> login) and pings <code className="font-mono text-xs">/v1/models</code>.</p>
+              </li>
+              <li className="rounded-lg bg-panel2 px-3.5 py-3">
+                <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK</span>
+                <p className="mt-1 text-ink">Runs pinned <code className="font-mono text-xs">sparklab</code> (3 repeats) + <code className="font-mono text-xs">tool-eval-bench</code> Hard Mode.</p>
+              </li>
+              <li className="rounded-lg bg-panel2 px-3.5 py-3">
+                <span className="font-mono text-xs font-semibold text-gold">03 · RECEIPT &amp; PR</span>
+                <p className="mt-1 text-ink">Signs one <code className="font-mono text-xs">.rbz</code>, prints a Reddit-ready Markdown table, and opens your HF PR.</p>
+              </li>
+            </ol>
+
+            <div className="border-t border-line pt-4">
+              <button
+                type="button"
+                aria-expanded={showFlags}
+                onClick={() => setShowFlags((v) => !v)}
+                className="btn-ghost whitespace-normal px-0 text-left text-sm"
+              >
+                <Icon name={showFlags ? "chevron-down" : "chevron-right"} size={16} />
+                {showFlags ? "Hide explicit flags builder" : "Need explicit flags for a script or headless rig?"}
+              </button>
+
+              {showFlags ? (
+                <div className="mt-4 space-y-3 rounded-xl border border-line bg-panel2/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm text-muted">Build a non-interactive command with explicit flags. Leave Revision blank to auto-resolve HF HEAD.</p>
+                    <div className="flex items-center gap-2">
+                      {hasAny ? (
+                        <button type="button" onClick={() => setValues(EMPTY_FIELDS)} className="quant-chip">
+                          Clear
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setValues(EXAMPLE_FIELDS)}
+                        className="quant-chip"
+                        data-active={
+                          values.baseUrl === EXAMPLE_FIELDS.baseUrl &&
+                          values.modelRepo === EXAMPLE_FIELDS.modelRepo &&
+                          values.engine === EXAMPLE_FIELDS.engine &&
+                          values.quant === EXAMPLE_FIELDS.quant
+                        }
+                      >
+                        Fill example
+                      </button>
+                    </div>
+                  </div>
+                  <RunCommand submit value={values} extra={extra} onChange={setValues} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold text-ink">Paste into Claude Code, Codex, or Hermes</h2>
+              <p className="max-w-prose text-sm text-muted">
+                Agents follow <a href="https://receiptbench.dev/agents.md" className="prose-link">AGENTS.md</a> and get no special path: the validator still checks the signed bundle.
+              </p>
+            </div>
+            <div className="overflow-hidden rounded-[10px] border border-line bg-bg">
+              <div className="flex items-center justify-between border-b border-line bg-panel2 px-3 py-1.5 text-xs">
+                <span className="font-mono text-muted">agent-prompt.txt</span>
+                <span className="font-medium text-good">{hasAny ? "Synced with explicit flags" : "Zero-form auto-detect flow"}</span>
+              </div>
+              <pre className="agent-preview rounded-none border-0" tabIndex={0} role="region" aria-label="Agent prompt preview">
+                <code>{agentPrompt}</code>
+              </pre>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <CopyButton text={agentPrompt} label="Copy agent prompt" primary />
+              <span className="text-xs text-muted">Inspect every instruction above before pasting</span>
+            </div>
+            <details className="disclosure pt-2">
+              <summary>Prefer to submit a bundle by hand?</summary>
+              <p className="mt-2 text-muted">Check a bundle you already made, then open the pull request yourself. The results dataset is published under CC-BY-4.0.</p>
+              <div className="mt-3">
+                <Command text={UVX + " receiptbench validate <bundle>.rbz\n" + UVX + " receiptbench submit <bundle>.rbz" + dsFlag} label="Copy commands" />
+              </div>
+            </details>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

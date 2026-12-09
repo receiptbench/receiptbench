@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "The standard" };
 const TOLERANCES: [string, string][] = [
   ["Decode tok/s (C1, C4, C8)", "Within 5% of the claim"],
   ["Time to first token", "Within 10%"],
-  ["Quality score", "Within 1.5 points"],
+  ["Tool-Eval score", "Within 1.5 points"],
   ["Repeat noise", "Over 5% is flagged, over 10% fails"],
 ];
 

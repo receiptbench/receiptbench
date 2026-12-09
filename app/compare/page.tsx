@@ -20,7 +20,7 @@ const METRICS: Metric[] = [
   { label: "C1 tok/s", get: (r) => r.metrics.c1_draftable_toks, better: "desc", unit: "tok/s" },
   { label: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s" },
   { label: "TTFT ms", get: (r) => r.metrics.ttft_ms_p50, better: "asc", unit: "ms" },
-  { label: "Quality (self-reported)", get: (r) => r.metrics.quality_score, digits: 1, better: "desc", unit: "" },
+  { label: "Tool-Eval (self-reported)", get: (r) => r.metrics.quality_score, digits: 1, better: "desc", unit: "" },
 ];
 
 function fmt(v: number | null | undefined, d = 0) {

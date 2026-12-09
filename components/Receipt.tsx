@@ -44,7 +44,6 @@ export function Receipt({ run }: { run: Run }) {
     ],
     [
       ["Context size", run.context_window ? run.context_window.toLocaleString("en-US") + " tokens" : null],
-      ["KV cache precision", null],
       ["Speculative decoding", spec(sw.spec_decoding)],
       ["Power limit", hw.power_limit_w ? hw.power_limit_w + " W" : null],
     ],

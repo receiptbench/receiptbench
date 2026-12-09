@@ -8,14 +8,14 @@ const LINKS = [
   { href: "https://github.com/receiptbench/receiptbench", label: "ReceiptBench repo", icon: "folder-git-2" as const },
 ];
 
-const TEXT = "There was no standard. I kept chasing local AI benchmarks that changed every week, so I built one that doesn't. Same tools, pinned by commit, with signed bundles and raw data. The signature shows a bundle was not edited after it was signed. It does not prove the numbers are real.";
+const TEXT = "There was no standard. I kept chasing local AI benchmarks that changed every week, so I built one that doesn't. Same tools, pinned by commit, with signed bundles and raw data. The signature shows a bundle was not edited after it was signed. It does not prove the numbers are real. Validation comes from reproducible raw logs, 14 automated bot checks, and maintainer review to Harness-valid.";
 
 export function WhyThisExists({ headingLevel = "h2", variant = "about" }: { headingLevel?: "h1" | "h2"; variant?: "home" | "about" }) {
   if (variant === "home") {
     return (
       <section aria-labelledby="why-h" className="rounded-xl border border-line bg-panel px-4 py-3 text-sm leading-5">
         <h2 id="why-h" className="inline font-semibold text-ink">Why this exists </h2>
-        <p className="inline text-ink">No benchmark stayed the same for a week, so I built one that does: same tools, pinned by commit, signed bundles with raw data. The signature shows no edits after signing, not that the numbers are real. </p>
+        <p className="inline text-ink">No benchmark stayed the same for a week, so I built one that does: same tools, pinned by commit, signed bundles with raw data. The signature shows no edits after signing, not that the numbers are real. Reproducible raw logs, 14 automated checks, and maintainer review validate runs to Harness-valid. </p>
         <Link href="/about" className="prose-link why-more">More on About <Icon name="arrow-right" size={14} className="why-arrow" /></Link>
       </section>
     );

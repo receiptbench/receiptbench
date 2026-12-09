@@ -94,10 +94,9 @@ function gapText(i: number, vals: (number | null)[], unit: string, better: "asc"
 }
 
 /**
- * Three fixed slots, shown 2nd, 1st, 3rd. Slots never move or change height; when the order changes
- * only their contents crossfade. The rise plays once on first paint and never under reduced motion.
+ * Three-slot podium (2nd, 1st, 3rd) once 3+ runs exist; clean horizontal row for 1-2 runs; hidden when empty.
  */
-export function Podium({ top, metricLabel, unit, metricField, better = "desc", digits, newest, filtered = false, countUp }: {
+export function Podium({ top, metricLabel, unit, metricField, better = "desc", digits, newest, countUp }: {
   top: Run[];
   metricLabel: string;
   unit: string;
@@ -108,73 +107,49 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
   filtered?: boolean;
   countUp: boolean;
 }) {
-  const olRef = useRef<HTMLOListElement>(null);
-  const hasTop = top.length > 0;
+  if (top.length === 0) return null;
 
-  useEffect(() => {
-    const el = olRef.current;
-    if (!el || !hasTop || reduced()) return;
-    try {
-      if (sessionStorage.getItem("rb-shimmer")) return;
-      sessionStorage.setItem("rb-shimmer", "1");
-    } catch {
-      return;
-    }
-    el.classList.add("podium-shimmer");
-    const t = setTimeout(() => el.classList.remove("podium-shimmer"), 1600);
-    return () => clearTimeout(t);
-  }, [hasTop]);
-
-  const vals = [0, 1, 2].map((i) => {
-    const r = top[i];
-    const v = r && metricField ? r.metrics[metricField] : null;
+  const fullPodium = top.length >= 3;
+  const shown = fullPodium ? top.slice(0, 3) : top;
+  const vals = shown.map((r) => {
+    const v = metricField ? r.metrics[metricField] : null;
     return typeof v === "number" ? v : null;
   });
 
   return (
     <section aria-labelledby="podium-h" className="anchor">
-      <h2 id="podium-h" className="sr-only">Podium: top 3 by {metricLabel || "rank"}</h2>
-      <ol ref={olRef} className="podium podium-rise">
-        {[0, 1, 2].map((i) => {
-          const r = top[i];
-          return (
-            <li key={i} className={"podium-slot place-" + (i + 1)}>
-              {r ? (
-                <div key={r.run_id} className="podium-card podium-fade">
-                  <div className="podium-top">
-                    <span className={"place-tile place-tile-" + (i + 1)}>
-                      {i === 0 ? <Icon name="trophy" size={14} /> : null}
-                      {PLACE[i]}
-                    </span>
-                    <span className="podium-badge"><Badge level={r.cert_level} /></span>
-                  </div>
-                  <Link href={"/run/" + encodeURIComponent(r.run_id)} className="podium-link">{modelName(r)}</Link>
-                  <p className="podium-hw">{hardwareLabel(r.hardware.hardware_class)}</p>
-                  <p className="podium-num num font-mono">
-                    <Score value={vals[i]} digits={digits} animate={countUp} />
-                    <span className="podium-unit"> {unit}</span>
-                  </p>
-                  <p className="podium-gap">{gapText(i, vals, unit, better, digits, !!metricField && !!top[i] && !!top[i === 0 ? 1 : i - 1] && tiedWith(top[i], top[i === 0 ? 1 : i - 1], metricField))}</p>
-                </div>
-              ) : (
-                <div className="podium-card podium-empty-slot">
-                  <Icon name="circle-dashed" size={20} className="text-muted" />
-                  <p className="text-sm text-ink">{filtered ? "No " + PLACE[i] + " for these filters." : "No " + PLACE[i] + " yet."}</p>
-                  {filtered ? null : (
-                    <Link href="/submit" className="prose-link inline-flex min-h-11 items-center gap-2 text-sm"><Icon name="upload" />Submit a run</Link>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
+      <h2 id="podium-h" className="sr-only">
+        {fullPodium ? "Podium: top 3 by " : "Top runs by "}
+        {metricLabel || "rank"}
+      </h2>
+      <ol className={(fullPodium ? "podium" : "podium-partial") + " podium-rise"}>
+        {shown.map((r, i) => (
+          <li key={r.run_id} className={"podium-slot place-" + (i + 1)}>
+            <div className="podium-card podium-fade">
+              <div className="podium-top">
+                <span className={"place-tile place-tile-" + (i + 1)}>
+                  {i === 0 ? <Icon name="trophy" size={14} /> : null}
+                  {PLACE[i]}
+                </span>
+                <span className="podium-badge"><Badge level={r.cert_level} /></span>
+              </div>
+              <Link href={"/run/" + encodeURIComponent(r.run_id)} className="podium-link">{modelName(r)}</Link>
+              <p className="podium-hw">{hardwareLabel(r.hardware.hardware_class)}</p>
+              <p className="podium-num num font-mono">
+                <Score value={vals[i]} digits={digits} animate={countUp} />
+                <span className="podium-unit"> {unit}</span>
+              </p>
+              <p className="podium-gap">{gapText(i, vals, unit, better, digits, !!metricField && !!shown[i] && !!shown[i === 0 ? 1 : i - 1] && tiedWith(shown[i], shown[i === 0 ? 1 : i - 1], metricField))}</p>
+            </div>
+          </li>
+        ))}
       </ol>
       <p className="newest">
         {newest ? (
           <>
             <Icon name="receipt" className="text-muted" />
-            <span className="font-semibold text-ink">Newest:</span>
-            <Link href={"/run/" + encodeURIComponent(newest.run_id)} className="prose-link truncate">{modelName(newest)}</Link>
+            <span className="shrink-0 font-semibold text-ink">Newest:</span>
+            <Link href={"/run/" + encodeURIComponent(newest.run_id)} className="prose-link min-w-0 truncate">{modelName(newest)}</Link>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
             <span aria-hidden="true">·</span>
