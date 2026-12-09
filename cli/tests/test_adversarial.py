@@ -388,6 +388,10 @@ class _FakeHTTPError(OSError):
         self.response = _FakeResponse(status)
 
 
+import test_bundle as _tb
+_orig_fixture_csv = _tb.fixture_csv
+
+
 class TransientErrorTests(SentinelReauditTests):
     def legit_prod_pr(self):
         from test_bundle import make_bundle
@@ -476,14 +480,83 @@ class TransientErrorTests(SentinelReauditTests):
         self.assertEqual(rows_of(self.prod), [])
         self.assertEqual(len([c for c in self.bodies(self.prod) if "errors:" in c]), 0)
 
+    def two_legit_prs(self, d):
+        import test_bundle
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        ids = {}
+        for num, who in ((1, "alice"), (2, "bob")):
+            rid = str(uuid.uuid4())
+            p = self.tmp / (d.repo.replace("/", "_") + who + ".rbz")
+            # give each bundle its own raw CSV values, otherwise the second is rejected as a duplicate of the first
+            with mock.patch.object(test_bundle, "fixture_csv", lambda w, scale, n=num: _orig_fixture_csv(w, scale + 10 * n + (0 if d.repo == hub.PROD else 100))):
+                test_bundle.make_bundle(p, Ed25519PrivateKey.generate(), submitter=who, run_id=rid, software={"engine": "vllm"}, submitted_at="2026-12-09T00:00:00+00:00", harness_version="0.1.0", quant="FP8")
+            self.put_pr(d, num, "submissions/" + rid + ".rbz", p.read_bytes(), author=who)
+            ids[num] = rid
+        return ids
+
+    def fail_download_for(self, run_ids):
+        """Make downloading the bundle of each given run id raise a transient error."""
+        orig = self.api.hf_hub_download
+        names = {"submissions/" + r + ".rbz" for r in run_ids}
+
+        def dl(repo, name, *a, **k):
+            if name in names:
+                raise ConnectionError("down")
+            return orig(repo, name, *a, **k)
+        self.api.hf_hub_download = dl
+
+    def run_main(self):
+        # Base.setUp already points hub._hub at the fake hub module; patching it with a Mock would break CommitOperationAdd
+        with mock.patch.object(hfbot, "hub_model_exists", lambda *a: True), mock.patch.object(hfbot, "load_registry", lambda *a: {}):
+            with self.assertRaises(SystemExit) as cm:
+                hfbot.main([])
+        return cm.exception.code
+
+    def test_one_transient_pr_is_deferred_and_the_legit_pr_publishes(self):
+        ids = self.two_legit_prs(self.prod)
+        self.fail_download_for({ids[1]})
+        actions = self.run_prod()
+        self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [ids[2]])
+        self.assertEqual(self.prod.prs[1]["status"], "open")
+        self.assertFalse(any("errors:" in c for c in self.bodies(self.prod)), self.bodies(self.prod))
+        self.assertTrue(any(a.get("transient") for a in actions), actions)
+        self.assertFalse(any(a.get("all_transient") for a in actions), actions)
+
+    def test_transient_pr_does_not_skip_the_second_dataset(self):
+        ids = self.two_legit_prs(self.prod)
+        self.two_legit_prs(self.test)
+        self.fail_download_for({ids[1]})
+        code = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [ids[2]])
+        self.assertEqual(len(rows_of(self.test)), 2, "the test dataset is still processed")
+
+    def test_all_transient_aborts_early_with_exit_1(self):
+        prod_ids = self.two_legit_prs(self.prod)
+        self.two_legit_prs(self.test)
+        self.fail_download_for({prod_ids[1], prod_ids[2]})
+        seen = []
+        orig = self.api.get_repo_discussions
+
+        def listed(dataset, **k):
+            seen.append(dataset)
+            return orig(dataset, **k)
+        self.api.get_repo_discussions = listed
+        code = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertNotIn(self.test.repo, seen, "every prod pull request was transient, so the second dataset is skipped")
+        self.assertEqual(rows_of(self.prod), [])
+        self.assertEqual(self.prod.prs[1]["status"], "open")
+        self.assertEqual(self.prod.prs[2]["status"], "open")
+
     def test_bot_main_exits_nonzero_on_transient_error(self):
         self.legit_prod_pr()
 
         def down(*a, **k):
             raise ConnectionError("down")
         self.api.hf_hub_download = down
-        with mock.patch.object(hub, "_hub") as h, mock.patch.object(hfbot, "hub_model_exists", lambda *a: True), mock.patch.object(hfbot, "load_registry", lambda *a: {}):
-            h.return_value.HfApi.return_value = self.api
+        # Base.setUp already points hub._hub at the fake hub module; patching it with a Mock would break CommitOperationAdd
+        with mock.patch.object(hfbot, "hub_model_exists", lambda *a: True), mock.patch.object(hfbot, "load_registry", lambda *a: {}):
             with self.assertRaises(SystemExit) as cm:
                 hfbot.main(["--dataset", self.prod.repo])
         self.assertEqual(cm.exception.code, 1)
