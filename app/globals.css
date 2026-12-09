@@ -1215,6 +1215,14 @@ kbd,
     background: var(--gold);
     transition: transform 240ms cubic-bezier(.16, 1, .3, 1);
   }
+  .tol-slider {
+    accent-color: var(--gold);
+    cursor: pointer;
+    height: 24px;
+  }
+  @media (max-width: 1023px), (pointer: coarse) {
+    .tol-slider { height: 44px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .about-rise, .about-feature-card, .about-panel-fade { animation: none !important; }
     .about-feature-card:hover, .ladder-node:hover { transform: none; }

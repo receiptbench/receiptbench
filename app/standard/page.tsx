@@ -1,136 +1,386 @@
 import type { Metadata } from "next";
-import { Badge } from "@/components/Badge";
+import Link from "next/link";
+import { TrustLadderInteractive } from "@/components/AboutInteractive";
+import { Icon, type IconName } from "@/components/Icon";
+import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteractive";
 import { HARNESSES } from "@/lib/harnesses";
-import { LEVELS, LEVEL_ORDER } from "@/lib/levels";
-import { SCHEMA } from "@/lib/schema";
+import { HARDWARE } from "@/lib/hardware";
+import { PLANNED_V02, SCHEMA } from "@/lib/schema";
 
 export const metadata: Metadata = { title: "The standard" };
 
-const TOLERANCES: [string, string][] = [
-  ["Decode tok/s (C1, C4, C8)", "Within 5% of the claim"],
-  ["Time to first token", "Within 10%"],
-  ["Tool-Eval score", "Within 1.5 points"],
-  ["Repeat noise", "Over 5% is flagged, over 10% fails"],
+const SECTION_JUMPS = [
+  { href: "#ladder", label: "Trust ladder" },
+  { href: "#run", label: "Run pipeline" },
+  { href: "#tol", label: "Tolerances" },
+  { href: "#cheats", label: "Threat model" },
+  { href: "#schema", label: "Result schema" },
+  { href: "#gov", label: "Governance" },
 ];
 
-const TIERS: [string, string, string][] = [
-  ["Tier 2A: sparklab", "Yes", "agent_bench.py unmodified: server usage tokens, draftable and adversarial corpora, C1, C4 and C8, 3 repeats, raw CSVs."],
-  ["Tier 2B: tool-eval-bench", "Yes", "Hard Mode, seed 42, thinking on and off."],
-  ["Tier 2C: provenance", "Yes", "Harness commits and tree SHA-256s, weight SHA-256s for the declared revision, container digest, GPU clocks before and after, link state, idle-port proof, kernel error log, client-side token re-count. All reported by the CLI."],
-  ["Tier 1: dev checks", "No", "Optional quick checks while you build. Never ranked."],
+const PIPELINE_TIERS: {
+  tag: string;
+  title: string;
+  ranked: boolean;
+  icon: IconName;
+  summary: string;
+  details: string;
+}[] = [
+  {
+    tag: "TIER 2A · THROUGHPUT",
+    title: "sparklab",
+    ranked: true,
+    icon: "trending-up",
+    summary: "Unmodified agent_bench.py throughput across C1, C4, and C8.",
+    details: "Uses API usage tokens, requires both draftable and adversarial corpora, runs 3+ repeats, and bundles raw CSVs.",
+  },
+  {
+    tag: "TIER 2B · ACCURACY",
+    title: "tool-eval-bench",
+    ranked: true,
+    icon: "check-check",
+    summary: "Hard Mode tool-calling accuracy at fixed seed 42.",
+    details: "Evaluates both thinking on and off so fast quantized servers cannot hide broken structured tool output.",
+  },
+  {
+    tag: "TIER 2C · PROVENANCE",
+    title: "Environment & integrity proof",
+    ranked: true,
+    icon: "file-signature",
+    summary: "Hashes, clocks, tokenizer re-count, and idle-port proof.",
+    details: "Records harness commits and tree SHA-256s, weight hashes for the declared revision, container digest, GPU clocks before/after, kernel error log, and ed25519 signature.",
+  },
+  {
+    tag: "TIER 1 · OPTIONAL",
+    title: "Dev smoke checks",
+    ranked: false,
+    icon: "terminal",
+    summary: "Fast local sanity checks while tuning your engine.",
+    details: "Useful for debugging flags before a full 10 to 25 minute benchmark. Never eligible for public leaderboard ranking.",
+  },
 ];
 
-const CHEATS: [string, string][] = [
-  ["Edit numbers after the run", "Signed bundle and manifest, and the bot recomputes metrics from the raw CSV. This catches edits after the run, not a fabricated CSV."],
-  ["Count tokens by words or characters", "Tokens come from the API usage field. The CLI re-counts them with the pinned tokenizer and reports the result; the bot checks that report and cannot re-run it."],
-  ["Post only the best repeat", "Every repeat is stored. The median is reported. High variance is flagged."],
-  ["Win with easy text under speculative decoding", "Draftable and adversarial corpora are both required."],
-  ["Different weights than claimed", "Weight hashes come from Hugging Face for the declared revision. They do not prove which weights were served, so the model is shown as declared."],
-  ["Modified harness", "The bundle reports the pinned commit, a clean checkout and a tree hash of each harness. The bot checks the report, not the machine."],
-  ["Verify your own run", "The validator rejects a verification by the same account or the same signing key. A second account defeats this, so it is a rule on names and keys, not identity."],
+const THREAT_MODEL: {
+  attack: string;
+  defense: string;
+  status: "caught" | "flagged" | "limit";
+  statusLabel: string;
+  icon: IconName;
+}[] = [
+  {
+    attack: "Edit numbers after the run",
+    defense: "The bundle and manifest are signed with ed25519, and the bot recomputes metrics from raw CSVs. Catches edits after signing, not a pre-fabricated CSV.",
+    status: "caught",
+    statusLabel: "Caught by bot",
+    icon: "shield-check",
+  },
+  {
+    attack: "Count tokens by words or characters",
+    defense: "Tokens come from the server API usage field. The CLI re-counts them locally with the pinned tokenizer and records the match; the bot checks that report.",
+    status: "caught",
+    statusLabel: "Caught by bot",
+    icon: "check",
+  },
+  {
+    attack: "Cherry-pick only the fastest repeat",
+    defense: "Every repeat is stored in the bundle and the median is reported. Repeat spread over 5% is flagged publicly; over 10% fails.",
+    status: "flagged",
+    statusLabel: "Flagged / fails",
+    icon: "triangle-alert",
+  },
+  {
+    attack: "Game speculative decoding with easy text",
+    defense: "Both draftable and adversarial corpora are mandatory. C4 and C8 combine both corpora before taking the median across repeats.",
+    status: "caught",
+    statusLabel: "Caught by design",
+    icon: "scale",
+  },
+  {
+    attack: "Serve different weights than claimed",
+    defense: "Weight SHA-256s come from Hugging Face for the declared revision. They cannot prove which bytes sat in GPU memory, so models are shown as declared until independently re-run.",
+    status: "limit",
+    statusLabel: "Candid limit",
+    icon: "info",
+  },
+  {
+    attack: "Run a modified harness",
+    defense: "The CLI records the pinned commit, clean git status, and a full file tree SHA-256 of each harness. The bot validates the report, not the remote host.",
+    status: "limit",
+    statusLabel: "Report checked",
+    icon: "info",
+  },
+  {
+    attack: "Verify your own run",
+    defense: "The validator blocks verification by the same Hugging Face account or signing key. A second sockpuppet account could defeat this, so Verified is a rule on accounts and keys, not physical identity.",
+    status: "limit",
+    statusLabel: "Candid limit",
+    icon: "user-check",
+  },
 ];
 
-const PLANNED_V02 = new Set(["prefill_32k_toks", "prefill_128k_toks", "prefill_256k_toks", "needle_score", "soak_minutes", "kernels_sha256"]);
-
-function slug(s: string) {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-}
-
-function SimpleTable({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {
+function ReceiptRow({ k, v }: { k: string; v: string }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-panel" tabIndex={0} role="region" aria-label={caption + " table"}>
-      <table className="w-full border-collapse text-base">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr>{head.map((h) => <th key={h} scope="col" className="th">{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r[0]}>
-              <th scope="row" className="td whitespace-normal text-left font-semibold">{r[0]}</th>
-              {r.slice(1).map((c, i) => <td key={i} className="td whitespace-normal text-muted">{c}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="leader">
+      <dt>{k}</dt>
+      <dd>{v}</dd>
     </div>
   );
 }
 
 export default function Standard() {
+  const hwCount = Object.keys(HARDWARE).length;
+  const totalFields = Object.values(SCHEMA).reduce((sum, rows) => sum + rows.length, 0);
+  const activeFields = totalFields - PLANNED_V02.size;
+
   return (
-    <div className="space-y-12">
-      <header>
-        <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">The standard <span className="text-muted">v0.1</span></h1>
-        <p className="mt-2 max-w-prose text-xl text-muted">A rulebook plus a harness. The checks catch mistakes and inconsistent data, not deliberate fakes. A run ranks only after it passes the checks and a maintainer promotes it.</p>
+    <article className="space-y-12 pb-6">
+      {/* Asymmetric Split Hero: Spec Manifesto + Jagged Spec Receipt */}
+      <header className="grid items-start gap-8 lg:grid-cols-12">
+        <div className="about-rise space-y-5 lg:col-span-7">
+          <p className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-gold">
+            <Icon name="scale" size={14} />
+            ReceiptBench Standard · Spec v0.1
+          </p>
+          <h1 className="text-[30px] font-bold leading-[1.1] tracking-[-0.025em] text-ink sm:text-[42px]">
+            One rulebook. Pinned harnesses. Reproducible receipts.
+          </h1>
+          <p className="max-w-prose text-lg leading-relaxed text-muted">
+            Automated checks catch broken configs, drift, and tampered bundles, not a determined faker running a custom server. That is why every ranked run ships its raw CSVs, undergoes maintainer review to{" "}
+            <span className="font-mono text-sm text-ink">Harness-valid</span>, and welcomes independent re-runs.
+          </p>
+
+          <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
+            {SECTION_JUMPS.map((s) => (
+              <a key={s.href} href={s.href} className="social-pill text-xs">
+                {s.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link href="/submit" className="btn-primary">
+              <Icon name="upload" size={16} />
+              Submit a run
+            </Link>
+            <Link href="/about" className="btn-secondary">
+              About ReceiptBench
+            </Link>
+            <Link href="/credits" className="btn-ghost">
+              Harness licenses
+              <Icon name="arrow-right" size={14} />
+            </Link>
+          </div>
+        </div>
+
+        {/* Signature Thermal Receipt: Spec v0.1 Summary */}
+        <aside aria-label="Standard specification receipt" className="about-rise about-delay-1 lg:col-span-5">
+          <div className="paper">
+            <p className="paper-head">SPEC RECEIPT · V0.1</p>
+            <hr className="paper-rule" />
+            <dl className="space-y-1">
+              <ReceiptRow k="Decode band" v="<= 5% drift" />
+              <ReceiptRow k="TTFT band" v="<= 10% drift" />
+              <ReceiptRow k="Tool-Eval band" v="<= 1.5 pts" />
+              <ReceiptRow k="Repeat noise" v=">5% flag · >10% fail" />
+            </dl>
+            <hr className="paper-rule" />
+            <dl className="space-y-1">
+              {HARNESSES.map((h) => (
+                <ReceiptRow key={h.name} k={h.name} v={h.commit.slice(0, 7)} />
+              ))}
+              <ReceiptRow k="Schema fields" v={`${activeFields} active · ${PLANNED_V02.size} v0.2`} />
+              <ReceiptRow k="Hardware tiers" v={`${hwCount - 1} classes + custom`} />
+            </dl>
+            <hr className="paper-rule" />
+            <p className="text-center text-xs text-muted">
+              MIT harnesses · Apache-2.0 code · CC-BY-4.0 results
+            </p>
+          </div>
+        </aside>
       </header>
 
-      <section aria-labelledby="ladder" className="space-y-4">
-        <h2 id="ladder" className="text-xl font-semibold">The ladder</h2>
-        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {LEVEL_ORDER.map((l) => (
-            <li key={l} className="card space-y-2">
-              <Badge level={l} />
-              <p>{LEVELS[l].meaning}</p>
-              <p className="text-sm text-muted">You: {LEVELS[l].you}</p>
+      {/* 1. Interactive Certification Ladder */}
+      <section aria-labelledby="ladder" className="about-rise about-delay-2 space-y-4">
+        <div>
+          <h2 id="ladder" className="text-2xl font-bold tracking-tight text-ink">The certification ladder</h2>
+          <p className="mt-1 text-sm text-muted">
+            <span className="font-mono text-xs text-ink">Harness-valid</span> and above appear on public rankings. Select any stage to see what it proves and where its boundary stops.
+          </p>
+        </div>
+        <TrustLadderInteractive />
+      </section>
+
+      {/* 2. What a Ranked Run Executes */}
+      <section aria-labelledby="run" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="run" className="text-2xl font-bold tracking-tight text-ink">What a ranked run executes</h2>
+            <p className="mt-1 text-sm text-muted">
+              Three mandatory tiers produce every signed bundle; dev smoke checks stay local and unranked.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {HARNESSES.map((h) => (
+              <a
+                key={h.name}
+                href={`${h.url}/tree/${h.commit}`}
+                target="_blank"
+                rel="noreferrer"
+                className="social-pill gap-2 font-mono text-xs"
+              >
+                <Icon name="pin" size={13} className="text-gold" />
+                <span>
+                  {h.name}@{h.commit.slice(0, 7)}
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+
+        <ol className="grid gap-4 sm:grid-cols-2">
+          {PIPELINE_TIERS.map((t, idx) => (
+            <li
+              key={t.title}
+              className="about-feature-card card flex flex-col justify-between space-y-3"
+              style={{ animationDelay: `${idx * 65}ms` }}
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-gold">{t.tag}</span>
+                  <span className={t.ranked ? "delta delta-good" : "req-pill text-[11px]"}>
+                    {t.ranked ? "Ranked" : "Unranked"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-ink">
+                    <Icon name={t.icon} size={16} />
+                  </span>
+                  <h3 className="text-base font-semibold text-ink">{t.title}</h3>
+                </div>
+                <p className="text-sm font-medium text-ink">{t.summary}</p>
+                <p className="text-sm leading-relaxed text-muted">{t.details}</p>
+              </div>
             </li>
           ))}
         </ol>
-        <p className="text-muted">Harness-valid and up ranks. A verifier must be a different account with a different key. That is a rule on account names and keys, so a second account could get around it.</p>
-      </section>
 
-      <section aria-labelledby="run" className="space-y-4">
-        <h2 id="run" className="text-xl font-semibold">What a ranked run does</h2>
-        <SimpleTable caption="Ranked run steps" head={["Step", "Ranks?", "What runs"]} rows={TIERS} />
-        <p className="text-muted">
-          C4 and C8 are the mean of the draftable and adversarial aggregate throughput for each repeat, then the median across repeats.
-          Harnesses:{" "}
-          {HARNESSES.map((h, i) => (
-            <span key={h.name}>
-              {i ? " and " : ""}
-              <a href={`${h.url}/tree/${h.commit}`} className="prose-link">{h.owner}/{h.name}@{h.commit.slice(0, 7)}</a>
-            </span>
-          ))}
-          .
-        </p>
-      </section>
-
-      <section aria-labelledby="tol" className="space-y-4">
-        <h2 id="tol" className="text-xl font-semibold">Verification tolerances</h2>
-        <SimpleTable caption="Verification tolerances" head={["Metric", "Rule"]} rows={TOLERANCES} />
-        <p className="text-muted">There is no automated verification flow yet. A maintainer records a Verified run by hand, and hardware identity is not checked.</p>
-      </section>
-
-      <section aria-labelledby="cheats" className="space-y-3">
-        <h2 id="cheats" className="text-xl font-semibold">How cheating gets caught</h2>
-        <details className="disclosure">
-          <summary>Show the {CHEATS.length} checks</summary>
-          <div className="mt-3"><SimpleTable caption="How cheating gets caught" head={["Cheat", "How it gets caught"]} rows={CHEATS} /></div>
-        </details>
-      </section>
-
-      <section aria-labelledby="schema" className="space-y-3">
-        <h2 id="schema" className="text-xl font-semibold">Result schema</h2>
-        <p className="text-muted">One row per run in the results dataset. The CLI fills almost every field.</p>
-        <p className="text-muted">Planned for v0.2: prefill at 32k, 128k and 256k, needle, soak, kernel SHA-256s, and the tool-eval long perf preset. The CLI does not capture these yet.</p>
-        <div className="space-y-2">
-          {Object.entries(SCHEMA).map(([group, rows]) => (
-            <details key={group} className="disclosure" id={`schema-${slug(group)}`}>
-              <summary>{group} <span className="font-normal text-muted">({rows.length} fields)</span></summary>
-              <div className="mt-2"><SimpleTable caption={`${group} fields`} head={["Field", "Type", "Who fills it"]} rows={rows.map((r) => (PLANNED_V02.has(r[0]) ? [r[0], r[1], "Planned for v0.2"] : r))} /></div>
-            </details>
-          ))}
+        <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
+          <strong className="font-semibold text-ink">Aggregation rule:</strong> C4 and C8 are computed as the mean of draftable and adversarial aggregate throughput for each repeat, then the median across repeats.
         </div>
       </section>
 
-      <section aria-labelledby="gov" className="space-y-3">
-        <h2 id="gov" className="text-xl font-semibold">Licensing and governance</h2>
-        <ul className="list-disc space-y-1 pl-5 text-muted">
-          <li>ReceiptBench code is Apache-2.0. Results are CC-BY-4.0.</li>
-          <li>Models are referenced by Hugging Face repo and revision. Weights are never rehosted.</li>
-          <li>Both harnesses are MIT and run unmodified from their own repos.</li>
+      {/* 3. Interactive Verification Tolerances */}
+      <section aria-labelledby="tol" className="space-y-4">
+        <div>
+          <h2 id="tol" className="text-2xl font-bold tracking-tight text-ink">Verification tolerances</h2>
+          <p className="mt-1 text-sm text-muted">
+            When a second contributor re-runs a claim on the same hardware class, all four bands must hold. There is no automated verification flow yet; maintainers record Verified matches by hand and physical hardware is not remotely attested.
+          </p>
+        </div>
+        <ToleranceChecker />
+      </section>
+
+      {/* 4. Threat Model: Caught vs Candid Limits */}
+      <section aria-labelledby="cheats" className="space-y-4">
+        <div>
+          <h2 id="cheats" className="text-2xl font-bold tracking-tight text-ink">Threat model: what gets caught vs. what does not</h2>
+          <p className="mt-1 text-sm text-muted">
+            Every benchmark has blind spots. Here are the 7 most common ways local benchmarks get gamed and exactly how ReceiptBench handles each one.
+          </p>
+        </div>
+
+        <ul className="grid gap-4 md:grid-cols-2">
+          {THREAT_MODEL.map((c, idx) => (
+            <li
+              key={c.attack}
+              className="about-feature-card card space-y-2.5"
+              style={{ animationDelay: `${idx * 45}ms` }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
+                  <Icon
+                    name={c.icon}
+                    size={16}
+                    className={
+                      c.status === "caught"
+                        ? "text-good"
+                        : c.status === "flagged"
+                          ? "text-gold"
+                          : "text-muted"
+                    }
+                  />
+                  <span>{c.attack}</span>
+                </h3>
+                <span
+                  className={
+                    c.status === "caught"
+                      ? "delta delta-good"
+                      : c.status === "flagged"
+                        ? "inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-mono text-xs font-semibold text-gold"
+                        : "req-pill shrink-0 text-[11px]"
+                  }
+                  style={c.status === "flagged" ? { background: "var(--gold-soft)" } : undefined}
+                >
+                  {c.statusLabel}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed text-muted">{c.defense}</p>
+            </li>
+          ))}
         </ul>
       </section>
-    </div>
+
+      {/* 5. Interactive Result Schema Explorer */}
+      <section aria-labelledby="schema" className="space-y-4">
+        <div>
+          <h2 id="schema" className="text-2xl font-bold tracking-tight text-ink">Result schema</h2>
+          <p className="mt-1 text-sm text-muted">
+            One JSON row per run in the public dataset. The CLI fills almost every field automatically. Fields marked{" "}
+            <code className="font-mono text-xs text-ink">v0.2</code> (long-context prefill at 32k/128k/256k, needle, soak, kernel SHA-256s) are reserved in the schema and not captured by the CLI yet.
+          </p>
+        </div>
+        <SchemaExplorer />
+      </section>
+
+      {/* 6. Licensing & Governance */}
+      <section aria-labelledby="gov" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 id="gov" className="text-2xl font-bold tracking-tight text-ink">Licensing &amp; governance</h2>
+          <Link href="/credits" className="prose-link inline-flex min-h-[44px] items-center text-sm sm:min-h-0">
+            View full credits &amp; MIT texts &rarr;
+          </Link>
+        </div>
+
+        <ul className="grid gap-4 md:grid-cols-3">
+          <li className="card space-y-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Icon name="folder-git-2" size={16} className="text-gold" />
+              Apache-2.0 code
+            </div>
+            <p className="text-sm text-muted">
+              The ReceiptBench website, validator bot, and Python CLI are Apache-2.0 licensed and open for inspection or forks.
+            </p>
+          </li>
+          <li className="card space-y-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Icon name="database" size={16} className="text-gold" />
+              CC-BY-4.0 results
+            </div>
+            <p className="text-sm text-muted">
+              Signed runs and raw harness outputs live in the public Hugging Face dataset under CC-BY-4.0 so anyone can re-analyze them.
+            </p>
+          </li>
+          <li className="card space-y-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Icon name="shield-check" size={16} className="text-gold" />
+              MIT harnesses, zero weight hosting
+            </div>
+            <p className="text-sm text-muted">
+              Both upstream harnesses are MIT and run unmodified by commit. Models are referenced by Hugging Face repo and SHA; weights are never rehosted.
+            </p>
+          </li>
+        </ul>
+      </section>
+    </article>
   );
 }
