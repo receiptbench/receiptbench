@@ -38,7 +38,7 @@ export default async function Home() {
         <div className="grid items-start gap-4 xl:grid-cols-12 xl:gap-6">
           <div className="xl:col-span-7">
             <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] xl:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
-            <p className="mt-2 text-base text-muted">Open standard for local AI. Pinned tools, signed receipts, independent re-runs.</p>
+            <p className="mt-2 text-base text-muted">Open standard for local AI. Pinned tools, signed bundles, raw data you can check.</p>
           </div>
           <div className="xl:col-span-5">
             <WhyThisExists variant="home" />
@@ -54,11 +54,11 @@ export default async function Home() {
           <div className="text-center">
             <h2 id="empty" className="text-xl font-semibold">No ranked runs yet</h2>
             <p className="mx-auto mt-2 max-w-prose text-muted">
-              The leaderboard fills in as runs reach Harness-valid. Nothing here is estimated or made up: when a run shows up, its raw data and signed bundle come with it.
+              The leaderboard fills in as submitted runs are reviewed and promoted to Harness-valid. Nothing here is estimated or made up: when a run shows up, its raw data and signed bundle come with it.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link href="/submit" className="btn-primary">Submit the first run</Link>
-              <Link href="/standard" className="btn-secondary">How certification works</Link>
+              <Link href="/standard" className="btn-secondary">How ranking works</Link>
             </div>
           </div>
         </section>

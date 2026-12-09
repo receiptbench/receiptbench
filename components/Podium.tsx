@@ -1,5 +1,6 @@
 "use client";
 
+import { tiedWith } from "@/lib/stats";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Badge } from "./Badge";
@@ -74,9 +75,10 @@ export function shortAgo(iso: string, now = Date.now()) {
   return Math.floor(d / 30) + "mo";
 }
 
-function gapText(i: number, vals: (number | null)[], unit: string, better: "asc" | "desc", digits: number) {
+function gapText(i: number, vals: (number | null)[], unit: string, better: "asc" | "desc", digits: number, tie = false) {
   const v = vals[i];
   if (v == null) return "";
+  if (tie) return "Tied with " + (i === 0 ? "2nd" : PLACE[i - 1]) + " (within noise)";
   if (i === 0) {
     const next = vals[1];
     if (next == null) return "Only run on this sort";
@@ -152,7 +154,7 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
                     <Score value={vals[i]} digits={digits} animate={countUp} />
                     <span className="podium-unit"> {unit}</span>
                   </p>
-                  <p className="podium-gap">{gapText(i, vals, unit, better, digits)}</p>
+                  <p className="podium-gap">{gapText(i, vals, unit, better, digits, !!metricField && !!top[i] && !!top[i === 0 ? 1 : i - 1] && tiedWith(top[i], top[i === 0 ? 1 : i - 1], metricField))}</p>
                 </div>
               ) : (
                 <div className="podium-card podium-empty-slot">

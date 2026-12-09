@@ -1,0 +1,115 @@
+"""Structure tests for the GitHub workflows. They read the files as text so CI needs no YAML library."""
+import re
+import unittest
+from pathlib import Path
+
+WF = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+FILES = sorted(WF.glob("*.yml"))
+ALLOWED_THIRD_PARTY = {"pypa/gh-action-pypi-publish"}
+
+
+def text(name):
+    return (WF / name).read_text()
+
+
+def jobs(src):
+    """Split the jobs: section into {job name: block text}."""
+    body = src.split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\n", body)
+    return {parts[i]: parts[i + 1] for i in range(1, len(parts), 2)}
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_workflows_exist(self):
+        names = {p.name for p in FILES}
+        self.assertTrue({"ci.yml", "submissions.yml", "manage-listings.yml", "release.yml"} <= names)
+
+    def test_every_uses_is_pinned_to_a_full_sha(self):
+        for p in FILES:
+            for line in p.read_text().splitlines():
+                m = re.search(r"uses:\s*(\S+)", line)
+                if m:
+                    self.assertRegex(m.group(1), r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$", p.name + ": " + line)
+
+    def test_only_github_actions_plus_the_allow_listed_publisher(self):
+        found = set()
+        for p in FILES:
+            for m in re.finditer(r"uses:\s*([\w.-]+/[\w./-]+)@", p.read_text()):
+                if not m.group(1).startswith("actions/"):
+                    found.add(m.group(1))
+        self.assertEqual(found, ALLOWED_THIRD_PARTY)
+
+    def test_n11_inputs_never_interpolated_into_scripts(self):
+        for p in FILES:
+            for n, line in enumerate(p.read_text().splitlines(), 1):
+                if "inputs." in line and "${{" in line:
+                    self.assertRegex(line, r"^\s+[A-Z][A-Z0-9_]*: \$\{\{ (github\.event\.)?inputs\.\w+ \}\}\s*$", p.name + ":" + str(n))
+
+    def test_n9_every_job_that_sees_a_secret_token_is_in_an_environment(self):
+        for p in FILES:
+            src = p.read_text()
+            if "secrets." not in src:
+                continue
+            for name, block in jobs(src).items():
+                if re.search(r"secrets\.(HF|PYPI)", block):
+                    self.assertRegex(block, r"(?m)^    environment: [\w-]+$", p.name + ":" + name)
+
+    def test_submissions_bot_uses_hf_bot_environment(self):
+        found = False
+        for name, block in jobs(text("submissions.yml")).items():
+            if "secrets.HF_TOKEN" in block:
+                found = True
+                self.assertIn("environment: hf-bot", block)
+        self.assertTrue(found)
+
+    def test_listings_uses_listings_environment_and_its_own_token(self):
+        src = text("manage-listings.yml")
+        self.assertIn("environment: listings", src)
+        self.assertNotIn("environment: hf-bot", src)
+        self.assertIn("secrets.HF_TOKEN", src)
+        self.assertNotIn("HF_LISTINGS_TOKEN", src)
+        self.assertIn("if: github.actor == 'beastllama'", src)
+        self.assertIn("HF_TOKEN is not set in the 'listings' environment", src)
+        self.assertRegex(src, r"(?m)^on:\n  workflow_dispatch:")
+        self.assertNotIn("pull_request", src)
+        self.assertNotIn("schedule:", src)
+        self.assertRegex(src, r"(?m)^permissions:\n  contents: read$")
+        self.assertIn("cancel-in-progress: false", src)
+
+    def test_listings_validates_inputs_before_use(self):
+        src = text("manage-listings.yml")
+        self.assertIn("4[0-9a-f]{3}", src)
+        self.assertIn("^test-", src)
+        self.assertIn('"${#IN_REASON}" -gt 200', src)
+        for block in re.findall(r"run: \|\n((?:\s{10,}.*\n)+)", src):
+            self.assertNotIn("${{", block)
+
+    def test_release_triggers_only_on_cli_tags(self):
+        src = text("release.yml")
+        self.assertRegex(src, r"(?m)^on:\n  push:\n    tags:\n      - \"cli-v\*\"\n")
+        self.assertNotIn("branches:", src)
+        self.assertNotIn("pull_request", src)
+        self.assertNotIn("workflow_dispatch", src)
+
+    def test_release_permissions_and_environment(self):
+        src = text("release.yml")
+        self.assertRegex(src, r"(?m)^permissions:\n  contents: read$")
+        self.assertEqual(src.count("id-token: write"), 1)
+        j = jobs(src)
+        self.assertIn("id-token: write", j["publish"])
+        self.assertNotIn("id-token", j["build"])
+        self.assertIn("environment: pypi", j["publish"])
+        self.assertNotIn("environment:", j["build"])
+        self.assertNotRegex(src, r"(?i)secrets\.|password:|api[-_]token")
+        self.assertIn("needs: build", j["publish"])
+        self.assertRegex(j["publish"], r"pypa/gh-action-pypi-publish@[0-9a-f]{40} # v\d+\.\d+\.\d+")
+
+    def test_release_checks_tag_version_before_building(self):
+        j = jobs(text("release.yml"))["build"]
+        self.assertLess(j.index("Tag version must match"), j.index("python -m build"))
+        self.assertIn("--require-hashes", j)
+        self.assertIn("exit 1", j)
+
+    def test_bot_dependencies_installed_with_hashes(self):
+        for name in ("submissions.yml", "manage-listings.yml"):
+            self.assertIn("--require-hashes", text(name))

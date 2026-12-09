@@ -347,7 +347,7 @@ def main(argv=None):
     k.add_argument("--key")
     k.set_defaults(fn=cmd_keygen)
 
-    r = sub.add_parser("run", help="run the certification harnesses and write one signed bundle")
+    r = sub.add_parser("run", help="run the pinned harnesses and write one signed bundle")
     r.add_argument("--base-url", required=True)
     r.add_argument("--model-repo", required=True, help="HF repo id")
     r.add_argument("--revision", required=True, help="40-char HF commit sha")

@@ -4,7 +4,11 @@ import { effectiveLevel } from "./levels";
 import { datasetId, datasetUrl } from "./site";
 import type { Run, Submission } from "./types";
 
-const HF = "https://huggingface.co";
+/** Hub base URL. Tests may point it at a local fake, and never in production. */
+const HF = (() => {
+  const v = process.env.RECEIPTBENCH_HF_BASE;
+  return v && /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(v) && process.env.VERCEL_ENV !== "production" ? v : "https://huggingface.co";
+})();
 const REVALIDATE = 600;
 
 export function examplesEnabled() {
@@ -35,7 +39,12 @@ async function getDatasetRuns(): Promise<Run[]> {
       const row = JSON.parse(line);
       if (isRun(row) && !seen.has(row.run_id)) {
         seen.add(row.run_id);
-        rows.push({ ...row, example: false, cert_level: effectiveLevel(row) });
+        // Free text the site never shows is dropped here, so it is not shipped to browsers in the page data either.
+        const { notes: _notes, ...rest } = row as Run & { notes?: string };
+        const { cooling: _cooling, ...hardware } = rest.hardware as Run["hardware"] & { cooling?: string };
+        void _notes;
+        void _cooling;
+        rows.push({ ...rest, hardware, example: false, cert_level: effectiveLevel(row) });
       }
     } catch {}
   }

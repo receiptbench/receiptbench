@@ -2,7 +2,7 @@
 
 Comparable numbers. Actual receipts.
 
-An open, certified benchmark standard for local AI. Only runs that pass the pinned harness checks are ranked. Site: [receiptbench.dev](https://receiptbench.dev). Results: [receiptbench/results](https://huggingface.co/datasets/receiptbench/results).
+An open benchmark standard for local AI. Runs are signed, self-reported submissions checked against pinned tools; a run is Verified only when someone else re-ran it. Site: [receiptbench.dev](https://receiptbench.dev). Results: [receiptbench/results](https://huggingface.co/datasets/receiptbench/results).
 
 - `app/` the Next.js site. It reads `runs.jsonl` from the dataset at build time and every 10 minutes, and shows an empty state when there is nothing to read.
 - `cli/` the `receiptbench` CLI: runs the harnesses, writes one signed bundle, validates bundles.

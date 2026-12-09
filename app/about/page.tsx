@@ -11,7 +11,7 @@ const CLI: { icon: IconName; title: string; text: React.ReactNode }[] = [
   { icon: "eye-off", title: "Leaves out what identifies your machine", text: <>Listening port numbers only, with no addresses. GPU process names as basenames, with no paths or PIDs. Kernel error lines without your hostname. Network link state with MAC addresses and GUIDs removed. <span className="font-mono">--launch-args</span> with API keys, tokens and home folder paths replaced by <span className="font-mono">&lt;redacted&gt;</span> or <span className="font-mono">~</span>.</> },
   { icon: "file-signature", title: "One signed bundle", text: "Written on your machine: result.json, the provenance files above, the raw harness CSVs and the tool-eval JSON. Open it and read everything inside before you share it." },
   { icon: "upload-cloud", title: "Uploads only with --submit", text: <>Only <span className="font-mono">run --submit</span> or <span className="font-mono">submit</span> upload. First they print every file in the bundle and the full text of result.json and the provenance files, then ask before uploading. <span className="font-mono">--yes</span> skips the question, not the preview. The upload is a pull request with that one bundle on the public results dataset, under your Hugging Face account.</> },
-  { icon: "shield-check", title: "No telemetry", text: "It sends nothing else, to anyone." },
+  { icon: "shield-check", title: "No analytics, and every network call listed", text: "No usage tracking. The CLI talks to GitHub (to clone the two pinned harnesses), PyPI (tool-eval-bench dependencies), Hugging Face (weight hashes, the tokenizer, and your upload if you choose to submit) and your own model server. Nothing else." },
 ];
 
 export default function About() {
@@ -19,7 +19,7 @@ export default function About() {
     <article className="mx-auto max-w-2xl space-y-8">
       <WhyThisExists headingLevel="h1" />
       <p className="text-muted">
-        The certification ladder is Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up (a full Tier 2 harness run). Verified means someone else re-ran it within tolerance, and nobody verifies their own runs.
+        The ladder is Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up (a full Tier 2 harness run). Verified means a different account re-ran it within tolerance (5% throughput, 10% time to first token, 1.5 quality points). There is no automated verification yet: a maintainer records it by hand, and hardware identity is not checked.
       </p>
       <section aria-labelledby="cli" className="space-y-3">
         <h2 id="cli" className="text-xl font-semibold">What the CLI does on your machine</h2>

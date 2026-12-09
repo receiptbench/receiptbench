@@ -41,7 +41,7 @@ export default async function Submit() {
           <p className="text-muted">Runs both pinned harnesses, signs one bundle, opens your pull request.</p>
           <details className="disclosure">
             <summary>How it works</summary>
-            <p className="mt-2 text-muted">It fetches both harnesses at their pinned commits, runs every test 3 times, writes one signed bundle, asks you to approve a Hugging Face sign-in in your browser, and opens a pull request on the results dataset. No manual upload.</p>
+            <p className="mt-2 text-muted">It fetches both harnesses at their pinned commits, runs every test 3 times back to back in one session (no cool-down between repeats, and up to 10% repeat spread is accepted), writes one signed bundle, signs you in to Hugging Face (a browser approval, or a fine-grained token you paste), and opens a pull request on the results dataset. No manual upload.</p>
           </details>
           <RunCommand submit extra={dsFlag ? [dsFlag.trim()] : []} />
           <details className="disclosure">
@@ -69,8 +69,8 @@ export default async function Submit() {
 
       <section aria-labelledby="checks" className="space-y-3">
         <h2 id="checks" className="flex items-center gap-2 text-xl font-semibold"><Icon name="shield-check" size={20} className="text-gold" />The bot checks</h2>
-        <p className="text-muted">All checks pass: merged and listed as Submitted. Otherwise it comments.</p>
-        <p className="text-sm text-muted">The bot runs every 30 minutes. A run ranks once it reaches Harness-valid.</p>
+        <p className="text-muted">All checks pass: the bot adds your bundle as Submitted and closes your pull request. Otherwise it comments.</p>
+        <p className="text-sm text-muted">The bot runs about every 30 minutes. A run ranks only after a maintainer reviews it and promotes it to Harness-valid.</p>
         <details className="disclosure">
           <summary>Show all {CHECKS.length} checks</summary>
           <ul className="mt-3 space-y-3">

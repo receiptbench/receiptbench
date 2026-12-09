@@ -1,5 +1,6 @@
 "use client";
 
+import { rankWithTies } from "@/lib/stats";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -40,10 +41,10 @@ const CERTS = [
 ];
 
 const SORTS: { key: SortKey; label: string; short: string; unit: string; field: MetricField; best: "asc" | "desc"; tip: string }[] = [
-  { key: "c1", label: "C1 tok/s", short: "C1", unit: "tok/s", field: "c1_draftable_toks", best: "desc", tip: "C1: single-user speed, tokens per second, higher is better" },
+  { key: "c1", label: "C1 tok/s", short: "C1", unit: "tok/s", field: "c1_draftable_toks", best: "desc", tip: "C1: single-user speed on the draftable workload (text that speculative decoding can guess), tokens per second, higher is better. See C1 adversarial for the hard case" },
   { key: "c4", label: "C4 tok/s", short: "C4", unit: "tok/s", field: "c4_agg_toks", best: "desc", tip: "C4: total speed with 4 users at once, tokens per second, higher is better" },
   { key: "ttft", label: "TTFT ms", short: "TTFT", unit: "ms", field: "ttft_ms_p50", best: "asc", tip: "TTFT: time to first token, median, milliseconds, lower is better" },
-  { key: "quality", label: "Quality", short: "Quality", unit: "pts", field: "quality_score", best: "desc", tip: "Quality: tool-eval Hard Mode score as reported by the submitter (self-reported), higher is better" },
+  { key: "quality", label: "Quality", short: "Quality", unit: "pts", field: "quality_score", best: "desc", tip: "Quality (self-reported): tool-eval Hard Mode score from the submitter's own bundle, not re-run by us, higher is better" },
 ];
 
 const EXTRA: { label: string; field: MetricField; tip: string }[] = [
@@ -275,7 +276,7 @@ function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: b
   return (
     <tr>
       <th scope="col" className={"th pin-1 w-14" + (clone ? " clone-pin" : "")}>Rank</th>
-      <th scope="col" className={"th pin-2" + (clone ? " clone-pin" : "")}>Model</th>
+      <th scope="col" className={"th pin-2" + (clone ? " clone-pin" : "")}>Model <span className="sr-only">(declared by the submitter)</span></th>
       <th scope="col" className={"th pin-3" + (clone ? " clone-pin" : "")}>Cert</th>
       <th scope="col" className="th">Hardware</th>
       <th scope="col" className="th col-wide">Engine</th>
@@ -607,6 +608,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
 
   const cardRows = rows.length > 3 ? rows.slice(3) : rows;
   const cardOffset = rows.length > 3 ? 3 : 0;
+  const ranks = rankWithTies(rows, sortDef.field);
 
   return (
     <div className="results">
@@ -677,7 +679,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
 
       {sheet ? (
         <div className="sheet-backdrop lg:hidden" onClick={closeSheet}>
-          <div ref={sheetRef} role="dialog" aria-modal="true" aria-labelledby={sheetTitleId} className="sheet" onClick={(e) => e.stopPropagation()}>
+          <div ref={sheetRef} role="dialog" aria-modal="true" aria-label="Filters" aria-labelledby={sheetTitleId} className="sheet" onClick={(e) => e.stopPropagation()}>
             <div
               className="flex shrink-0 flex-col"
               onTouchStart={(e) => {
@@ -742,7 +744,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
                   return (
                     <li key={i} className={"lb-row hw-" + r.hardware.hardware_class + " rounded-xl border border-line bg-panel p-4"}>
                       <div className="flex items-start justify-between gap-3">
-                        <span className="rank-cell num font-mono text-xl font-bold text-muted">{i < 3 ? <><span className={"rank-tile rank-tile-lg rank-tile-" + (i + 1)} aria-hidden="true">{i + 1}</span><span className="sr-only">Rank {i + 1}</span></> : <><span className="sr-only">Rank </span>{i + 1}</>}</span>
+                        <span className="rank-cell num font-mono text-xl font-bold text-muted"><RankMark rank={ranks[i].rank} tied={ranks[i].tied} lg /></span>
                         <Badge level={r.cert_level} />
                       </div>
                       <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link mt-2 block text-base font-semibold text-ink">{modelName(r)}</Link>
@@ -783,14 +785,14 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
                     {rows.map((r, i) => (
                       <tr
                         key={i}
-                        className={"lb-row hw-" + r.hardware.hardware_class + " cursor-pointer" + (i < 3 ? " place-row-" + (i + 1) : "")}
+                        className={"lb-row hw-" + r.hardware.hardware_class + " cursor-pointer" + (ranks[i].rank <= 3 ? " place-row-" + ranks[i].rank : "")}
                         onClick={(e) => {
                           if ((e.target as HTMLElement).closest("a,button")) return;
                           if (window.getSelection()?.toString()) return;
                           router.push("/run/" + encodeURIComponent(r.run_id));
                         }}
                       >
-                        <td className="td pin-1 rank-cell font-mono font-semibold text-muted">{i < 3 ? <span className={"rank-tile rank-tile-" + (i + 1)}>{i + 1}</span> : i + 1}</td>
+                        <td className="td pin-1 rank-cell font-mono font-semibold text-muted"><RankMark rank={ranks[i].rank} tied={ranks[i].tied} /></td>
                         <th scope="row" className="td pin-2 min-w-56 whitespace-normal text-left font-normal">
                           <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link font-semibold text-ink">{modelName(r)}</Link>
                           <span className="fold-sub">{engineLabel(r.software.engine)} · {r.quant}</span>
@@ -813,11 +815,22 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
                 {moreMetrics ? "Hide 2 metrics" : "+2 metrics"}
                 <span className="sr-only">: C1 adversarial and C8</span>
               </button>
+              <p className="mt-3 text-sm text-muted">Model, hardware, engine and quant are declared by the submitter, and Quality is self-reported. A rank marked = is a tie: the gap is smaller than the runs&apos; own repeat spread.</p>
             </div>
           </>
         )}
       </div>
     </div>
+  );
+}
+
+function RankMark({ rank, tied, lg = false }: { rank: number; tied: boolean; lg?: boolean }) {
+  const label = (tied ? "=" : "") + rank;
+  return (
+    <>
+      {rank <= 3 ? <span className={"rank-tile" + (lg ? " rank-tile-lg" : "") + " rank-tile-" + rank} aria-hidden="true">{label}</span> : <span aria-hidden="true">{label}</span>}
+      <span className="sr-only">{(tied ? "Tied for rank " : "Rank ") + rank + (tied ? ", within noise" : "")}</span>
+    </>
   );
 }
 
@@ -867,12 +880,14 @@ function HardwareList({ runs, state, set, count, inSheet }: { runs: Run[]; state
         const pc = count("hw", (r) => hwMatches(r.hardware.hardware_class, [n.value]));
         return (
           <div key={n.value}>
-            {kids.length ? (
+            {kids.length === 1 ? (
+              <CheckRow label={hwLabelOf(kids[0])} checked={parentOn || state.hw.includes(kids[0])} count={count("hw", (r) => r.hardware.hardware_class === kids[0])} disabled={count("hw", (r) => r.hardware.hardware_class === kids[0]) === 0} onChange={() => set({ hw: toggleHw(state.hw, n, kids[0]).join(",") })} />
+            ) : kids.length ? (
               <ParentRow label={hwLabelOf(n.value)} checked={parentOn} mixed={!parentOn && someKids} count={pc} onChange={() => set({ hw: toggleHw(state.hw, n).join(",") })} />
             ) : (
               <CheckRow label={hwLabelOf(n.value)} checked={parentOn} count={pc} disabled={pc === 0} onChange={() => set({ hw: toggleHw(state.hw, n).join(",") })} />
             )}
-            {kids.map((k) => {
+            {(kids.length > 1 ? kids : []).map((k) => {
               const on = parentOn || state.hw.includes(k);
               const kc = count("hw", (r) => r.hardware.hardware_class === k);
               return <CheckRow key={k} nested label={hwLabelOf(k)} checked={on} count={kc} disabled={kc === 0} onChange={() => set({ hw: toggleHw(state.hw, n, k).join(",") })} />;

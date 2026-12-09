@@ -15,7 +15,7 @@ import "./globals.css";
 const geist = Geist({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist", display: "swap" });
 const geistMono = Geist_Mono({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist-mono", display: "swap" });
 
-const description = "An open, certified benchmark standard for local AI. Only runs that pass a strict, pinned harness get ranked.";
+const description = "An open benchmark standard for local AI. Signed, self-reported submissions checked against pinned tools; Verified runs are re-run by someone else.";
 const title = SITE.name + ": " + SITE.tagline;
 
 export const metadata: Metadata = {
@@ -94,7 +94,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </ul>
             </nav>
             <div className="flex items-center gap-1">
-              <Link href="/submit" className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-amber px-2 text-base font-semibold text-on-amber hover:bg-[#ffc457] min-[421px]:px-4 md:border md:border-line-strong md:bg-transparent md:text-ink md:hover:border-muted md:hover:bg-transparent">
+              <Link href="/submit" className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-amber px-2 text-base font-semibold text-on-amber hover:bg-[#ffc457] min-[421px]:px-4">
                 <Icon name="upload" className="hidden lg:block" />
                 Submit
               </Link>

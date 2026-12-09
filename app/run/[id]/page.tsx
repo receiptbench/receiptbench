@@ -16,7 +16,7 @@ import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
-import { delta, range, reference, type Better } from "@/lib/stats";
+import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
 export const revalidate = 600;
@@ -28,8 +28,8 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
-  if (!run) return { title: "Run not found" };
-  return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class) };
+  if (!run) return { title: "Run not found", robots: { index: false } };
+  return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class), robots: run.example || !isRanked(run.cert_level) ? { index: false, follow: true } : undefined };
 }
 
 type Field = keyof Run["metrics"];
@@ -46,6 +46,7 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
   const ref = reference(run, pool, t.field);
   const d = delta(value, ref.value, t.better);
   const r = range(run, pool, t.field);
+  const rr = repeatRange(run, t.field);
   const pos = (x: number) => {
     if (!r || r.max === r.min) return 50;
     const p = ((x - r.min) / (r.max - r.min)) * 100;
@@ -60,6 +61,7 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
           {value === null ? null : <span className="ml-1 text-sm font-normal text-muted">{t.unit}</span>}
         </span>
         <Delta d={d} label={ref.label} />
+        {rr && value !== null ? <span className="text-xs text-muted">Repeats {num(rr.min, t.digits)} to {num(rr.max, t.digits)}</span> : null}
         {r && value !== null ? (
           <span className="block">
             <span className="range" aria-hidden="true">
@@ -155,11 +157,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]"><span className="sr-only">Model (declared): </span>{modelName(run)}</h1>
+            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]">{modelName(run)}</h1>
             {run.example ? <ExampleTag /> : null}
           </div>
           <p className="text-sm text-muted">
-            {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
+            Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
             at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine)} · {run.quant} · {day(run.submitted_at)}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
@@ -206,7 +208,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         <section aria-labelledby="history" className="card lg:col-span-5">
           <h2 id="history" className="flex items-center gap-2 text-xl font-semibold">
             Who checked it
-            <Tip label="Who checked it" text="Nobody verifies their own runs." />
+            <Tip label="Who checked it" text="A verifier must be a different account with a different key." />
           </h2>
           <ol className="mt-3 space-y-4">
             {history.map((e, i) => (

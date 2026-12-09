@@ -32,7 +32,7 @@ uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench
   --cooling "describe your cooling"
 ```
 
-This fetches both harnesses at their pinned commits, runs every test 3 times, captures the provenance, writes one signed bundle, then submits it.
+This fetches both harnesses at their pinned commits, runs every test 3 times back to back in one session (no cool-down between repeats; up to 10% repeat spread is accepted), captures the provenance, writes one signed bundle, then submits it.
 
 ## 4. Verify the hardware
 

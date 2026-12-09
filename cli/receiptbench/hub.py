@@ -24,18 +24,23 @@ def _hub():
     return huggingface_hub
 
 
-# ReceiptBench's own Hugging Face OAuth app (public client, device-code flow, scopes openid profile
-# write-discussions). Not registered yet: until Robert creates it and sets this, submit never uses the
-# generic "Hugging Face CLI" OAuth client, whose consent screen asks for broad account access.
+# ReceiptBench's own Hugging Face OAuth app (public client, no secret, device-code flow, scopes openid profile
+# write-discussions). Its client id is public. submit never uses the generic "Hugging Face CLI" OAuth client,
+# whose consent screen asks for broad account access. Set RECEIPTBENCH_HF_OAUTH_CLIENT_ID to use another app.
+DEFAULT_OAUTH_CLIENT_ID = "10aed10b-f177-43a4-a814-510db8882133"
 OAUTH_CLIENT_ID_ENV = "RECEIPTBENCH_HF_OAUTH_CLIENT_ID"
 FINE_GRAINED_TOKEN_URL = (
     "https://huggingface.co/settings/tokens/new?tokenType=fineGrained&displayName=receiptbench-submit"
-    "&ownUserPermissions=repo.content.read&ownUserPermissions=repo.write"
+    "&globalPermissions=discussion.write"
 )
 
 
 def oauth_client_id():
-    cid = (os.environ.get(OAUTH_CLIENT_ID_ENV) or "").strip()
+    """The OAuth client id: the environment override if set (and well formed, else none), otherwise the built-in one."""
+    raw = os.environ.get(OAUTH_CLIENT_ID_ENV)
+    if raw is None or not raw.strip():
+        return DEFAULT_OAUTH_CLIENT_ID
+    cid = raw.strip()
     return cid if re.fullmatch(r"[A-Za-z0-9-]{8,64}", cid) else ""
 
 
@@ -81,7 +86,7 @@ def sign_in(interactive=None, ask_token=None):
     """Sign in with least privilege.
 
     1. A saved Hugging Face token is reused (the account name is printed).
-    2. If RECEIPTBENCH_HF_OAUTH_CLIENT_ID is set, use the ReceiptBench OAuth app device-code flow.
+    2. The ReceiptBench OAuth app device-code flow (built-in client id, RECEIPTBENCH_HF_OAUTH_CLIENT_ID overrides it).
     3. Otherwise ask the user to paste a fine-grained token limited to the results datasets.
     The generic Hugging Face CLI OAuth client (broad scopes) is never used.
     """
@@ -102,9 +107,9 @@ def sign_in(interactive=None, ask_token=None):
     if not token:
         if not interactive:
             sys.exit("Not signed in to Hugging Face and there is no terminal to sign in. Nothing was uploaded.")
-        print("Create a fine-grained token that can only open pull requests on the results datasets:", file=sys.stderr)
+        print("Create a fine-grained token that can only open discussions and pull requests:", file=sys.stderr)
         print("  " + FINE_GRAINED_TOKEN_URL, file=sys.stderr)
-        print("Under repository permissions add the datasets receiptbench/results and receiptbench/results-test with write access, then paste the token.", file=sys.stderr)
+        print("Leave everything off except 'Interact with discussions / open pull requests on behalf of the user', then paste the token.", file=sys.stderr)
         token = (ask_token or (lambda: getpass.getpass("Hugging Face fine-grained token (hidden): ")))().strip()
     if not token:
         sys.exit("Hugging Face sign-in did not finish. Nothing was uploaded.")

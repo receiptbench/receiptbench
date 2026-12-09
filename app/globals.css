@@ -1058,3 +1058,39 @@ kbd,
 }
 /* S4: reserve room for the compare result so it does not shift when it streams in */
 .compare-stack, .compare-scroll { min-height: 420px; }
+
+/* ===== v6: table fold at 1024, filter widths, podium names, touch targets, quick-pick fade ===== */
+@media (min-width: 1024px) and (max-width: 1234px) {
+  .lb-table .pin-2 { min-width: 168px; }
+}
+/* S8/N1: the four filter buttons share equal widths whatever their text, so picking a value moves nothing */
+.fbar-d > .relative { flex: 1 1 0; min-width: 0; max-width: 200px; }
+.fbar-d > .relative > .ctl-filter { width: 100%; min-width: 0; max-width: none; }
+
+@media (max-width: 767px) {
+  /* S6: podium names wrap to two lines instead of one ellipsis */
+  .podium-link {
+    white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 20px; min-height: 44px; margin-top: 0;
+    align-content: center;
+  }
+  .podium { min-height: 148px; }
+  .podium-card { height: 132px; }
+  .place-1 .podium-card { height: 148px; }
+  /* N14: a wider fade on the quick-pick scroller */
+  .quickpicks {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent);
+    padding-right: 56px;
+  }
+}
+
+/* S7: 44px tap targets on phones and touch screens */
+@media (max-width: 767px), (pointer: coarse) {
+  .site-header a[href="/submit"] { min-height: 44px; }
+  .trust a, [aria-labelledby="why-h"] a.prose-link, nav[aria-label="Breadcrumb"] a, .newest a, a.row-link, a.prose-link.font-mono {
+    display: inline-flex; align-items: center; min-height: 44px; padding-block: 0;
+  }
+  .newest { min-height: 44px; }
+  .tip-btn { width: 44px; height: 44px; margin: -12px; }
+}

@@ -8,7 +8,7 @@ const ENTRIES = [
     title: "Launch: ReceiptBench v0.1 preview",
     items: [
       "Leaderboard with dropdown filters, a podium for the top 3, and sortable C1, C4, TTFT and Quality columns. Default sort is C1.",
-      "Certification ladder: Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up.",
+      "Ladder: Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up, after a maintainer promotes them.",
       "Signed bundles from the receiptbench CLI, checked against pinned sparklab and tool-eval-bench commits.",
       "Run pages with a receipt block, a share card and a compare page.",
     ],
