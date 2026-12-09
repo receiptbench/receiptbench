@@ -1206,5 +1206,18 @@ kbd,
   .trust-pin-list > svg { display: none; }
   .trust-pin-list > span + span { margin-left: 0; }
 }
+/* post-launch: at 360 the two pinned harness links stacked; 13px lets them share one line with an 8px gap */
+@media (max-width: 389px) {
+  .trust-pin-list { font-size: 13px; }
+}
 /* S3: keep the About link inline on touch screens too (the 44px tap area is the ::after box) */
 [aria-labelledby="why-h"] a.why-more { display: inline; min-height: 0; line-height: inherit; }
+
+/* post-launch: 360 repeat table fits all three columns (Spread) without sideways scroll */
+@media (max-width: 419px) {
+  .repeat-table-scroll .th, .repeat-table-scroll .td { padding-left: 4px; padding-right: 4px; }
+}
+/* post-launch: 1024-1365 long selected filter values wrap to two lines instead of clipping */
+@media (min-width: 1024px) and (max-width: 1365px) {
+  .fbar-d .ctl-filter .ctl-text { white-space: normal; line-height: 16px; font-size: 14px; text-wrap: balance; }
+}

@@ -339,6 +339,7 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
     evaluated = 0
     deferred = 0
     served = set()
+    attempted = 0
     for pr in kept:
         if evaluated >= MAX_PRS_PER_RUN:
             deferred += 1
@@ -354,23 +355,30 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
         try:
             action = _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists)
             actions.append(action)
+            attempted += 1
             if action.get("evaluated"):
                 evaluated += 1
         except Exception as e:
             stats["errors"] += 1
             log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__ + ": " + str(e)[:200]}))
             if is_transient_error(e):
-                # A Hub or network hiccup says nothing about the bundle: no strike, no close. Stop this run with an
-                # error exit so the next scheduled run retries every open pull request.
-                stats["transient"] = 1
-                log(json.dumps({"dataset": dataset, "pr": pr.num, "aborted": "transient Hub error; pull requests left open, strike counts unchanged"}))
-                break
+                # A Hub or network hiccup says nothing about the bundle: no strike, no close. Defer this pull request
+                # (it stays open for the next scheduled run) and carry on with the rest of the pass.
+                stats["transient"] = stats.get("transient", 0) + 1
+                log(json.dumps({"dataset": dataset, "pr": pr.num, "deferred": "transient Hub error; pull request left open, strike count unchanged"}))
+                continue
+            attempted += 1
             if not dry_run:
                 _record_error(api, dataset, pr, bot, log)
     if deferred:
         log(json.dumps({"dataset": dataset, "deferred": deferred}))
     if stats["errors"]:
-        actions.append({"dataset": dataset, "errors": stats["errors"], "transient": stats.get("transient", 0)})
+        t = stats.get("transient", 0)
+        summary = {"dataset": dataset, "errors": stats["errors"], "transient": t}
+        # Every pull request this dataset actually tried hit a transient error: the Hub is likely down, so stop early.
+        if t and attempted == 0:
+            summary["all_transient"] = 1
+        actions.append(summary)
     return actions
 
 
@@ -478,7 +486,7 @@ def main(argv=None):
         stop = False
         for a in process_dataset(api, d, dry_run=args.dry_run):
             errors += a.get("errors", 0)
-            stop = stop or bool(a.get("transient"))
+            stop = stop or bool(a.get("all_transient"))
         if stop:
             break
     if errors:
