@@ -31,7 +31,13 @@ uvx --from "receiptbench[hub]" receiptbench run --submit \
   --cooling "describe your cooling"
 ```
 
-This runs a fast preflight check (Hugging Face sign-in and `/v1/models` reachability), fetches both harnesses at their pinned commits, runs every test 3 times back to back in one session (no cool-down between repeats; up to 10% repeat spread is accepted), captures the provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
+This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a 1-token streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min, ~20–25 min total), captures provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
+
+For a fast ~2-minute local smoke test before committing to a Certified run (Tier 1, unranked, never uploaded):
+
+```
+uvx --from "receiptbench[hub]" receiptbench run --quick
+```
 
 ## 4. Verify the hardware
 

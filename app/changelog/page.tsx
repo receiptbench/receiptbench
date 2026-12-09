@@ -10,6 +10,31 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "v0-2-5",
+    version: "cli-v0.2.5 · Site",
+    date: "2026-12-09",
+    title: "45s Certified window (~20–25 min), --quick smoke test & /v1 preflight fix",
+    scopes: ["cli", "standard", "site"],
+    items: [
+      {
+        scope: "cli",
+        text: "Fixed llama-swap / llama-server 404s by normalizing all endpoint URLs to /v1 and added a 1-token streaming /v1/chat/completions preflight check so bad URLs or model IDs fail in ~1 second instead of retrying silently.",
+      },
+      {
+        scope: "standard",
+        text: "Standardized Certified sparklab runs to 10s warmup + 45s measurement windows (~20 to 25 min total instead of 75 min) and enforced window_s >= 45s in the bot validator so every ranked run remains apples-to-apples.",
+      },
+      {
+        scope: "cli",
+        text: "Added receiptbench run --quick (Tier 1 unranked local check: ~2 min, C1 + C4, 15s window, zero prompts, prints a local Markdown receipt and refuses submission).",
+      },
+      {
+        scope: "site",
+        text: "Added the 2-minute --quick smoke test strip and updated runtime/window checks across /submit and /standard.",
+      },
+    ],
+  },
+  {
     id: "v0-2-4",
     version: "cli-v0.2.4 · Site",
     date: "2026-12-09",

@@ -60,7 +60,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
 
         with patch.object(capture, "check_openai_endpoint", side_effect=fake_check):
             url, ids = capture.discover_local_server()
-        self.assertEqual(url, "http://127.0.0.1:11434")
+        self.assertEqual(url, "http://127.0.0.1:11434/v1")
         self.assertEqual(ids, ["qwen3:32b"])
 
     def test_fill_run_args_auto_detects_served_model_and_prompts_only_gaps(self):
@@ -83,7 +83,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
              patch.object(capture, "search_hf_models", return_value=["Qwen/Qwen3-32B", "unsloth/Qwen3-32B-GGUF"]), \
              patch.object(capture, "resolve_hf_revision", return_value=sha):
             cli._fill_run_args(args, ask=lambda _p: next(answers), interactive=True)
-        self.assertEqual(args.base_url, "http://127.0.0.1:8080")
+        self.assertEqual(args.base_url, "http://127.0.0.1:8080/v1")
         self.assertEqual(args.model_repo, "Qwen/Qwen3-32B")
         self.assertEqual(args.served_model, "qwen3-32b.gguf")
         self.assertEqual(args.engine, "llamacpp")
@@ -224,6 +224,71 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             self.assertEqual(capture.detect_hardware_class(1), "rtx-4070-ti")
         with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 5070 Ti"}]):
             self.assertEqual(capture.detect_hardware_class(1), "rtx-5070-ti")
+
+    def test_normalize_openai_base_url(self):
+        self.assertEqual(capture.normalize_openai_base_url("http://127.0.0.1:8091"), "http://127.0.0.1:8091/v1")
+        self.assertEqual(capture.normalize_openai_base_url("http://127.0.0.1:8091/"), "http://127.0.0.1:8091/v1")
+        self.assertEqual(capture.normalize_openai_base_url("http://127.0.0.1:8091/v1/"), "http://127.0.0.1:8091/v1")
+
+    def test_check_chat_completion_passes_and_fails_fast_on_404(self):
+        import urllib.error
+
+        class _SseResp(io.BytesIO):
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        with patch("urllib.request.urlopen", return_value=_SseResp(b'data: {"choices":[]}\n\n')) as m:
+            url = capture.check_chat_completion("http://127.0.0.1:8091", "qwen4")
+        self.assertEqual(url, "http://127.0.0.1:8091/v1/chat/completions")
+        self.assertEqual(m.call_args[0][0].full_url, "http://127.0.0.1:8091/v1/chat/completions")
+
+        err = urllib.error.HTTPError("http://127.0.0.1:8091/v1/chat/completions", 404, "Not Found", {}, io.BytesIO(b"model not found"))
+        with patch("urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(RuntimeError) as ctx:
+                capture.check_chat_completion("http://127.0.0.1:8091", "bad-model")
+        self.assertIn("HTTP 404", str(ctx.exception))
+        self.assertIn("model not found", str(ctx.exception))
+
+    def test_quick_cannot_be_combined_with_submit(self):
+        with self.assertRaises(SystemExit) as ctx:
+            cli.main(["run", "--quick", "--submit"])
+        self.assertIn("--quick", str(ctx.exception))
+
+    def test_quick_mode_fills_without_prompts_and_skips_hf_lookup(self):
+        args = argparse.Namespace(
+            base_url="", model_repo="", revision="", served_model=None,
+            engine="", quant="", cooling="", context_window=None,
+            dry_run=False, quick=True,
+        )
+        with patch.object(capture, "inspect_local_processes", return_value={"ports": [8091], "engine": "llamacpp", "quant": "Mix-33G"}), \
+             patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8091/v1", ["qwen4-35b"])), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8091/v1/models", "model_ids": ["qwen4-35b"], "engine": "llamacpp", "context_window": 32768}), \
+             patch.object(capture, "resolve_hf_revision") as res_hf:
+            cli._fill_run_args(args, ask=lambda _p: (_ for _ in ()).throw(AssertionError("should not prompt")), interactive=True)
+        res_hf.assert_not_called()
+        self.assertEqual(args.base_url, "http://127.0.0.1:8091/v1")
+        self.assertEqual(args.model_repo, "qwen4-35b")
+        self.assertEqual(args.quant, "Mix-33G")
+
+    def test_run_sparklab_passes_normalized_v1_and_window_flags(self):
+        args = argparse.Namespace(base_url="http://127.0.0.1:8091", served_model="m", model_repo="org/m", engine="llamacpp")
+        with patch("subprocess.run") as sub:
+            harness.run_sparklab(Path("/tmp/spark"), args, Path("/tmp/out"), quick=False)
+        cmd = sub.call_args_list[0][0][0]
+        self.assertIn("http://127.0.0.1:8091/v1", cmd)
+        self.assertIn("--warmup-seconds", cmd)
+        self.assertIn("10", cmd)
+        self.assertIn("--measure-seconds", cmd)
+        self.assertIn("45", cmd)
+
+        with patch("subprocess.run") as sub_q:
+            harness.run_sparklab(Path("/tmp/spark"), args, Path("/tmp/out"), quick=True)
+        cmd_q = sub_q.call_args_list[0][0][0]
+        self.assertIn("--measure-seconds", cmd_q)
+        self.assertIn("15", cmd_q)
+        self.assertIn("--repeats", cmd_q)
+        self.assertIn("1", cmd_q)
 
 
 if __name__ == "__main__":

@@ -13,11 +13,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from . import bundle
 from .metrics import parse_csv, summarize
-from .pins import HARNESS_VERSION, HARNESSES, SPEC_VERSION
+from .pins import HARNESS_VERSION, HARNESSES, MEASURE_SECONDS, SPEC_VERSION
 
 FIXTURE_REPO = "receiptbench/test-fixture"
 FIXTURE_NOTE = "Test fixture. Not a real benchmark run."
-FIELDS = ["workload", "concurrency", "repeat", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
+FIELDS = ["workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
 
 
 def _csv(workload, scale):
@@ -26,7 +26,7 @@ def _csv(workload, scale):
     w.writeheader()
     for rep, jitter in enumerate([0.99, 1.0, 1.01], start=1):
         for c in (1, 4, 8):
-            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "requests_ok": 10, "requests_err": 0,
+            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "window_s": MEASURE_SECONDS, "requests_ok": 10, "requests_err": 0,
                         "aggregate_tok_s": round(scale * c * jitter, 3), "ttft_p50_ms": round(300 * jitter, 3), "token_source": "usage"})
     return buf.getvalue().encode()
 

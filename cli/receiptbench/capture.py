@@ -521,6 +521,14 @@ def _get_json(url, timeout=1.5):
         return None
 
 
+def normalize_openai_base_url(base_url):
+    """Ensure base_url ends with /v1 so harnesses like sparklab never hit root /chat/completions 404s."""
+    raw = (base_url or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    return raw if raw.endswith("/v1") else raw + "/v1"
+
+
 def inspect_openai_endpoint(base_url, timeout=10):
     """Fast preflight check + rich metadata extraction from /v1/models and engine-native status endpoints.
 
@@ -625,6 +633,51 @@ def check_openai_endpoint(base_url, timeout=10):
     return info["url"], info["model_ids"]
 
 
+def check_chat_completion(base_url, model, api_key=None, timeout=30):
+    """Fast 1-token streaming /v1/chat/completions smoke check so 404s or bad model IDs fail in ~1s."""
+    import urllib.error
+
+    url = normalize_openai_base_url(base_url) + "/chat/completions"
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": "Say ok"}],
+        "max_tokens": 4,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            status = getattr(r, "status", 200)
+            if status >= 400:
+                raise RuntimeError(f"Chat preflight failed: {url} returned HTTP {status}.")
+            chunk = r.read(4096)
+            if not chunk.strip():
+                raise RuntimeError(f"Chat preflight failed: {url} returned an empty response for model {model!r}.")
+            return url
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read(300).decode("utf-8", "replace").strip()
+        except Exception:
+            pass
+        suffix = f" ({detail})" if detail else ""
+        raise RuntimeError(
+            f"Chat preflight failed: POST {url} returned HTTP {e.code} for model {model!r}{suffix}. "
+            "Check --base-url and --served-model before running the benchmark."
+        ) from e
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError(
+            f"Chat preflight failed: POST {url} failed ({type(e).__name__}: {e}). "
+            "Check that your server accepts streaming /v1/chat/completions."
+        ) from e
+
+
 def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=()):
     """Probe process-discovered ports and common local OpenAI-compatible ports. Returns (base_url, model_ids) or (None, [])."""
     ordered = []
@@ -638,7 +691,7 @@ def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=()):
     for base in ordered:
         try:
             _, ids = check_openai_endpoint(base, timeout=timeout)
-            return base, ids
+            return normalize_openai_base_url(base), ids
         except RuntimeError:
             continue
     return None, []
@@ -679,16 +732,27 @@ def format_markdown_receipt(result):
     hw = result.get("hardware") or {}
     sw = result.get("software") or {}
     fmt = lambda v, d=1: f"{v:.{d}f}" if isinstance(v, (int, float)) else "n/a"
+    is_quick = bool(result.get("quick"))
     run_id = result.get("run_id", "")
     url = f"https://receiptbench.dev/run/{run_id}" if run_id else "https://receiptbench.dev"
+    title = (
+        f"### ReceiptBench Quick Check (Unranked) — `{result.get('model_repo', '')}` ({result.get('quant', '')})"
+        if is_quick
+        else f"### ReceiptBench Receipt — `{result.get('model_repo', '')}` ({result.get('quant', '')})"
+    )
+    footer = (
+        'Tier 1 local dev check (unranked, 15s window). For a Certified ranked run (~20-25 min): `uvx --from "receiptbench[hub]" receiptbench run --submit`'
+        if is_quick
+        else f"Revision: `{(result.get('model_revision') or '')[:12]}` · Receipt: {url}"
+    )
     lines = [
-        f"### ReceiptBench Receipt — `{result.get('model_repo', '')}` ({result.get('quant', '')})",
+        title,
         "",
         "| Hardware | Engine | C1 tok/s | C4 tok/s | TTFT ms | Tool-Eval |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
         f"| `{hw.get('hardware_class') or 'unclassified'}` | `{sw.get('engine', '')}` | {fmt(m.get('c1_draftable_toks'), 1)} | {fmt(m.get('c4_agg_toks'), 1)} | {fmt(m.get('ttft_ms_p50'), 0)} | {fmt(m.get('quality_score'), 1)} |",
         "",
-        f"Revision: `{(result.get('model_revision') or '')[:12]}` · Receipt: {url}",
+        footer,
     ]
     return "\n".join(lines)
 

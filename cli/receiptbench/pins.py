@@ -34,7 +34,14 @@ ENGINES = ("vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other")
 
 CONCURRENCY = [1, 4, 8]
 REPEATS = 3
+WARMUP_SECONDS = 10
+MEASURE_SECONDS = 45
 WORKLOADS = ["draftable", "adversarial"]
+
+QUICK_CONCURRENCY = [1, 4]
+QUICK_REPEATS = 1
+QUICK_WARMUP_SECONDS = 5
+QUICK_MEASURE_SECONDS = 15
 
 TOLERANCE = {
     "c1_draftable_toks": 0.05,

@@ -9,26 +9,30 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from receiptbench import bundle
 from receiptbench.metrics import summarize, parse_csv
-from receiptbench.pins import HARNESSES, SPEC_VERSION
+from receiptbench.pins import HARNESSES, MEASURE_SECONDS, SPEC_VERSION
 from receiptbench.validate import check_dataset_rows, compare, validate_members
 
-FIELDS = ["workload", "concurrency", "repeat", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
+FIELDS = ["workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
 
 
-def fixture_csv(workload, scale):
+def fixture_csv(workload, scale, window_s=MEASURE_SECONDS):
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=FIELDS)
     w.writeheader()
     for rep, jitter in enumerate([0.99, 1.0, 1.01], start=1):
         for c in (1, 4, 8):
-            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "requests_ok": 10, "requests_err": 0,
+            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "window_s": window_s, "requests_ok": 10, "requests_err": 0,
                         "aggregate_tok_s": round(scale * c * jitter, 3), "ttft_p50_ms": 300 * jitter, "token_source": "usage"})
     return buf.getvalue().encode()
 
 
-def make_bundle(path, key, submitter="alice", **overrides):
-    files = {"raw/draftable.csv": fixture_csv("draftable", 100), "raw/adversarial.csv": fixture_csv("adversarial", 80),
-             "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
+def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, **overrides):
+    if window_s == MEASURE_SECONDS:
+        files = {"raw/draftable.csv": fixture_csv("draftable", 100), "raw/adversarial.csv": fixture_csv("adversarial", 80),
+                 "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
+    else:
+        files = {"raw/draftable.csv": fixture_csv("draftable", 100, window_s=window_s), "raw/adversarial.csv": fixture_csv("adversarial", 80, window_s=window_s),
+                 "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
     s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
     result = {
         "run_id": "test", "submitter": submitter, "spec_version": SPEC_VERSION, "dry_run": False,
@@ -83,6 +87,18 @@ class BundleTests(unittest.TestCase):
         make_bundle(self.tmp / "a.rbz", self.key, dry_run=True)
         rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
         self.assertEqual(rep.level, "submitted")
+
+    def test_quick_run_never_ranks(self):
+        make_bundle(self.tmp / "q.rbz", self.key, quick=True)
+        rep, _ = validate_members(bundle.read(self.tmp / "q.rbz"))
+        self.assertEqual(rep.level, "submitted")
+
+    def test_short_measurement_window_fails_rank(self):
+        make_bundle(self.tmp / "short.rbz", self.key, window_s=15)
+        rep, _ = validate_members(bundle.read(self.tmp / "short.rbz"))
+        self.assertEqual(rep.level, "submitted")
+        failed = [c["label"] for c in rep.checks if not c["ok"]]
+        self.assertTrue(any("window" in lbl.lower() for lbl in failed), failed)
 
     def test_self_verification_rejected(self):
         a = make_bundle(self.tmp / "a.rbz", self.key)

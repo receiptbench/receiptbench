@@ -3,7 +3,7 @@ import re
 
 from . import bundle
 from .metrics import parse_csv, spread, summarize
-from .pins import (BUNDLE_FORMAT, HARDWARE_CLASSES, HARNESSES, NOISE_FAIL, NOISE_FLAG,
+from .pins import (BUNDLE_FORMAT, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
                    QUALITY_TOLERANCE_POINTS, REPEATS, SPEC_VERSION, TOLERANCE, WORKLOADS)
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -77,7 +77,11 @@ def check_rank(rep, r, members):
     def add(label, ok, note=""):
         rep.add("rank", label, ok, note)
 
-    add("Full run, not a dry run", not r.get("dry_run"), "dry runs never rank" if r.get("dry_run") else "")
+    add(
+        "Full Certified run, not a dry or quick run",
+        not r.get("dry_run") and not r.get("quick"),
+        "dry runs and --quick checks never rank" if (r.get("dry_run") or r.get("quick")) else "",
+    )
     add("Spec version " + SPEC_VERSION, r.get("spec_version") == SPEC_VERSION)
     for name, pin in HARNESSES.items():
         h = _dict(_dict(r.get("harnesses", {})).get(name, {}))
@@ -93,6 +97,12 @@ def check_rank(rep, r, members):
     s = summarize(rows)
     m = _dict(r.get("metrics", {}))
     add(f"{REPEATS}+ repeats", s["repeats"] >= REPEATS, f"found {s['repeats']}")
+    min_w = s.get("min_window_s")
+    add(
+        f"Measurement window >= {MEASURE_SECONDS}s",
+        min_w is not None and min_w >= MEASURE_SECONDS,
+        f"found {min_w:g}s" if min_w is not None else "missing window_s",
+    )
     add("Zero request errors", bool(rows) and s["error_count"] == 0, f"{s['error_count']} errors" if rows else "no raw CSV")
     add("Draftable and adversarial both ran", all(w in s["workloads"] for w in WORKLOADS))
     drift = [k for k in TOLERANCE if not _close(s.get(k), m.get(k))]
