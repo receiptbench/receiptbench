@@ -16,18 +16,18 @@ const TOLERANCES: [string, string][] = [
 const TIERS: [string, string, string][] = [
   ["Tier 2A: sparklab", "Yes", "agent_bench.py unmodified: server usage tokens, draftable and adversarial corpora, C1, C4 and C8, 3 repeats, raw CSVs."],
   ["Tier 2B: tool-eval-bench", "Yes", "Hard Mode, seed 42, thinking on and off."],
-  ["Tier 2C: provenance", "Yes", "Harness commits and tree SHA-256s, weight SHA-256s, container digest, GPU clocks before and after, link state, idle-port proof, kernel error log, client-side token re-count."],
+  ["Tier 2C: provenance", "Yes", "Harness commits and tree SHA-256s, weight SHA-256s for the declared revision, container digest, GPU clocks before and after, link state, idle-port proof, kernel error log, client-side token re-count. All reported by the CLI."],
   ["Tier 1: dev checks", "No", "Optional quick checks while you build. Never ranked."],
 ];
 
 const CHEATS: [string, string][] = [
-  ["Edit numbers after the run", "Signed bundle and manifest. The bot recomputes metrics from the raw CSV."],
-  ["Count tokens by words or characters", "Tokens come from the API usage field and get re-counted on the client with the pinned tokenizer."],
+  ["Edit numbers after the run", "Signed bundle and manifest, and the bot recomputes metrics from the raw CSV. This catches edits after the run, not a fabricated CSV."],
+  ["Count tokens by words or characters", "Tokens come from the API usage field. The CLI re-counts them with the pinned tokenizer and reports the result; the bot checks that report and cannot re-run it."],
   ["Post only the best repeat", "Every repeat is stored. The median is reported. High variance is flagged."],
   ["Win with easy text under speculative decoding", "Draftable and adversarial corpora are both required."],
-  ["Different weights than claimed", "Pinned Hugging Face revision plus SHA-256 of the weights."],
-  ["Modified harness", "Pinned commit, clean checkout and a tree hash of each harness in the manifest."],
-  ["Verify your own run", "The validator rejects a verification by the submitter or with the submitter's signing key."],
+  ["Different weights than claimed", "Weight hashes come from Hugging Face for the declared revision. They do not prove which weights were served, so the model is shown as declared."],
+  ["Modified harness", "The bundle reports the pinned commit, a clean checkout and a tree hash of each harness. The bot checks the report, not the machine."],
+  ["Verify your own run", "The validator rejects a verification by the same account or the same signing key. A second account defeats this, so it is a rule on names and keys, not identity."],
 ];
 
 const PLANNED_V02 = new Set(["prefill_32k_toks", "prefill_128k_toks", "prefill_256k_toks", "needle_score", "soak_minutes", "kernels_sha256"]);
@@ -39,7 +39,7 @@ function slug(s: string) {
 function SimpleTable({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-line bg-panel" tabIndex={0} role="region" aria-label={caption + " table"}>
-      <table className="w-full border-collapse text-[15px]">
+      <table className="w-full border-collapse text-base">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>{head.map((h) => <th key={h} scope="col" className="th">{h}</th>)}</tr>
@@ -61,12 +61,12 @@ export default function Standard() {
   return (
     <div className="space-y-12">
       <header>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">The standard <span className="text-muted">v0.1</span></h1>
-        <p className="mt-2 max-w-prose text-lg text-muted">A rulebook plus a harness. A run that did not pass the rulebook cannot be ranked or compared. No certified run, no rank.</p>
+        <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">The standard <span className="text-muted">v0.1</span></h1>
+        <p className="mt-2 max-w-prose text-xl text-muted">A rulebook plus a harness. The checks catch mistakes and inconsistent data, not deliberate fakes. A run ranks only after it passes the checks and a maintainer promotes it.</p>
       </header>
 
       <section aria-labelledby="ladder" className="space-y-4">
-        <h2 id="ladder" className="text-xl font-semibold">The certification ladder</h2>
+        <h2 id="ladder" className="text-xl font-semibold">The ladder</h2>
         <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {LEVEL_ORDER.map((l) => (
             <li key={l} className="card space-y-2">
@@ -76,12 +76,12 @@ export default function Standard() {
             </li>
           ))}
         </ol>
-        <p className="text-muted">Harness-valid and up ranks. Nobody verifies their own runs, including maintainers.</p>
+        <p className="text-muted">Harness-valid and up ranks. A verifier must be a different account with a different key. That is a rule on account names and keys, so a second account could get around it.</p>
       </section>
 
       <section aria-labelledby="run" className="space-y-4">
-        <h2 id="run" className="text-xl font-semibold">What a certification run does</h2>
-        <SimpleTable caption="Certification run steps" head={["Step", "Ranks?", "What runs"]} rows={TIERS} />
+        <h2 id="run" className="text-xl font-semibold">What a ranked run does</h2>
+        <SimpleTable caption="Ranked run steps" head={["Step", "Ranks?", "What runs"]} rows={TIERS} />
         <p className="text-muted">
           C4 and C8 are the mean of the draftable and adversarial aggregate throughput for each repeat, then the median across repeats.
           Harnesses:{" "}
@@ -98,6 +98,7 @@ export default function Standard() {
       <section aria-labelledby="tol" className="space-y-4">
         <h2 id="tol" className="text-xl font-semibold">Verification tolerances</h2>
         <SimpleTable caption="Verification tolerances" head={["Metric", "Rule"]} rows={TOLERANCES} />
+        <p className="text-muted">There is no automated verification flow yet. A maintainer records a Verified run by hand, and hardware identity is not checked.</p>
       </section>
 
       <section aria-labelledby="cheats" className="space-y-3">

@@ -1,4 +1,5 @@
 import { spreadPct } from "@/lib/format";
+import { Icon } from "./Icon";
 
 type Series = { name: string; values: number[] };
 
@@ -20,7 +21,7 @@ export function VarianceChart({ series }: { series: Series[] }) {
   return (
     <figure>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={summary}>
-        <rect x={padL} y={y(5)} width={W - padL - padR} height={y(-5) - y(5)} fill="var(--gold-soft)" />
+        <rect x={padL} y={y(5)} width={W - padL - padR} height={y(-5) - y(5)} fill={inside ? "var(--good-tint)" : "var(--bad-tint)"} />
         {[-5, 0, 5].map((t) => (
           <g key={t}>
             <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke={t === 0 ? "var(--muted)" : "var(--line-strong)"} strokeDasharray={t === 0 ? undefined : "4 4"} />
@@ -40,26 +41,32 @@ export function VarianceChart({ series }: { series: Series[] }) {
           );
         })}
       </svg>
-      <figcaption className="mt-2 text-sm text-muted">
-        Largest spread {(worst * 100).toFixed(1)}%. {inside ? "Inside the ±5% band." : "Outside the ±5% band, flagged."}
+      <figcaption className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+        <span className={"delta " + (inside ? "delta-good" : "delta-bad")}>
+          <Icon name={inside ? "check" : "triangle-alert"} size={12} />
+          {inside ? "All " + Math.max(...usable.map((u) => u.values.length)) + " repeats within ±5%" : "Repeats spread over ±5%, flagged"}
+        </span>
+        <span className="text-muted">Largest spread {(worst * 100).toFixed(1)}%</span>
       </figcaption>
       <details className="disclosure mt-3">
         <summary>Show repeat values as a table</summary>
-        <table className="mt-2 w-full text-sm">
-          <caption className="sr-only">Every repeat value</caption>
-          <thead>
-            <tr><th scope="col" className="th">Metric</th><th scope="col" className="th text-right">Repeats</th><th scope="col" className="th text-right">Spread</th></tr>
-          </thead>
-          <tbody>
-            {usable.map((s) => (
-              <tr key={s.name}>
-                <th scope="row" className="td text-left font-normal">{s.name}</th>
-                <td className="td text-right font-mono">{s.values.join(", ")}</td>
-                <td className="td text-right font-mono">{((spreadPct(s.values) ?? 0) * 100).toFixed(1)}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="repeat-table-scroll">
+          <table className="mt-2 w-full text-sm">
+            <caption className="sr-only">Every repeat value</caption>
+            <thead>
+              <tr><th scope="col" className="th">Metric</th><th scope="col" className="th text-right">Repeats</th><th scope="col" className="th text-right">Spread</th></tr>
+            </thead>
+            <tbody>
+              {usable.map((s) => (
+                <tr key={s.name}>
+                  <th scope="row" className="td text-left font-normal">{s.name}</th>
+                  <td className="td text-right font-mono">{s.values.join(", ")}</td>
+                  <td className="td text-right font-mono">{((spreadPct(s.values) ?? 0) * 100).toFixed(1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </figure>
   );

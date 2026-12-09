@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function MobileMenu({ items }: { items: { href: string; label: string }[] }) {
   const [open, setOpen] = useState(false);
@@ -38,15 +39,19 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
       </button>
       {open ? (
         <div ref={ref} id="mobile-menu" className="absolute inset-x-0 top-full border-b border-line bg-bg shadow-[var(--shadow)]">
-          <ul className="mx-auto max-w-6xl px-2 py-2">
+          <ul className="mx-auto max-w-[1360px] px-4 py-2">
             {items.map((n) => (
               <li key={n.href}>
-                <Link href={n.href} aria-current={pathname === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-medium text-ink hover:bg-panel2 aria-[current=page]:text-gold">
+                <Link href={n.href} aria-current={pathname === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink hover:bg-panel2 aria-[current=page]:text-gold">
                   {n.label}
                 </Link>
               </li>
             ))}
           </ul>
+          <div className="menu-theme mx-auto max-w-[1360px] items-center gap-3 border-t border-line px-7 py-2 text-sm text-muted">
+            <ThemeToggle />
+            <span>Theme</span>
+          </div>
         </div>
       ) : null}
     </div>

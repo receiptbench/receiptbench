@@ -31,14 +31,26 @@ class Report:
         return {"level": self.level, "checks": self.checks}
 
 
+def _text(x):
+    return x if isinstance(x, str) else ""
+
+
+def _dict(x):
+    """x if it is a dict, else an empty dict, so attacker-shaped JSON can never make .get crash."""
+    return x if isinstance(x, dict) else {}
+
+
 def validate_members(members, registered_keys=None):
     rep = Report()
     sig_ok, note, manifest = bundle.verify_signature(members)
     rep.add("integrity", "Bundle signature valid", sig_ok, "" if sig_ok else note)
     if not manifest:
         return rep, None
+    if not isinstance(manifest, dict):
+        rep.add("integrity", "manifest.json is an object", False)
+        return rep, None
     rep.add("integrity", "Bundle format " + BUNDLE_FORMAT, manifest.get("format") == BUNDLE_FORMAT)
-    listed = manifest.get("files", {})
+    listed = _dict(manifest.get("files", {}))
     present = set(members) - {bundle.MANIFEST, bundle.SIGNATURE}
     missing = sorted(set(listed) - present)
     extra = sorted(present - set(listed))
@@ -52,8 +64,11 @@ def validate_members(members, registered_keys=None):
     except (KeyError, ValueError):
         rep.add("integrity", "result.json readable", False)
         return rep, None
+    if not isinstance(result, dict):
+        rep.add("integrity", "result.json is an object", False)
+        return rep, None
     rep.add("integrity", "result.json readable", True)
-    rep.add("integrity", "Signer key recorded in result", result.get("signer_key_id") == manifest["signer_key_id"])
+    rep.add("integrity", "Signer key recorded in result", result.get("signer_key_id") == manifest.get("signer_key_id"))
     check_rank(rep, result, members)
     return rep, result
 
@@ -65,18 +80,18 @@ def check_rank(rep, r, members):
     add("Full run, not a dry run", not r.get("dry_run"), "dry runs never rank" if r.get("dry_run") else "")
     add("Spec version " + SPEC_VERSION, r.get("spec_version") == SPEC_VERSION)
     for name, pin in HARNESSES.items():
-        h = r.get("harnesses", {}).get(name, {})
+        h = _dict(_dict(r.get("harnesses", {})).get(name, {}))
         add(f"Official {name} at pinned commit", h.get("head") == pin["commit"] and h.get("clean"), f"expected {pin['commit'][:12]}")
-    add("Model pinned to a commit revision", bool(SHA40.match(r.get("model_revision") or "")))
-    hw = r.get("hardware", {})
+    add("Model pinned to a commit revision", bool(SHA40.match(_text(r.get("model_revision")))))
+    hw = _dict(r.get("hardware", {}))
     add("Hardware class recognized", hw.get("hardware_class") in HARDWARE_CLASSES)
-    add("Cooling declared", bool((hw.get("cooling") or "").strip()), "the only field you type by hand")
+    add("Cooling declared", bool(_text(hw.get("cooling")).strip()), "the only field you type by hand")
     if hw.get("hardware_class") in MULTI_BOX:
-        add("Cable declared for a multi-box rig", bool((hw.get("cable") or "").strip()))
+        add("Cable declared for a multi-box rig", bool(_text(hw.get("cable")).strip()))
     raw = [v for n, v in members.items() if n.startswith("raw/") and n.endswith(".csv")]
     rows = [row for text in raw for row in parse_csv(text.decode())]
     s = summarize(rows)
-    m = r.get("metrics", {})
+    m = _dict(r.get("metrics", {}))
     add(f"{REPEATS}+ repeats", s["repeats"] >= REPEATS, f"found {s['repeats']}")
     add("Zero request errors", bool(rows) and s["error_count"] == 0, f"{s['error_count']} errors" if rows else "no raw CSV")
     add("Draftable and adversarial both ran", all(w in s["workloads"] for w in WORKLOADS))
@@ -86,16 +101,17 @@ def check_rank(rep, r, members):
     add("Repeat noise under 10%", worst <= NOISE_FAIL, f"worst {worst:.1%}" + (", flagged over 5%" if worst > NOISE_FLAG else ""))
     sources = [t for t in s["token_sources"] if t]
     add("Tokens from the API usage field", bool(sources) and all("usage" in t for t in sources), ", ".join(sources))
-    retok = r.get("retokenized", {})
-    add("Tokens re-counted on the client, matched", retok.get("match") is True, retok.get("reason", ""))
+    retok = _dict(r.get("retokenized", {}))
+    add("Tokens re-counted on the client, matched", retok.get("match") is True, retok.get("reason", "") if isinstance(retok.get("reason", ""), str) else "")
     add("Tool-eval Hard Mode ran, thinking on and off", all(f"raw/tool-eval-{k}.json" in members for k in ("think", "no_think")))
-    p = r.get("provenance", {})
-    add("Idle-port proof captured", bool(p.get("idle", {}).get("listening", {}).get("available")))
+    p = _dict(r.get("provenance", {}))
+    add("Idle-port proof captured", bool(_dict(_dict(p.get("idle", {})).get("listening", {})).get("available")))
     if not str(hw.get("hardware_class") or "").startswith("mac-"):
-        add("GPU clock snapshots before and after", bool(p.get("clocks_before", {}).get("available") and p.get("clocks_after", {}).get("available")))
-        k = p.get("kernel_errors", {})
-        add("Kernel error log empty", bool(k.get("available")) and not k.get("lines"), k.get("reason") or f"{len(k.get('lines') or [])} lines")
-    add("Weights hashed", bool(p.get("weights", {}).get("files")))
+        add("GPU clock snapshots before and after", bool(_dict(p.get("clocks_before", {})).get("available") and _dict(p.get("clocks_after", {})).get("available")))
+        k = _dict(p.get("kernel_errors", {}))
+        lines = k.get("lines") if isinstance(k.get("lines"), list) else []
+        add("Kernel error log empty", bool(k.get("available")) and not lines, (k.get("reason") if isinstance(k.get("reason"), str) else "") or f"{len(lines)} lines")
+    add("Weights hashed", bool(_dict(p.get("weights", {})).get("files")))
 
 
 def _close(a, b, rel=0.005):

@@ -12,11 +12,11 @@ export const revalidate = 600;
 function GhostTable() {
   return (
     <div aria-hidden="true" className="overflow-hidden rounded-xl border border-line bg-panel">
-      <div className="grid grid-cols-[56px_2fr_1fr_1fr_1fr] gap-4 border-b border-line px-4 py-3 text-[13px] font-semibold text-muted">
+      <div className="grid grid-cols-[56px_2fr_1fr_1fr_1fr] gap-4 border-b border-line px-4 py-3 text-xs font-semibold text-muted">
         <span>Rank</span><span>Model</span><span>Cert</span><span className="text-right">C1 tok/s</span><span className="text-right">C4 tok/s</span>
       </div>
       {[0, 1, 2].map((i) => (
-        <div key={i} className="grid grid-cols-[56px_2fr_1fr_1fr_1fr] items-center gap-4 border-b border-line px-4 py-5 last:border-b-0">
+        <div key={i} className="grid grid-cols-[56px_2fr_1fr_1fr_1fr] items-center gap-4 border-b border-line px-4 py-6 last:border-b-0">
           <div className="ghost-bar w-4" />
           <div className="ghost-bar w-3/4" />
           <div className="ghost-bar w-2/3" />
@@ -33,34 +33,37 @@ export default async function Home() {
   const ranked = runs.filter((r) => isRanked(r.cert_level));
 
   return (
-    <div className="space-y-4 md:space-y-6">
-      <div className="max-w-3xl">
-        <h1 className="text-[32px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-5xl">Comparable numbers.<br className="hidden md:block" /><span className="md:hidden"> </span>Actual receipts.</h1>
-        <p className="mt-2 text-lg text-muted md:mt-3">Open standard for local AI. Pinned tools, signed receipts, independent re-runs.</p>
-        <div className="mt-4">
-          <WhyThisExists />
+    <div className="home-stack">
+      <div className="home-hero">
+        <div className="hero-title">
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] xl:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
+          <p className="mt-2 text-base text-muted">Open standard for local AI. Pinned tools, signed bundles, raw data you can check.</p>
+        </div>
+        <div className="hero-why">
+          <WhyThisExists variant="home" />
+        </div>
+        <div className="hero-trust">
+          <TrustStrip runs={runs} />
         </div>
       </div>
 
-      <TrustStrip runs={runs} />
-
       {ranked.length === 0 ? (
         <section aria-labelledby="empty" className="space-y-6">
-          <Podium top={[]} metricLabel="" digits={0} newest={null} empty="No certified runs yet. The podium fills in when runs pass the harness checks." countUp={false} />
+          <Podium top={[]} metricLabel="C1 tok/s" unit="tok/s" digits={0} newest={null} countUp={false} />
           <GhostTable />
           <div className="text-center">
-            <h2 id="empty" className="text-xl font-semibold">No certified runs yet</h2>
+            <h2 id="empty" className="text-xl font-semibold">No ranked runs yet</h2>
             <p className="mx-auto mt-2 max-w-prose text-muted">
-              The leaderboard fills in as runs pass the harness checks. Nothing here is estimated or made up: when a run shows up, its raw data and signed bundle come with it.
+              The leaderboard fills in as submitted runs are reviewed and promoted to Harness-valid. Every listed run links its raw data and signed bundle.
             </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link href="/submit" className="btn-primary">Submit the first run</Link>
-              <Link href="/standard" className="btn-secondary">How certification works</Link>
+              <Link href="/standard" className="btn-secondary">How ranking works</Link>
             </div>
           </div>
         </section>
       ) : (
-        <Suspense fallback={<p className="text-muted">Loading the leaderboard…</p>}>
+        <Suspense fallback={<p className="text-muted">Loading the leaderboard</p>}>
           <Leaderboard runs={ranked} />
         </Suspense>
       )}

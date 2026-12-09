@@ -1,8 +1,10 @@
 "use client";
 
+import { tiedWith } from "@/lib/stats";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { Badge, ExampleTag } from "./Badge";
+import { Badge } from "./Badge";
+import { Icon } from "./Icon";
 import { hardwareLabel } from "@/lib/hardware";
 import { modelName, num } from "@/lib/format";
 import type { Run } from "@/lib/types";
@@ -11,15 +13,19 @@ const PLACE = ["1st", "2nd", "3rd"];
 
 let countedUp = false;
 
+function reduced() {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function Score({ value, digits, animate }: { value: number | null; digits: number; animate: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || !animate || countedUp || value == null) return;
     countedUp = true;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reduced()) return;
     const start = performance.now();
-    const dur = 700;
+    const dur = 600;
     let raf = 0;
     const tick = (t: number) => {
       const p = Math.min(1, (t - start) / dur);
@@ -31,12 +37,11 @@ function Score({ value, digits, animate }: { value: number | null; digits: numbe
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      countedUp = false;
       el.textContent = num(value, digits) ?? "";
     };
   }, [value, digits, animate]);
   const text = num(value, digits);
-  if (text === null) return <span className="text-muted">n/a</span>;
+  if (text === null) return <span className="text-muted">not recorded</span>;
   return (
     <>
       <span ref={ref} aria-hidden="true">{text}</span>
@@ -58,54 +63,128 @@ export function timeAgo(iso: string, now = Date.now()) {
   return mo + (mo === 1 ? " month ago" : " months ago");
 }
 
-export function Podium({ top, metricLabel, metricField, digits, newest, empty, countUp }: {
+export function shortAgo(iso: string, now = Date.now()) {
+  const diff = Math.max(0, now - new Date(iso).getTime());
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return m + "m";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + "h";
+  const d = Math.floor(h / 24);
+  if (d < 30) return d + "d";
+  return Math.floor(d / 30) + "mo";
+}
+
+function gapText(i: number, vals: (number | null)[], unit: string, better: "asc" | "desc", digits: number, tie = false) {
+  const v = vals[i];
+  if (v == null) return "";
+  if (tie) return "Tied with " + (i === 0 ? "2nd" : PLACE[i - 1]) + " (within noise)";
+  if (i === 0) {
+    const next = vals[1];
+    if (next == null) return "Only run on this sort";
+    const d = Math.abs(v - next);
+    if (d === 0) return "Tied with 2nd";
+    return better === "asc" ? num(d, digits) + " " + unit + " faster than 2nd" : "+" + num(d, digits) + " " + unit + " ahead of 2nd";
+  }
+  const prev = vals[i - 1];
+  if (prev == null) return "";
+  const d = Math.abs(prev - v);
+  if (d === 0) return "Tied with " + PLACE[i - 1];
+  return better === "asc" ? num(d, digits) + " " + unit + " slower than " + PLACE[i - 1] : num(d, digits) + " " + unit + " behind " + PLACE[i - 1];
+}
+
+/**
+ * Three fixed slots, shown 2nd, 1st, 3rd. Slots never move or change height; when the order changes
+ * only their contents crossfade. The rise plays once on first paint and never under reduced motion.
+ */
+export function Podium({ top, metricLabel, unit, metricField, better = "desc", digits, newest, filtered = false, countUp }: {
   top: Run[];
   metricLabel: string;
+  unit: string;
   metricField?: keyof Run["metrics"];
+  better?: "asc" | "desc";
   digits: number;
   newest: Run | null;
-  empty: string | null;
+  filtered?: boolean;
   countUp: boolean;
 }) {
-  if (empty || top.length === 0) {
-    return (
-      <section aria-labelledby="podium-h" className="podium-empty">
-        <h2 id="podium-h" className="text-sm font-semibold text-muted">Podium</h2>
-        <p className="mt-1 text-ink">{empty ?? "No runs on the podium yet."}</p>
-      </section>
-    );
-  }
+  const olRef = useRef<HTMLOListElement>(null);
+  const hasTop = top.length > 0;
+
+  useEffect(() => {
+    const el = olRef.current;
+    if (!el || !hasTop || reduced()) return;
+    try {
+      if (sessionStorage.getItem("rb-shimmer")) return;
+      sessionStorage.setItem("rb-shimmer", "1");
+    } catch {
+      return;
+    }
+    el.classList.add("podium-shimmer");
+    const t = setTimeout(() => el.classList.remove("podium-shimmer"), 1600);
+    return () => clearTimeout(t);
+  }, [hasTop]);
+
+  const vals = [0, 1, 2].map((i) => {
+    const r = top[i];
+    const v = r && metricField ? r.metrics[metricField] : null;
+    return typeof v === "number" ? v : null;
+  });
+
   return (
-    <section aria-labelledby="podium-h">
-      <h2 id="podium-h" className="sr-only">Podium: top 3 on the current sort</h2>
-      <ol className="podium">
-        {top.slice(0, 3).map((r, i) => (
-          <li key={r.run_id} className={"podium-card place-" + (i + 1)}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={"place-tile place-tile-" + (i + 1)}>{PLACE[i]}</span>
-              <Badge level={r.cert_level} />
-            </div>
-            <Link href={"/run/" + encodeURIComponent(r.run_id)} className="podium-link mt-3 block text-lg font-semibold text-ink">
-              {modelName(r)}
-            </Link>
-            <p className="text-sm text-muted">
-              {hardwareLabel(r.hardware.hardware_class)} {r.example ? <ExampleTag /> : null}
-            </p>
-            <p className="num mt-3 font-mono text-[32px] font-semibold leading-none text-ink">
-              <Score value={(metricField ? r.metrics[metricField] : null) ?? null} digits={digits} animate={countUp} />
-            </p>
-            <p className="mt-1 text-xs text-muted">{metricLabel}</p>
-          </li>
-        ))}
+    <section aria-labelledby="podium-h" className="anchor">
+      <h2 id="podium-h" className="sr-only">Podium: top 3 by {metricLabel || "rank"}</h2>
+      <ol ref={olRef} className="podium podium-rise">
+        {[0, 1, 2].map((i) => {
+          const r = top[i];
+          return (
+            <li key={i} className={"podium-slot place-" + (i + 1)}>
+              {r ? (
+                <div key={r.run_id} className="podium-card podium-fade">
+                  <div className="podium-top">
+                    <span className={"place-tile place-tile-" + (i + 1)}>
+                      {i === 0 ? <Icon name="trophy" size={14} /> : null}
+                      {PLACE[i]}
+                    </span>
+                    <span className="podium-badge"><Badge level={r.cert_level} /></span>
+                  </div>
+                  <Link href={"/run/" + encodeURIComponent(r.run_id)} className="podium-link">{modelName(r)}</Link>
+                  <p className="podium-hw">{hardwareLabel(r.hardware.hardware_class)}</p>
+                  <p className="podium-num num font-mono">
+                    <Score value={vals[i]} digits={digits} animate={countUp} />
+                    <span className="podium-unit"> {unit}</span>
+                  </p>
+                  <p className="podium-gap">{gapText(i, vals, unit, better, digits, !!metricField && !!top[i] && !!top[i === 0 ? 1 : i - 1] && tiedWith(top[i], top[i === 0 ? 1 : i - 1], metricField))}</p>
+                </div>
+              ) : (
+                <div className="podium-card podium-empty-slot">
+                  <Icon name="circle-dashed" size={20} className="text-muted" />
+                  <p className="text-sm text-ink">{filtered ? "No " + PLACE[i] + " for these filters." : "No " + PLACE[i] + " yet."}</p>
+                  {filtered ? null : (
+                    <Link href="/submit" className="prose-link inline-flex min-h-11 items-center gap-2 text-sm"><Icon name="upload" />Submit a run</Link>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ol>
-      {newest ? (
-        <p className="newest mt-3 text-sm text-muted">
-          <span className="font-semibold text-ink">Newest receipt:</span>{" "}
-          <Link href={"/run/" + encodeURIComponent(newest.run_id)} className="prose-link">{modelName(newest)}</Link>
-          {" on " + hardwareLabel(newest.hardware.hardware_class) + ", "}
-          <time dateTime={newest.submitted_at}>{timeAgo(newest.submitted_at)}</time>
-        </p>
-      ) : null}
+      <p className="newest">
+        {newest ? (
+          <>
+            <Icon name="receipt" className="text-muted" />
+            <span className="font-semibold text-ink">Newest:</span>
+            <Link href={"/run/" + encodeURIComponent(newest.run_id)} className="prose-link truncate">{modelName(newest)}</Link>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
+            <span aria-hidden="true">·</span>
+            <time dateTime={newest.submitted_at} title={timeAgo(newest.submitted_at)} className="whitespace-nowrap">
+              <span aria-hidden="true">{shortAgo(newest.submitted_at)}</span>
+              <span className="sr-only">{timeAgo(newest.submitted_at)}</span>
+            </time>
+          </>
+        ) : null}
+      </p>
     </section>
   );
 }

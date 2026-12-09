@@ -3,6 +3,15 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      dataset:
+        description: "Dataset id to process (blank means both receiptbench/results and receiptbench/results-test)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Print what would happen and write nothing"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -11,12 +20,32 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    environment: hf-bot
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - run: pip install "./cli[hub]"
-      - run: python -m receiptbench.hfbot
+      - name: Install pinned, hash-checked dependencies
+        run: |
+          pip install --require-hashes --only-binary ":all:" -r cli/requirements-bot.txt
+          pip install --no-deps --no-build-isolation ./cli
+      - name: Validate open submissions and commit accepted ones to main
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          RECEIPTBENCH_KEYS: registry/keys.json
+          INPUT_DATASET: ${{ github.event.inputs.dataset }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          args=()
+          if [ -n "$INPUT_DATASET" ]; then
+            if ! [[ "$INPUT_DATASET" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$ ]]; then
+              echo "dataset must look like owner/name"
+              exit 1
+            fi
+            args+=(--dataset "$INPUT_DATASET")
+          fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python -m receiptbench.hfbot "${args[@]}"

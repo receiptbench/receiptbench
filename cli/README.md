@@ -1,7 +1,7 @@
 # receiptbench CLI
 
 ```
-pip install "receiptbench @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli"
+pip install "receiptbench @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli"
 receiptbench keygen
 receiptbench run --base-url http://localhost:8000 --model-repo ORG/MODEL --revision SHA --engine vllm --quant FP8 --cooling "stock air"
 receiptbench validate bundle.rbz

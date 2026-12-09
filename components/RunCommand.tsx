@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { UVX } from "@/lib/site";
 import { Command } from "./Command";
+import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 
 export type RunFields = { baseUrl: string; modelRepo: string; revision: string; engine: string; quant: string };
 type Field = { key: keyof RunFields; flag: string; label: string; placeholder: string; hint?: string };
@@ -21,7 +22,7 @@ export function buildRunCommand(values: RunFields, submit: boolean, extra: strin
   const head = UVX + " receiptbench run" + (submit ? " --submit" : "");
   const lines = FIELDS.map((f) => {
     const v = values[f.key].trim();
-    return `  ${f.flag} ${v ? (/\s/.test(v) ? `"${v}"` : v) : f.placeholder}`;
+    return "  " + f.flag + " " + (v ? shellQuote(v) : shellQuote(f.placeholder));
   });
   return [head, ...lines, ...extra.map((e) => "  " + e)].join(" \\\n");
 }
@@ -30,6 +31,7 @@ export function RunCommand({ submit = true, initial, extra = [], keygen = false 
   const id = useId();
   const [values, setValues] = useState<RunFields>({ baseUrl: "", modelRepo: "", revision: "", engine: "", quant: "", ...initial });
   const missing = FIELDS.filter((f) => !values[f.key].trim() || (f.key === "revision" && !/^[0-9a-f]{40}$/i.test(values.revision.trim())));
+  const ok = commandValuesOk({ modelRepo: values.modelRepo.trim(), revision: values.revision.trim(), engine: values.engine.trim(), quant: values.quant.trim() });
   const body = buildRunCommand(values, submit, extra);
   const text = keygen ? UVX + " receiptbench keygen\n" + body : body;
 
@@ -40,7 +42,7 @@ export function RunCommand({ submit = true, initial, extra = [], keygen = false 
       <div className="grid gap-3 sm:grid-cols-2">
         {FIELDS.map((f) => (
           <div key={f.key} className="min-w-0">
-            <label htmlFor={id + f.key} className="block text-sm font-medium text-muted">
+            <label htmlFor={id + f.key} className="block text-sm font-semibold text-muted">
               {f.label}
               {f.hint ? <span className="font-normal"> ({f.hint})</span> : null}
             </label>
@@ -63,11 +65,11 @@ export function RunCommand({ submit = true, initial, extra = [], keygen = false 
           </div>
         ))}
       </div>
-      <Command
-        text={text}
-        copyable={missing.length === 0}
-        disabledHint={missing.length ? "Fill in " + missing.map((f) => f.label.toLowerCase()).join(", ") + " to copy a command that runs as is." : undefined}
-      />
+      {ok ? (
+        <Command text={text} missing={missing.map((f) => f.label.toLowerCase())} />
+      ) : (
+        <p role="alert" className="text-sm text-muted">The command is hidden because a value has characters that are not allowed. Use letters, digits, dot, dash, underscore (and one slash in the model repo), and a 40-character revision.</p>
+      )}
     </div>
   );
 }

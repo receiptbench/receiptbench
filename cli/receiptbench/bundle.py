@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import re
 import tarfile
 from pathlib import Path
 
@@ -12,7 +13,19 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from .pins import BUNDLE_FORMAT
 from .util import sha256_bytes
 
-MAX_BYTES = 512 * 1024 * 1024
+MAX_BYTES = 100 * 1024 * 1024
+MAX_MEMBERS = 64
+KIB = 1024
+MIB = 1024 * 1024
+# Allowed entry names and their uncompressed size caps (B3).
+NAME_CAPS = [
+    (re.compile(r"^manifest\.json$"), 64 * KIB),
+    (re.compile(r"^manifest\.sig$"), 4 * KIB),
+    (re.compile(r"^result\.json$"), 64 * KIB),
+    (re.compile(r"^provenance/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$"), 256 * KIB),
+    (re.compile(r"^raw/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.csv$"), 5 * MIB),
+    (re.compile(r"^raw/tool-eval-(?:think|no_think)\.json$"), 20 * MIB),
+]
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.sig"
 
@@ -72,19 +85,48 @@ def write(files, out, key, created_at):
     return manifest
 
 
+def _cap_for(name):
+    for pat, cap in NAME_CAPS:
+        if pat.match(name):
+            return cap
+    return None
+
+
 def read(path):
+    """Read a bundle in memory. Stops at the first unsafe or oversized entry (B3).
+
+    Rejects: non-regular entries (links, devices, directories), absolute paths, drive letters,
+    backslashes, any ".." component, names outside the allowlist, duplicate names, more than
+    MAX_MEMBERS entries, entries over their per-type cap, and more than MAX_BYTES uncompressed.
+    """
     members = {}
     total = 0
+    count = 0
     with tarfile.open(path, "r:gz") as tar:
         for m in tar:
-            if not m.isfile() or m.name.startswith("/") or ".." in Path(m.name).parts:
-                raise ValueError(f"unsafe entry in bundle: {m.name}")
+            count += 1
+            if count > MAX_MEMBERS:
+                raise ValueError("bundle has more than " + str(MAX_MEMBERS) + " entries")
+            name = m.name
+            if not m.isfile():
+                raise ValueError("bundle entry is not a regular file: " + repr(name[:120]))
+            if name.startswith("/") or "\\" in name or re.match(r"^[A-Za-z]:", name) or ".." in name.split("/"):
+                raise ValueError("unsafe entry in bundle: " + repr(name[:120]))
+            cap = _cap_for(name)
+            if cap is None:
+                raise ValueError("unexpected entry in bundle: " + repr(name[:120]))
+            if m.size < 0 or m.size > cap:
+                raise ValueError("bundle entry too large: " + name + " (" + str(m.size) + " bytes, limit " + str(cap) + ")")
             total += m.size
             if total > MAX_BYTES:
                 raise ValueError("bundle too large")
-            if m.name in members:
-                raise ValueError(f"duplicate entry in bundle: {m.name}")
-            members[m.name] = tar.extractfile(m).read()
+            if name in members:
+                raise ValueError("duplicate entry in bundle: " + name)
+            f = tar.extractfile(m)
+            data = f.read(cap + 1) if f else b""
+            if len(data) != m.size:
+                raise ValueError("bundle entry size does not match its header: " + name)
+            members[name] = data
     return members
 
 

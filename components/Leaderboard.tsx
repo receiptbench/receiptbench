@@ -1,13 +1,14 @@
 "use client";
 
+import { rankWithTies } from "@/lib/stats";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
+import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { modelName, num } from "@/lib/format";
 import type { HardwareClass, Level, Run } from "@/lib/types";
-import { Badge, ExampleTag } from "./Badge";
+import { Badge } from "./Badge";
 import { Icon } from "./Icon";
 import { Podium } from "./Podium";
 
@@ -15,38 +16,40 @@ type Key = "q" | "hw" | "engine" | "quant" | "cert" | "sort" | "dir";
 type State = { q: string; hw: string[]; engine: string[]; quant: string[]; cert: string; sort: SortKey; dir: "asc" | "desc" };
 type SetFn = (patch: Partial<Record<Key, string>>) => void;
 type SortKey = "c4" | "c1" | "quality" | "ttft";
-type HwNode = { value: string; label: string; children?: { value: string; label: string }[] };
+type HwNode = { value: string; children?: string[] };
+type MetricField = "c4_agg_toks" | "c1_draftable_toks" | "quality_score" | "c1_adversarial_toks" | "c8_agg_toks" | "ttft_ms_p50";
 
 const HW_TREE: HwNode[] = [
-  { value: "spark", label: "DGX Spark", children: [
-    { value: "spark-1x", label: "Spark x1" },
-    { value: "spark-2x", label: "Spark x2" },
-    { value: "spark-3x", label: "Spark x3" },
-    { value: "spark-4x", label: "Spark x4" },
-  ] },
-  { value: "rtx-3090", label: "3090" },
-  { value: "rtx-4090", label: "4090" },
-  { value: "rtx-5090", label: "5090" },
-  { value: "rtx-pro-blackwell", label: "Blackwell" },
-  { value: "mac", label: "Mac", children: [
-    { value: "mac-m3-max", label: "Mac M3 Max" },
-    { value: "mac-m4-max", label: "Mac M4 Max" },
-    { value: "mac-m3-ultra", label: "Mac M3 Ultra" },
-    { value: "mac-m4-pro", label: "Mac M4 Pro" },
-  ] },
+  { value: "spark", children: ["spark-1x", "spark-2x", "spark-3x", "spark-4x"] },
+  { value: "rtx-3090" },
+  { value: "rtx-4090" },
+  { value: "rtx-5090" },
+  { value: "rtx-pro-blackwell" },
+  { value: "mac", children: ["mac-m3-max", "mac-m4-max", "mac-m3-ultra", "mac-m4-pro"] },
 ];
+
+/** One display name for every hardware value: families from FAMILIES, rigs from HARDWARE. */
+function hwLabelOf(v: string) {
+  if (HARDWARE[v as HardwareClass]) return hardwareLabel(v);
+  return FAMILIES.find((f) => f.value === v)?.label ?? v;
+}
 
 const CERTS = [
-  { value: "valid", label: "Harness-valid and up" },
-  { value: "verified", label: "Verified and up" },
-  { value: "reference", label: "Reference only" },
+  { value: "valid", label: "Any ranked (Harness-valid and up)", short: "Any" },
+  { value: "verified", label: "Verified and up", short: "Verified+" },
+  { value: "reference", label: "Reference only", short: "Reference" },
 ];
 
-const SORTS: { key: SortKey; label: string; field: keyof Run["metrics"]; best: "asc" | "desc" }[] = [
-  { key: "c4", label: "C4 tok/s", field: "c4_agg_toks", best: "desc" },
-  { key: "c1", label: "C1 tok/s", field: "c1_draftable_toks", best: "desc" },
-  { key: "quality", label: "Quality", field: "quality_score", best: "desc" },
-  { key: "ttft", label: "TTFT ms", field: "ttft_ms_p50", best: "asc" },
+const SORTS: { key: SortKey; label: string; short: string; unit: string; field: MetricField; best: "asc" | "desc"; tip: string }[] = [
+  { key: "c1", label: "C1 tok/s", short: "C1", unit: "tok/s", field: "c1_draftable_toks", best: "desc", tip: "C1: single-user speed on the draftable workload (text that speculative decoding can guess), tokens per second, higher is better. See C1 adversarial for the hard case" },
+  { key: "c4", label: "C4 tok/s", short: "C4", unit: "tok/s", field: "c4_agg_toks", best: "desc", tip: "C4: total speed with 4 users at once, tokens per second, higher is better" },
+  { key: "ttft", label: "TTFT ms", short: "TTFT", unit: "ms", field: "ttft_ms_p50", best: "asc", tip: "TTFT: time to first token, median, milliseconds, lower is better" },
+  { key: "quality", label: "Quality", short: "Quality", unit: "pts", field: "quality_score", best: "desc", tip: "Quality (self-reported): tool-eval Hard Mode score from the submitter's own bundle, not re-run by us, higher is better" },
+];
+
+const EXTRA: { label: string; field: MetricField; tip: string }[] = [
+  { label: "C1 adversarial", field: "c1_adversarial_toks", tip: "C1 adversarial: single-user speed on text that defeats speculative decoding, higher is better" },
+  { label: "C8 tok/s", field: "c8_agg_toks", tip: "C8: total speed with 8 users at once, tokens per second, higher is better" },
 ];
 
 const DEFAULTS: Record<Key, string> = { q: "", hw: "", engine: "", quant: "", cert: "valid", sort: "c1", dir: "desc" };
@@ -63,7 +66,8 @@ function readState(): State {
   return { q: p.get("q") ?? "", hw, engine: list("engine"), quant: list("quant"), cert, sort, dir };
 }
 
-function writeUrl(patch: Partial<Record<Key, string>>, pathname: string, router: ReturnType<typeof useRouter>) {
+/** URL is the source of truth. history.replaceState only, so nothing remounts and focus stays on the control. */
+function writeUrl(patch: Partial<Record<Key, string>>) {
   const p = new URLSearchParams(window.location.search);
   p.delete("rig");
   p.delete("family");
@@ -72,9 +76,7 @@ function writeUrl(patch: Partial<Record<Key, string>>, pathname: string, router:
     else p.set(k, v);
   }
   const qs = p.toString();
-  const url = qs ? pathname + "?" + qs : pathname;
-  window.history.replaceState(null, "", url);
-  router.replace(url, { scroll: false });
+  window.history.replaceState(window.history.state, "", qs ? window.location.pathname + "?" + qs : window.location.pathname);
 }
 
 const family = (cls: string) => HARDWARE[cls as HardwareClass]?.family ?? cls;
@@ -95,18 +97,9 @@ function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant") {
   return true;
 }
 
-function hwLabelOf(v: string) {
-  for (const n of HW_TREE) {
-    if (n.value === v) return n.label;
-    const c = n.children?.find((c) => c.value === v);
-    if (c) return c.label;
-  }
-  return v;
-}
-
-function summary(name: string, labels: string[]) {
-  if (!labels.length) return { label: name + ":", value: "Any", active: false };
-  return { label: name + ":", value: labels.length === 1 ? labels[0] : labels[0] + " +" + (labels.length - 1), active: true };
+function summary(labels: string[]) {
+  if (!labels.length) return { value: "Any", active: false };
+  return { value: labels.length === 1 ? labels[0] : labels[0] + " +" + (labels.length - 1), active: true };
 }
 
 function toggleIn(list: string[], v: string) {
@@ -114,7 +107,7 @@ function toggleIn(list: string[], v: string) {
 }
 
 function toggleHw(sel: string[], node: HwNode, child?: string) {
-  const kids = node.children?.map((c) => c.value) ?? [];
+  const kids = node.children ?? [];
   const parentOn = sel.includes(node.value);
   if (!child) {
     if (parentOn || kids.some((k) => sel.includes(k))) return sel.filter((x) => x !== node.value && !kids.includes(x));
@@ -144,21 +137,15 @@ function useOutside(open: boolean, ref: React.RefObject<HTMLElement | null>, clo
   }, [open, ref, close]);
 }
 
-function Dropdown({ name, value, active, children, open: openProp, onOpenChange }: { name: string; value: string; active: boolean; children: React.ReactNode; open?: boolean; onOpenChange?: (o: boolean) => void }) {
-  const [innerOpen, setInnerOpen] = useState(false);
-  const open = openProp ?? innerOpen;
-  const setOpen = (o: boolean) => {
-    setInnerOpen(o);
-    onOpenChange?.(o);
-  };
+function Dropdown({ name, value, active, children, wide = false }: { name: string; value: string; active: boolean; children: React.ReactNode; wide?: boolean }) {
+  const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const close = useMemo(() => () => {
     setOpen(false);
     if (wrap.current?.contains(document.activeElement) && document.activeElement !== trigger.current) trigger.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onOpenChange]);
+  }, []);
   useOutside(open, wrap, close);
 
   useEffect(() => {
@@ -166,15 +153,17 @@ function Dropdown({ name, value, active, children, open: openProp, onOpenChange 
   }, [open]);
 
   return (
-    <div ref={wrap} className="relative">
+    <div ref={wrap} className="relative min-w-0">
       <button
         ref={trigger}
         type="button"
-        className="ctl"
+        className="ctl ctl-filter"
         data-active={active}
+        aria-label={name + ": " + value}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        title={name + ": " + value}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && !open) {
@@ -183,14 +172,13 @@ function Dropdown({ name, value, active, children, open: openProp, onOpenChange 
           }
         }}
       >
-        <span className="ctl-label">{name}:</span>
-        <span>{value}</span>
+        <span className="ctl-text">{active ? value : name}</span>
         <Icon name="chevron-down" className={open ? "rotate-180" : ""} />
       </button>
       {open ? (
-        <div id={id} role="dialog" aria-label={name + " filter"} className="popover">
+        <div id={id} role="dialog" aria-label={name + " filter"} className={"popover" + (wide ? " popover-wide" : "")}>
           {children}
-          <div className="mt-1 flex justify-end border-t border-line pt-1">
+          <div className="popover-foot">
             <button type="button" className="btn-ghost" onClick={close}>Done</button>
           </div>
         </div>
@@ -223,11 +211,12 @@ function ParentRow({ label, checked, mixed, count, onChange }: { label: string; 
     if (ref.current) ref.current.indeterminate = mixed;
   }, [mixed]);
   return (
-    <label className="opt font-medium" aria-disabled={count === 0 && !checked && !mixed ? "true" : undefined}>
+    <label className="opt font-semibold" aria-disabled={count === 0 && !checked && !mixed ? "true" : undefined}>
       <input
         ref={ref}
         type="checkbox"
         checked={checked}
+        aria-checked={mixed ? "mixed" : checked}
         onChange={() => {
           if (count === 0 && !checked && !mixed) return;
           onChange();
@@ -240,91 +229,192 @@ function ParentRow({ label, checked, mixed, count, onChange }: { label: string; 
 }
 
 const sortOptions = SORTS.flatMap((s) => [
-  { value: s.key + ":desc", label: "Sort: " + s.label + ", high to low" },
-  { value: s.key + ":asc", label: "Sort: " + s.label + ", low to high" },
+  { value: s.key + ":" + s.best, label: "Sort by " + s.label + (s.best === "desc" ? ", high to low" : ", low to high") },
+  { value: s.key + ":" + (s.best === "desc" ? "asc" : "desc"), label: "Sort by " + s.label + (s.best === "desc" ? ", low to high" : ", high to low") },
 ]);
 
-function SortSelect({ className, state, set }: { className?: string; state: State; set: SetFn }) {
+/** A native select (full labels for assistive tech) under a short visible face: icon, "C1 tok/s" and an arrow. */
+function SortControl({ className, state, set, id }: { className?: string; state: State; set: SetFn; id?: string }) {
+  const def = SORTS.find((s) => s.key === state.sort)!;
   return (
-  <select
-    aria-label="Sort runs"
-    className={"sort-select " + (className ?? "")}
-    value={state.sort + ":" + state.dir}
-    onChange={(e) => {
-      const [sort, dir] = e.target.value.split(":");
-      set({ sort, dir });
-    }}
-  >
-    {sortOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-  </select>
+    <div className={"sort-ctl " + (className ?? "")}>
+      <span className="sort-face" aria-hidden="true">
+        <Icon name="arrow-down-wide-narrow" className={state.dir === "asc" ? "-scale-y-100" : ""} />
+        <span className="sort-face-text">
+          {def.short}
+          <span className="sort-unit"> {def.unit}</span> {state.dir === "asc" ? "\u2191" : "\u2193"}
+        </span>
+        <Icon name="chevron-down" className="ml-auto" />
+      </span>
+      <select
+        id={id}
+        aria-label="Sort runs"
+        value={state.sort + ":" + state.dir}
+        onChange={(e) => {
+          const [sort, dir] = e.target.value.split(":");
+          set({ sort, dir });
+        }}
+      >
+        {sortOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
   );
 }
 
+function Tip({ text, label }: { text: string; label: string }) {
+  const id = useId();
+  return (
+    <span className="tip">
+      <button type="button" className="tip-btn" aria-label={"About " + label} aria-describedby={id}>
+        <Icon name="info" size={14} />
+      </button>
+      <span role="tooltip" id={id} className="tip-body">{text}</span>
+    </span>
+  );
+}
+
+function Cols({ moreMetrics }: { moreMetrics: boolean }) {
+  return (
+    <colgroup>
+      <col className="c-rank" />
+      <col className="c-model" />
+      <col className="c-cert" />
+      <col className="c-hw" />
+      <col className="c-engine col-wide" />
+      {SORTS.map((s) => <col key={s.key} className="c-metric" />)}
+      {moreMetrics ? EXTRA.map((x) => <col key={x.field} className="c-extra" />) : null}
+      <col className="c-compare" />
+    </colgroup>
+  );
+}
 
 function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: boolean; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
   return (
-                  <tr>
-    <th scope="col" className={"th pin-1 w-14" + (clone ? " clone-pin" : "")}>Rank</th>
-    <th scope="col" className={"th pin-2" + (clone ? " clone-pin" : "")}>Model</th>
-    <th scope="col" className={"th pin-3" + (clone ? " clone-pin" : "")}>Cert</th>
-    <th scope="col" className="th">Hardware</th>
-    <th scope="col" className="th">Engine</th>
-    <SortHeader k="c1" label="C1 tok/s" state={state} onSort={onSort} clone={clone} />
-    <SortHeader k="c4" label="C4 tok/s" state={state} onSort={onSort} clone={clone} />
-    <SortHeader k="ttft" label="TTFT ms" state={state} onSort={onSort} clone={clone} />
-    <SortHeader k="quality" label="Quality" state={state} onSort={onSort} clone={clone} />
-    {moreMetrics ? <th scope="col" className="th text-right">C1 adversarial</th> : null}
-    {moreMetrics ? <th scope="col" className="th text-right">C8 tok/s</th> : null}
-    <th scope="col" className="th"><span className="sr-only">Compare</span></th>
-                  </tr>
+    <tr>
+      <th scope="col" className={"th pin-1 w-14" + (clone ? " clone-pin" : "")}>Rank</th>
+      <th scope="col" className={"th pin-2" + (clone ? " clone-pin" : "")}>Model <span className="sr-only">(declared by the submitter)</span></th>
+      <th scope="col" className={"th pin-3" + (clone ? " clone-pin" : "")}>Cert</th>
+      <th scope="col" className="th">Hardware</th>
+      <th scope="col" className="th col-wide">Engine</th>
+      {SORTS.map((s) => <SortHeader key={s.key} k={s.key} label={s.label} tip={s.tip} state={state} onSort={onSort} clone={clone} />)}
+      {moreMetrics ? EXTRA.map((x) => (
+        <th key={x.field} scope="col" className="th text-right">
+          <span className="inline-flex items-center gap-1">{x.label}{clone ? <Tip text={x.tip} label={x.label} /> : null}</span>
+        </th>
+      )) : null}
+      <th scope="col" className="th"><span className="sr-only">Compare</span></th>
+    </tr>
   );
 }
 
-function SortHeader({ k, label, className, state, onSort, clone = false }: { k: SortKey; label: string; className?: string; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
+function SortHeader({ k, label, tip, state, onSort, clone = false }: { k: SortKey; label: string; tip: string; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
   return (
-  <th scope="col" aria-sort={state.sort === k ? (state.dir === "asc" ? "ascending" : "descending") : "none"} className={"th text-right " + (className ?? "")}>
-    <button type="button" tabIndex={clone ? -1 : undefined} className="sort-btn" data-sorted={state.sort === k} onClick={() => onSort(k)}>
-      {label}
-      <Icon name={state.sort === k && state.dir === "asc" ? "chevron-up" : "chevron-down"} className={state.sort === k ? "" : "opacity-40"} />
-    </button>
-  </th>
+    <th scope="col" aria-sort={state.sort === k ? (state.dir === "asc" ? "ascending" : "descending") : "none"} className="th text-right">
+      <span className="inline-flex items-center justify-end gap-1">
+        <button type="button" tabIndex={clone ? -1 : undefined} className="sort-btn" data-sorted={state.sort === k} onClick={() => onSort(k)}>
+          {label}
+          <Icon name={state.sort === k && state.dir === "asc" ? "chevron-up" : "chevron-down"} className={state.sort === k ? "" : "opacity-40"} />
+        </button>
+        {clone ? <Tip text={tip} label={label} /> : null}
+      </span>
+    </th>
   );
 }
-
 
 type MedalPlace = 1 | 2 | 3 | null;
+const PLACE_WORDS = ["1st", "2nd", "3rd"];
+
+/** Rank column only: gold, silver and bronze outlines on the top 3. */
 function Medal({ m, children }: { m: MedalPlace; children: React.ReactNode }) {
   if (!m) return <>{children}</>;
-  return <span className={"medal medal-" + m}>{children}<span className="sr-only">{" (" + ["best", "2nd best", "3rd best"][m - 1] + " in this column)"}</span></span>;
+  return <span className={"medal medal-" + m}>{children}<span className="sr-only">{" (" + PLACE_WORDS[m - 1] + " on this sort)"}</span></span>;
+}
+
+/** Every other metric column: a small gold crown on the single best value. */
+function Best({ on, children }: { on: boolean; children: React.ReactNode }) {
+  if (!on) return <>{children}</>;
+  return <span className="best"><Icon name="crown" size={12} className="best-icon" />{children}<span className="sr-only"> (best in this column)</span></span>;
 }
 
 function Value({ v, digits = 0 }: { v: number | null | undefined; digits?: number }) {
   const s = num(v, digits);
-  return s === null ? <span className="text-muted"><span aria-hidden="true">not recorded</span></span> : <>{s}</>;
+  return s === null ? <span className="text-muted">not recorded</span> : <>{s}</>;
 }
 
 export function Leaderboard({ runs }: { runs: Run[] }) {
   const router = useRouter();
-  const pathname = usePathname();
   const ranked = useMemo(() => runs.filter((r) => isRanked(r.cert_level)), [runs]);
   const [state, setState] = useState<State>({ q: "", hw: [], engine: [], quant: [], cert: "valid", sort: "c1", dir: "desc" });
   const [qInput, setQInput] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [moreMetrics, setMoreMetrics] = useState(false);
-  const [hwOpen, setHwOpen] = useState(false);
   const [overflow, setOverflow] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const mSearchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const headInnerRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const podiumSlotRef = useRef<HTMLDivElement>(null);
+  const tableSlotRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const touchY = useRef<number | null>(null);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sheetTitleId = useId();
   const tableId = useId();
+
+  // Reserve the tallest height each slot has had at this width, so filtering never shrinks the page.
+  useEffect(() => {
+    const slots = [podiumSlotRef.current, tableSlotRef.current].filter((e): e is HTMLDivElement => !!e);
+    const lock = () => {
+      for (const el of slots) {
+        const prev = parseFloat(el.style.minHeight) || 0;
+        el.style.minHeight = "0px";
+        const h = el.getBoundingClientRect().height;
+        el.style.minHeight = Math.max(prev, h) + "px";
+      }
+    };
+    lock();
+    let w = window.innerWidth;
+    const onResize = () => {
+      if (window.innerWidth === w) return;
+      w = window.innerWidth;
+      for (const el of slots) el.style.minHeight = "";
+      lock();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  });
+
+  // Border and shadow on the filter bar only while it is stuck.
+  useEffect(() => {
+    const s = sentinelRef.current;
+    const bar = filterRef.current;
+    if (!s || !bar) return;
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      const top = 0; // the header scrolls away; the filter bar sticks to the top of the viewport
+      const stuck = s.getBoundingClientRect().top < top - 0.5;
+      if (stuck) bar.setAttribute("data-stuck", "");
+      else bar.removeAttribute("data-stuck");
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(check);
+    };
+    check();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
 
   useEffect(() => {
     const sync = () => {
@@ -337,8 +427,8 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
     return () => window.removeEventListener("popstate", sync);
   }, []);
 
-  const set = (patch: Partial<Record<Key, string>>) => {
-    writeUrl(patch, pathname, router);
+  const set: SetFn = (patch) => {
+    writeUrl(patch);
     setState(readState());
   };
 
@@ -353,13 +443,17 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
       const t = e.target as HTMLElement;
       if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable) {
         e.preventDefault();
-        searchRef.current?.focus();
+        if (window.matchMedia("(min-width: 1024px)").matches) searchRef.current?.focus();
+        else setSearchOpen(true);
       }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    if (searchOpen) mSearchRef.current?.focus();
+  }, [searchOpen]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -371,16 +465,26 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
     return () => ro.disconnect();
   }, [moreMetrics, state]);
 
+  // Sticky header clone: copy widths from the real table and follow its horizontal scroll.
   useEffect(() => {
     const scroller = scrollRef.current;
     const table = tableRef.current;
-    const head = headRef.current;
     const inner = headInnerRef.current;
-    if (!scroller || !table || !head || !inner) return;
+    if (!scroller || !table || !inner || !headRef.current) return;
     const cloneTable = inner.querySelector("table");
     const source = [...table.querySelectorAll<HTMLElement>("thead th")];
     const target = [...inner.querySelectorAll<HTMLElement>("thead th")];
+    // Columns never get narrower while you filter at one width, so cells don't slide sideways.
+    const lockKey = window.innerWidth + ":" + moreMetrics;
+    if (table.dataset.lock !== lockKey) {
+      source.forEach((th) => (th.style.minWidth = ""));
+      table.dataset.lock = lockKey;
+    }
     const syncWidths = () => {
+      source.forEach((th) => {
+        const w = th.getBoundingClientRect().width;
+        if (w > (parseFloat(th.style.minWidth) || 0)) th.style.minWidth = w + "px";
+      });
       source.forEach((th, i) => {
         const w = th.getBoundingClientRect().width + "px";
         if (target[i]) {
@@ -392,10 +496,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
       if (cloneTable) cloneTable.style.width = table.getBoundingClientRect().width + "px";
       const p1 = table.querySelector<HTMLElement>("tbody .pin-1");
       const p2 = table.querySelector<HTMLElement>("tbody .pin-2");
-      if (p1 && p2) {
-        const left = p1.getBoundingClientRect().width + p2.getBoundingClientRect().width;
-        document.documentElement.style.setProperty("--pin-3-left", left + "px");
-      }
+      if (p1 && p2) document.documentElement.style.setProperty("--pin-3-left", p1.getBoundingClientRect().width + p2.getBoundingClientRect().width + "px");
     };
     const syncX = () => {
       const x = scroller.scrollLeft;
@@ -404,12 +505,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
         c.style.transform = "translateX(" + x + "px)";
       });
     };
-    const syncHeights = () => {
-      const f = filterRef.current;
-      if (f) document.documentElement.style.setProperty("--filterbar-h", f.offsetHeight + "px");
-    };
     const all = () => {
-      syncHeights();
       syncWidths();
       syncX();
     };
@@ -418,9 +514,6 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
     const ro = new ResizeObserver(all);
     ro.observe(table);
     ro.observe(scroller);
-    if (filterRef.current) ro.observe(filterRef.current);
-    const header = document.querySelector(".site-header");
-    if (header) ro.observe(header);
     return () => {
       scroller.removeEventListener("scroll", syncX);
       ro.disconnect();
@@ -476,11 +569,12 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
       return state.dir === "asc" ? av - bv : bv - av;
     });
 
-  const activeCount = (state.hw.length ? 1 : 0) + (state.engine.length ? 1 : 0) + (state.quant.length ? 1 : 0) + (state.cert !== "valid" ? 1 : 0) + (state.q.trim() ? 1 : 0);
-  const hwSummary = summary("Hardware", state.hw.map(hwLabelOf));
-  const engineSummary = summary("Engine", state.engine.map(engineLabel));
-  const quantSummary = summary("Quant", state.quant);
-  const certSummary = { value: state.cert === "valid" ? "Any" : CERTS.find((c) => c.value === state.cert)!.label, active: state.cert !== "valid" };
+  const filterCount = (state.hw.length ? 1 : 0) + (state.engine.length ? 1 : 0) + (state.quant.length ? 1 : 0) + (state.cert !== "valid" ? 1 : 0);
+  const activeCount = filterCount + (state.q.trim() ? 1 : 0);
+  const hwSummary = summary(state.hw.map(hwLabelOf));
+  const engineSummary = summary(state.engine.map(engineLabel));
+  const quantSummary = summary(state.quant);
+  const certSummary = { value: CERTS.find((c) => c.value === state.cert)!.short, active: state.cert !== "valid" };
   const countText = rows.length === 1 ? "1 run" : rows.length + " runs";
 
   function clearAll() {
@@ -488,26 +582,32 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
     setQInput("");
   }
 
-  type MetricField = "c4_agg_toks" | "c1_draftable_toks" | "quality_score" | "c1_adversarial_toks" | "c8_agg_toks" | "ttft_ms_p50";
-  const medalMaps = useMemo(() => {
-    const fields: [MetricField, "asc" | "desc"][] = [
-      ["c4_agg_toks", "desc"], ["c1_draftable_toks", "desc"], ["quality_score", "desc"],
-      ["c1_adversarial_toks", "desc"], ["c8_agg_toks", "desc"], ["ttft_ms_p50", "asc"],
-    ];
-    const out = new Map<string, Map<string, MedalPlace>>();
-    for (const [f, better] of fields) {
-      const vals = [...new Set(rows.map((r) => r.metrics[f]).filter((v): v is number => typeof v === "number"))].sort((a, b) => (better === "asc" ? a - b : b - a));
-      const m = new Map<string, MedalPlace>();
-      for (const r of rows) {
-        const v = r.metrics[f];
-        const i = typeof v === "number" ? vals.indexOf(v) : -1;
-        m.set(r.run_id, i >= 0 && i < 3 ? ((i + 1) as MedalPlace) : null);
-      }
-      out.set(f, m);
+  const better = (f: MetricField): "asc" | "desc" => (f === "ttft_ms_p50" ? "asc" : "desc");
+  // Top 3 places on the column that decides rank.
+  const placeOf = useMemo(() => {
+    const m = new Map<string, MedalPlace>();
+    const vals = [...new Set(rows.map((r) => r.metrics[sortDef.field]).filter((v): v is number => typeof v === "number"))].sort((a, b) => (sortDef.best === "asc" ? a - b : b - a));
+    for (const r of rows) {
+      const v = r.metrics[sortDef.field];
+      const i = typeof v === "number" ? vals.indexOf(v) : -1;
+      m.set(r.run_id, i >= 0 && i < 3 ? ((i + 1) as MedalPlace) : null);
+    }
+    return m;
+  }, [rows, sortDef]);
+  // Single best value in every other column.
+  const bestOf = useMemo(() => {
+    const out = new Map<MetricField, number | null>();
+    for (const f of [...SORTS.map((s) => s.field), ...EXTRA.map((x) => x.field)]) {
+      const vals = rows.map((r) => r.metrics[f]).filter((v): v is number => typeof v === "number");
+      out.set(f, vals.length > 1 ? (better(f) === "asc" ? Math.min(...vals) : Math.max(...vals)) : null);
     }
     return out;
   }, [rows]);
-  const medal = (r: Run, f: MetricField): MedalPlace => medalMaps.get(f)?.get(r.run_id) ?? null;
+  const cell = (r: Run, f: MetricField, digits = 0) => {
+    const v = r.metrics[f];
+    if (f === sortDef.field) return <Medal m={placeOf.get(r.run_id) ?? null}><Value v={v} digits={digits} /></Medal>;
+    return <Best on={typeof v === "number" && bestOf.get(f) === v}><Value v={v} digits={digits} /></Best>;
+  };
 
   const newest = rows.length ? [...rows].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime())[0] : null;
   const rigCounts = useMemo(() => {
@@ -522,85 +622,80 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
     set({ sort: key, dir });
   }
 
+  const cardRows = rows.length > 3 ? rows.slice(3) : rows;
+  const cardOffset = rows.length > 3 ? 3 : 0;
+  const ranks = rankWithTies(rows, sortDef.field);
+
   return (
-    <div>
+    <div className="results">
+      <div ref={sentinelRef} className="h-px" aria-hidden="true" />
       <div ref={filterRef} className="filterbar">
-        <div className="hidden flex-wrap items-center gap-2 lg:flex">
-          <div className="search w-[260px] shrink-0">
+        <div className="fbar-d">
+          <div className="search fbar-search">
             <Icon name="search" />
             <input ref={searchRef} type="search" aria-label="Search model or rig" placeholder="Search model or rig" value={qInput} onChange={(e) => onSearch(e.target.value)} />
             <kbd aria-hidden="true">/</kbd>
           </div>
-          <Dropdown name="Hardware" value={hwSummary.value} active={hwSummary.active} open={hwOpen} onOpenChange={setHwOpen}>
-            <FilterGroupsPart part="hw" runs={ranked} state={state} set={set} />
+          <Dropdown name="Hardware" value={hwSummary.value} active={hwSummary.active}>
+            <FilterGroups part="hw" runs={ranked} state={state} set={set} />
           </Dropdown>
           <Dropdown name="Engine" value={engineSummary.value} active={engineSummary.active}>
-            <FilterGroupsPart part="engine" runs={ranked} state={state} set={set} />
+            <FilterGroups part="engine" runs={ranked} state={state} set={set} />
           </Dropdown>
           <Dropdown name="Quant" value={quantSummary.value} active={quantSummary.active}>
-            <FilterGroupsPart part="quant" runs={ranked} state={state} set={set} />
+            <FilterGroups part="quant" runs={ranked} state={state} set={set} />
           </Dropdown>
-          <Dropdown name="Certification" value={certSummary.value} active={certSummary.active}>
-            <FilterGroupsPart part="cert" runs={ranked} state={state} set={set} />
+          <Dropdown name="Cert" value={certSummary.value} active={certSummary.active} wide>
+            <FilterGroups part="cert" runs={ranked} state={state} set={set} />
           </Dropdown>
-          <div className="ml-auto flex items-center gap-3">
-          {activeCount ? <button type="button" className="btn-ghost" onClick={clearAll}>Clear all</button> : null}
-            <SortSelect state={state} set={set} />
-            <p className="num whitespace-nowrap font-mono text-sm text-muted" aria-live="polite">{countText}</p>
-          </div>
+          <button type="button" className="btn-ghost clear-slot" style={{ visibility: activeCount ? "visible" : "hidden" }} onClick={clearAll}>Clear all</button>
+          <SortControl className="sort-d" state={state} set={set} />
+          <p className="run-count run-count-d num" aria-live="polite">{countText}</p>
         </div>
 
-        <div className="search lg:hidden">
-            <Icon name="search" />
-            <input type="search" aria-label="Search model or rig" placeholder="Search model or rig" value={qInput} onChange={(e) => onSearch(e.target.value)} />
-        </div>
-        <div className="mt-2 flex items-center gap-2 lg:hidden">
-          <button ref={openerRef} type="button" className="ctl" data-active={activeCount > 0} onClick={() => setSheet(true)} aria-haspopup="dialog">
-            <Icon name="sliders" />
-            Filters
-            {activeCount ? <span className="count-badge">{activeCount}</span> : null}
-          </button>
-          <SortSelect className="min-w-0 flex-1" state={state} set={set} />
-          {activeCount ? <button type="button" className="btn-ghost" onClick={clearAll}>Clear all</button> : null}
-          <p className="num whitespace-nowrap font-mono text-sm text-muted" aria-live="polite">{countText}</p>
-        </div>
-
-        <div className="quickpicks" role="group" aria-label="Hardware quick picks">
-          <button type="button" className="quickpick" aria-pressed={state.hw.length === 0} onClick={() => set({ hw: "" })}>
-            All <span className="quickpick-count">{ranked.length}</span>
-          </button>
-          {rigCounts.map(([cls, n]) => {
-            const on = state.hw.length === 1 && state.hw[0] === cls;
-            return (
-              <button key={cls} type="button" className="quickpick" aria-pressed={on} onClick={() => set({ hw: on ? "" : cls })}>
-                {hardwareLabel(cls)} <span className="quickpick-count">{n}</span>
+        <div className="fbar-m">
+          {searchOpen ? (
+            <div className="search min-w-0 flex-1">
+              <Icon name="search" />
+              <input ref={mSearchRef} type="search" aria-label="Search model or rig" placeholder="Search model or rig" value={qInput} onChange={(e) => onSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearchOpen(false); }} />
+              <button type="button" className="search-close" aria-label="Close search" onClick={() => setSearchOpen(false)}>
+                <Icon name="x" />
               </button>
-            );
-          })}
-          <button
-            type="button"
-            className="quickpick quickpick-more"
-            onClick={() => {
-              if (window.matchMedia("(min-width: 1024px)").matches) setHwOpen(true);
-              else setSheet(true);
-            }}
-          >
-            More hardware
-            <Icon name="chevron-down" />
-          </button>
+            </div>
+          ) : (
+            <>
+              <button type="button" className="icon-btn" data-active={!!state.q.trim()} aria-label={state.q.trim() ? "Search: " + state.q.trim() : "Search model or rig"} title="Search" onClick={() => setSearchOpen(true)}>
+                <Icon name="search" size={18} />
+              </button>
+              <button ref={openerRef} type="button" className="ctl min-w-0 flex-1 justify-center" data-active={filterCount > 0} onClick={() => setSheet(true)} aria-haspopup="dialog">
+                <Icon name="sliders" />
+                Filters
+                <span className="count-badge" style={{ visibility: filterCount ? "visible" : "hidden" }}>{filterCount}</span>
+              </button>
+              <SortControl className="sort-m" state={state} set={set} />
+              <p className="run-count num" aria-live="polite">{countText}</p>
+            </>
+          )}
         </div>
+      </div>
+
+      <div className="quickpicks" role="group" aria-label="Hardware quick picks">
+        <button type="button" className="quickpick" aria-pressed={state.hw.length === 0} onClick={() => set({ hw: "" })}>
+          All <span className="quickpick-count">{ranked.length}</span>
+        </button>
+        {rigCounts.map(([cls, n]) => {
+          const on = state.hw.length === 1 && state.hw[0] === cls;
+          return (
+            <button key={cls} type="button" className="quickpick" aria-pressed={on} onClick={() => set({ hw: on ? "" : cls })}>
+              {hardwareLabel(cls)} <span className="quickpick-count">{n}</span>
+            </button>
+          );
+        })}
       </div>
 
       {sheet ? (
         <div className="sheet-backdrop lg:hidden" onClick={closeSheet}>
-          <div
-            ref={sheetRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={sheetTitleId}
-            className="sheet"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div ref={sheetRef} role="dialog" aria-modal="true" aria-label="Filters" aria-labelledby={sheetTitleId} className="sheet" onClick={(e) => e.stopPropagation()}>
             <div
               className="flex shrink-0 flex-col"
               onTouchStart={(e) => {
@@ -613,7 +708,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
             >
               <div className="mx-auto mt-2 h-1 w-10 rounded-[2px] bg-line-strong" aria-hidden="true" />
               <div className="flex items-center justify-between px-4 py-2">
-                <h2 id={sheetTitleId} className="text-lg font-semibold">Filters</h2>
+                <h2 id={sheetTitleId} className="text-xl font-semibold">Filters</h2>
                 <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] hover:bg-panel2" onClick={closeSheet} aria-label="Close filters">
                   <Icon name="x" size={20} />
                 </button>
@@ -621,10 +716,10 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
             </div>
             <div className="sheet-body">
               {(["hw", "engine", "quant", "cert"] as const).map((part) => (
-                <details key={part} className="disclosure border-b border-line py-1" open>
-                  <summary>{part === "hw" ? "Hardware" : part === "engine" ? "Engine" : part === "quant" ? "Quant" : "Certification"}</summary>
-                  <FilterGroupsPart part={part} runs={ranked} state={state} set={set} />
-                </details>
+                <section key={part} className="border-b border-line py-3" aria-label={part === "hw" ? "Hardware" : part === "engine" ? "Engine" : part === "quant" ? "Quant" : "Certification"}>
+                  <h3 className="mb-1 text-sm font-semibold text-muted">{part === "hw" ? "Hardware" : part === "engine" ? "Engine" : part === "quant" ? "Quant" : "Certification"}</h3>
+                  <FilterGroups part={part} runs={ranked} state={state} set={set} inSheet />
+                </section>
               ))}
             </div>
             <div className="sheet-foot">
@@ -635,51 +730,61 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
         </div>
       ) : null}
 
-      <Podium
-        top={rows.slice(0, 3)}
-        metricLabel={sortDef.label}
-        metricField={sortDef.field}
-        digits={state.sort === "quality" ? 1 : 0}
-        newest={newest}
-        empty={rows.length === 0 ? (activeCount ? "No runs on the podium match these filters." : "No certified runs yet.") : null}
-        countUp
-      />
-      <div className="mt-4 min-h-[320px]">
+      <div ref={podiumSlotRef} className="stable-slot mt-6 lg:mt-2">
+        <Podium
+          top={rows.slice(0, 3)}
+          metricLabel={sortDef.label}
+          unit={sortDef.unit}
+          metricField={sortDef.field}
+          better={sortDef.best}
+          digits={state.sort === "quality" ? 1 : 0}
+          newest={newest}
+          filtered={activeCount > 0}
+          countUp
+        />
+      </div>
+
+      <div ref={tableSlotRef} className="stable-slot anchor mt-6">
         {rows.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line p-8 text-center">
-            <p role="status" className="text-lg font-semibold text-ink">No ranked runs match these filters.</p>
+            <p role="status" className="text-xl font-semibold text-ink">No ranked runs match these filters.</p>
             {activeCount ? <button type="button" className="btn-secondary mt-4" onClick={clearAll}>Clear all</button> : null}
           </div>
         ) : (
           <>
-            <ol className="space-y-3 lg:hidden" aria-label="Ranked runs">
-              {rows.map((r, i) => (
-                <li key={r.run_id} className={"lb-row rounded-xl border border-line bg-panel p-4" + (i < 3 ? " place-card-" + (i + 1) : "")}>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="num font-mono text-2xl font-bold text-muted" >{i < 3 ? <><span className={"rank-tile rank-tile-lg rank-tile-" + (i + 1)} aria-hidden="true">{i + 1}</span><span className="sr-only">Rank {i + 1}</span></> : i + 1}</span>
-                    <Badge level={r.cert_level} />
-                  </div>
-                  <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link mt-2 block text-lg font-semibold text-ink">
-                    {modelName(r)}
-                  </Link>
-                  <p className="text-sm text-muted">
-                    {hardwareLabel(r.hardware.hardware_class)} · {engineLabel(r.software.engine)} {r.quant} {r.example ? <ExampleTag /> : null}
-                  </p>
-                  <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
-                    <div className="rounded-lg bg-panel2 p-2"><dt className="text-xs text-muted">C1 tok/s</dt><dd className="font-mono text-lg font-semibold"><Medal m={medal(r, "c1_draftable_toks")}><Value v={r.metrics.c1_draftable_toks} /></Medal></dd></div>
-                    <div className="rounded-lg bg-panel2 p-2"><dt className="text-xs text-muted">C4 tok/s</dt><dd className="font-mono text-lg"><Medal m={medal(r, "c4_agg_toks")}><Value v={r.metrics.c4_agg_toks} /></Medal></dd></div>
-                    <div className="rounded-lg bg-panel2 p-2"><dt className="text-xs text-muted">TTFT ms</dt><dd className="font-mono text-lg"><Medal m={medal(r, "ttft_ms_p50")}><Value v={r.metrics.ttft_ms_p50} /></Medal></dd></div>
-                    <div className="rounded-lg bg-panel2 p-2"><dt className="text-xs text-muted">Quality</dt><dd className="font-mono text-lg"><Medal m={medal(r, "quality_score")}><Value v={r.metrics.quality_score} digits={1} /></Medal></dd></div>
-                  </dl>
-                  <Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link relative z-10 mt-3 inline-flex min-h-11 items-center text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link>
-                </li>
-              ))}
-            </ol>
+            <div className="lg:hidden">
+              <p className="mb-3 text-sm text-muted" style={{ visibility: cardOffset ? "visible" : "hidden" }} aria-hidden={!cardOffset}>Top 3 above. Rank 4 and down:</p>
+              <ol className="space-y-3" aria-label={cardOffset ? "Ranked runs from 4th" : "Ranked runs"} start={cardOffset + 1}>
+                {cardRows.map((r, j) => {
+                  const i = j + cardOffset;
+                  return (
+                    <li key={i} className={"lb-row hw-" + r.hardware.hardware_class + " rounded-xl border border-line bg-panel p-4"}>
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="rank-cell num font-mono text-xl font-bold text-muted"><RankMark rank={ranks[i].rank} tied={ranks[i].tied} lg /></span>
+                        <Badge level={r.cert_level} />
+                      </div>
+                      <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link mt-2 block text-base font-semibold text-ink">{modelName(r)}</Link>
+                      <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class)} · {engineLabel(r.software.engine)} · {r.quant}</p>
+                      <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
+                        {SORTS.map((s) => (
+                          <div key={s.key} className="rounded-lg bg-panel2 p-2">
+                            <dt className="text-xs text-muted">{s.label}</dt>
+                            <dd className={"font-mono text-base" + (s.key === state.sort ? " font-bold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link relative z-10 mt-3 inline-flex min-h-11 items-center text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
 
             <div className="hidden lg:block">
-              <div ref={headRef} className="head-stick" data-overflow={overflow} >
+              <div ref={headRef} className="head-stick" data-overflow={overflow}>
                 <div ref={headInnerRef}>
-                  <table className={"w-full border-collapse text-[15px]" + (moreMetrics ? " lb-dense" : "")}>
+                  <table className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
+                    <Cols moreMetrics={moreMetrics} />
                     <thead>
                       <HeadRow clone moreMetrics={moreMetrics} state={state} onSort={sortBy} />
                     </thead>
@@ -688,36 +793,35 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
               </div>
               {overflow && <span className="scroll-chevron" aria-hidden="true"><Icon name="chevron-right" /></span>}
               <div ref={scrollRef} className="table-scroll" data-overflow={overflow} role="region" aria-labelledby={tableId} tabIndex={overflow ? 0 : undefined}>
-                <table ref={tableRef} className={"w-full border-collapse text-[15px]" + (moreMetrics ? " lb-dense" : "")}>
-                  <caption id={tableId} className="sr-only">Ranked runs, sorted by {sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}</caption>
+                <table ref={tableRef} className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
+                  <Cols moreMetrics={moreMetrics} />
+                  <caption id={tableId} className="sr-only">{countText}, ranked by {sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}</caption>
                   <thead className="sr-only-head" aria-hidden="true">
                     <HeadRow moreMetrics={moreMetrics} state={state} onSort={sortBy} />
                   </thead>
                   <tbody className="num">
                     {rows.map((r, i) => (
                       <tr
-                        key={r.run_id}
-                        className={"lb-row cursor-pointer" + (i < 3 ? " place-row-" + (i + 1) : "")}
+                        key={i}
+                        className={"lb-row hw-" + r.hardware.hardware_class + " cursor-pointer" + (ranks[i].rank <= 3 ? " place-row-" + ranks[i].rank : "")}
                         onClick={(e) => {
                           if ((e.target as HTMLElement).closest("a,button")) return;
                           if (window.getSelection()?.toString()) return;
                           router.push("/run/" + encodeURIComponent(r.run_id));
                         }}
                       >
-                        <td className="td pin-1 font-mono font-semibold text-muted">{i < 3 ? <span className={"rank-tile rank-tile-" + (i + 1)}>{i + 1}</span> : i + 1}</td>
+                        <td className="td pin-1 rank-cell font-mono font-semibold text-muted"><RankMark rank={ranks[i].rank} tied={ranks[i].tied} /></td>
                         <th scope="row" className="td pin-2 min-w-56 whitespace-normal text-left font-normal">
-                          <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link font-semibold text-ink">{modelName(r)}</Link>{" "}
-                          {r.example ? <ExampleTag /> : null}
+                          <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link font-semibold text-ink">{modelName(r)}</Link>
+                          <span className="fold-sub">{engineLabel(r.software.engine)} · {r.quant}</span>
                         </th>
                         <td className="td pin-3"><Badge level={r.cert_level} /></td>
                         <td className="td">{hardwareLabel(r.hardware.hardware_class)}</td>
-                        <td className="td">{engineLabel(r.software.engine)} <span className="text-sm text-muted">{r.quant}</span></td>
-                        <td className="td text-right font-mono font-semibold"><Medal m={medal(r, "c1_draftable_toks")}><Value v={r.metrics.c1_draftable_toks} /></Medal></td>
-                        <td className="td text-right font-mono"><Medal m={medal(r, "c4_agg_toks")}><Value v={r.metrics.c4_agg_toks} /></Medal></td>
-                        <td className="td text-right font-mono"><Medal m={medal(r, "ttft_ms_p50")}><Value v={r.metrics.ttft_ms_p50} /></Medal></td>
-                        <td className="td text-right font-mono"><Medal m={medal(r, "quality_score")}><Value v={r.metrics.quality_score} digits={1} /></Medal></td>
-                        {moreMetrics ? <td className="td text-right font-mono"><Medal m={medal(r, "c1_adversarial_toks")}><Value v={r.metrics.c1_adversarial_toks} /></Medal></td> : null}
-                        {moreMetrics ? <td className="td text-right font-mono"><Medal m={medal(r, "c8_agg_toks")}><Value v={r.metrics.c8_agg_toks} /></Medal></td> : null}
+                        <td className="td col-wide">{engineLabel(r.software.engine)} <span className="text-sm text-muted">{r.quant}</span></td>
+                        {SORTS.map((s) => (
+                          <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</td>
+                        ))}
+                        {moreMetrics ? EXTRA.map((x) => <td key={x.field} className="td text-right font-mono">{cell(r, x.field)}</td>) : null}
                         <td className="td"><Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link relative z-10 text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link></td>
                       </tr>
                     ))}
@@ -725,9 +829,11 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
                 </table>
               </div>
               <button type="button" className="btn-ghost mt-3" aria-expanded={moreMetrics} onClick={() => setMoreMetrics(!moreMetrics)}>
-                <Icon name={moreMetrics ? "chevron-down" : "chevron-right"} />
-                {moreMetrics ? "Hide extra metrics" : "Show extra metrics: C1 adversarial, C8"}
+                <Icon name="columns-3" />
+                {moreMetrics ? "Hide 2 metrics" : "+2 metrics"}
+                <span className="sr-only">: C1 adversarial and C8</span>
               </button>
+              <p className="mt-3 text-sm text-muted">Model, hardware, engine and quant are declared by the submitter, and Quality is self-reported. A rank marked = is a tie: the gap is smaller than the runs&apos; own repeat spread.</p>
             </div>
           </>
         )}
@@ -736,42 +842,37 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
   );
 }
 
-function FilterGroupsPart({ part, runs, state, set }: { part: "hw" | "engine" | "quant" | "cert"; runs: Run[]; state: State; set: (patch: Partial<Record<Key, string>>) => void }) {
-  return <FilterGroupsOnly part={part} runs={runs} state={state} set={set} />;
+function RankMark({ rank, tied, lg = false }: { rank: number; tied: boolean; lg?: boolean }) {
+  const label = (tied ? "=" : "") + rank;
+  return (
+    <>
+      {rank <= 3 ? <span className={"rank-tile" + (lg ? " rank-tile-lg" : "") + " rank-tile-" + rank} aria-hidden="true">{label}</span> : <span aria-hidden="true">{label}</span>}
+      <span className="sr-only">{(tied ? "Tied for rank " : "Rank ") + rank + (tied ? ", within noise" : "")}</span>
+    </>
+  );
 }
 
-function FilterGroupsOnly({ part, runs, state, set }: { part: "hw" | "engine" | "quant" | "cert"; runs: Run[]; state: State; set: (patch: Partial<Record<Key, string>>) => void }) {
+function FilterGroups({ part, runs, state, set, inSheet = false }: { part: "hw" | "engine" | "quant" | "cert"; runs: Run[]; state: State; set: SetFn; inSheet?: boolean }) {
   const id = useId();
   const count = (skip: "hw" | "engine" | "quant", pred: (r: Run) => boolean) => runs.filter((r) => matches(r, state, skip) && pred(r)).length;
-  if (part === "hw") {
-    return <HardwareList runs={runs} state={state} set={set} count={count} />;
-  }
-  if (part === "engine") {
-    const engines = [...new Set(runs.map((r) => r.software.engine))].sort();
+  if (part === "hw") return <HardwareList runs={runs} state={state} set={set} count={count} inSheet={inSheet} />;
+  if (part === "engine" || part === "quant") {
+    const key = part === "engine" ? "engine" : "quant";
+    const get = (r: Run) => (key === "engine" ? r.software.engine : r.quant);
+    const values = [...new Set(runs.map(get))].sort();
+    const sel = state[key];
     return (
       <fieldset>
-        <legend className="sr-only">Engine</legend>
-        {engines.map((e) => {
-          const c = count("engine", (r) => r.software.engine === e);
-          return <CheckRow key={e} label={engineLabel(e)} checked={state.engine.includes(e)} count={c} disabled={c === 0} onChange={() => set({ engine: toggleIn(state.engine, e).join(",") })} />;
-        })}
-      </fieldset>
-    );
-  }
-  if (part === "quant") {
-    const quants = [...new Set(runs.map((r) => r.quant))].sort();
-    return (
-      <fieldset>
-        <legend className="sr-only">Quant</legend>
-        {quants.map((q) => {
-          const c = count("quant", (r) => r.quant === q);
-          return <CheckRow key={q} label={q} checked={state.quant.includes(q)} count={c} disabled={c === 0} onChange={() => set({ quant: toggleIn(state.quant, q).join(",") })} />;
+        <legend className="sr-only">{key === "engine" ? "Engine" : "Quant"}</legend>
+        {values.map((v) => {
+          const c = count(key, (r) => get(r) === v);
+          return <CheckRow key={v} label={key === "engine" ? engineLabel(v) : v} checked={sel.includes(v)} count={c} disabled={c === 0} onChange={() => set({ [key]: toggleIn(sel, v).join(",") })} />;
         })}
       </fieldset>
     );
   }
   return (
-    <fieldset>
+    <fieldset role="radiogroup" aria-label="Certification">
       <legend className="sr-only">Certification</legend>
       {CERTS.map((c) => (
         <CheckRow key={c.value} type="radio" name={id + "-cert"} label={c.label} checked={state.cert === c.value} count={runs.filter((r) => matches(r, { ...state, cert: c.value })).length} onChange={() => set({ cert: c.value })} />
@@ -780,37 +881,38 @@ function FilterGroupsOnly({ part, runs, state, set }: { part: "hw" | "engine" | 
   );
 }
 
-function HardwareList({ runs, state, set, count }: { runs: Run[]; state: State; set: SetFn; count: (skip: "hw" | "engine" | "quant", pred: (r: Run) => boolean) => number }) {
-  const [showAll, setShowAll] = useState(false);
+function HardwareList({ runs, state, set, count, inSheet }: { runs: Run[]; state: State; set: SetFn; count: (skip: "hw" | "engine" | "quant", pred: (r: Run) => boolean) => number; inSheet: boolean }) {
+  // Only rigs that have at least one ranked run. Parents and children always show, never collapse.
   const present = (v: string) => runs.some((r) => hwMatches(r.hardware.hardware_class, [v]));
-  const selected = (n: HwNode) => state.hw.includes(n.value) || (n.children ?? []).some((k) => state.hw.includes(k.value));
-  const nodes = HW_TREE.filter((n) => showAll || present(n.value) || selected(n));
-  const hiddenCount = HW_TREE.length - nodes.length;
+  const nodes = HW_TREE.filter((n) => present(n.value) || state.hw.includes(n.value));
   return (
-    <fieldset>
+    <fieldset className={inSheet ? "" : "hw-list"}>
       <legend className="sr-only">Hardware</legend>
-      {nodes.map((n) => {
-        const kids = (n.children ?? []).filter((k) => showAll || present(k.value) || state.hw.includes(k.value) || state.hw.includes(n.value));
-        const allKids = n.children ?? [];
-        const parentOn = state.hw.includes(n.value) || (allKids.length > 0 && allKids.every((k) => state.hw.includes(k.value)));
-        const someKids = allKids.some((k) => state.hw.includes(k.value));
+      {nodes.map((full) => {
+        // Children without runs are left out of the toggle too, so ticking never adds empty rigs.
+        const n: HwNode = full.children ? { ...full, children: full.children.filter((k) => present(k) || state.hw.includes(k)) } : full;
+        const kids = n.children ?? [];
+        const all = kids;
+        const parentOn = state.hw.includes(n.value) || (all.length > 0 && all.every((k) => state.hw.includes(k)));
+        const someKids = all.some((k) => state.hw.includes(k));
         const pc = count("hw", (r) => hwMatches(r.hardware.hardware_class, [n.value]));
         return (
           <div key={n.value}>
-            <ParentRow label={n.label} checked={parentOn} mixed={!parentOn && someKids} count={pc} onChange={() => set({ hw: toggleHw(state.hw, n).join(",") })} />
-            {kids.map((k) => {
-              const on = parentOn || state.hw.includes(k.value);
-              const kc = count("hw", (r) => r.hardware.hardware_class === k.value);
-              return <CheckRow key={k.value} nested label={k.label} checked={on} count={kc} disabled={kc === 0} onChange={() => set({ hw: toggleHw(state.hw, n, k.value).join(",") })} />;
+            {kids.length === 1 ? (
+              <CheckRow label={hwLabelOf(kids[0])} checked={parentOn || state.hw.includes(kids[0])} count={count("hw", (r) => r.hardware.hardware_class === kids[0])} disabled={count("hw", (r) => r.hardware.hardware_class === kids[0]) === 0} onChange={() => set({ hw: toggleHw(state.hw, n, kids[0]).join(",") })} />
+            ) : kids.length ? (
+              <ParentRow label={hwLabelOf(n.value)} checked={parentOn} mixed={!parentOn && someKids} count={pc} onChange={() => set({ hw: toggleHw(state.hw, n).join(",") })} />
+            ) : (
+              <CheckRow label={hwLabelOf(n.value)} checked={parentOn} count={pc} disabled={pc === 0} onChange={() => set({ hw: toggleHw(state.hw, n).join(",") })} />
+            )}
+            {(kids.length > 1 ? kids : []).map((k) => {
+              const on = parentOn || state.hw.includes(k);
+              const kc = count("hw", (r) => r.hardware.hardware_class === k);
+              return <CheckRow key={k} nested label={hwLabelOf(k)} checked={on} count={kc} disabled={kc === 0} onChange={() => set({ hw: toggleHw(state.hw, n, k).join(",") })} />;
             })}
           </div>
         );
       })}
-      {hiddenCount > 0 || showAll ? (
-        <button type="button" className="btn-ghost mt-1" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Show only hardware with runs" : "Show all hardware"}
-        </button>
-      ) : null}
     </fieldset>
   );
 }

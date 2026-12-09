@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "check": "npm run lint && npm run typecheck && npm run build"
+    "test": "node --test tests/site.test.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
@@ -19,12 +20,12 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "tailwindcss": "4.3.5",
     "@types/node": "^22",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.1",
-    "tailwindcss": "4.3.5",
     "typescript": "~6.0.3"
   },
   "engines": {

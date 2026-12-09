@@ -2,23 +2,44 @@ import Link from "next/link";
 import { HARNESSES } from "@/lib/harnesses";
 import { day } from "@/lib/format";
 import type { Run } from "@/lib/types";
+import { Icon } from "./Icon";
 
+const SOCIAL = [
+  { href: "https://github.com/beastllama", label: "GitHub beastllama", icon: "github" as const },
+  { href: "https://github.com/receiptbench/receiptbench", label: "ReceiptBench repo", icon: "folder-git-2" as const },
+];
+
+/** Pins, data date, changelog, CLI note and the maker links. Items wrap with gaps instead of "·" separators. */
 export function TrustStrip({ runs }: { runs: Run[] }) {
   const latest = runs.length ? [...runs].sort((x, y) => y.submitted_at.localeCompare(x.submitted_at))[0].submitted_at : null;
+  const short = latest ? day(latest).replace(/, \d{4}$/, "") : null;
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-line py-3 text-sm text-muted">
-      <span>
-        Pinned harnesses:{" "}
-        {HARNESSES.map((h, i) => (
-          <span key={h.name}>
-            {i ? ", " : ""}
+    <div className="trust flex flex-wrap items-center border-y border-line py-1 text-sm text-muted">
+      <span className="trust-pins inline-flex min-h-8 flex-wrap items-center"><span className="trust-pin-list">
+        <Icon name="pin" aria-hidden="true" />
+        <span className="sr-only">Pinned harnesses:</span>
+        {HARNESSES.map((h) => (
+          <span key={h.name} className="whitespace-nowrap">
             <a className="prose-link font-mono" href={h.url + "/commit/" + h.commit}>{h.name} {h.commit.slice(0, 7)}</a>
           </span>
         ))}
+        </span>
       </span>
-      <span>Data as of {latest ? day(latest) : "no runs yet"}</span>
-      <Link href="/changelog" className="prose-link">Changelog</Link>
-      <Link href="/about#cli" className="prose-link">What the CLI does on your machine</Link>
+      <span className="inline-flex min-h-8 items-center gap-2 whitespace-nowrap" title={latest ? "Data as of " + day(latest) : "No runs yet"}>
+        <Icon name="calendar-clock" />
+        <span className="sr-only">Data as of</span>
+        {short ?? "No runs yet"}
+      </span>
+      <Link href="/changelog" className="prose-link inline-flex min-h-8 items-center gap-2 whitespace-nowrap"><Icon name="history" />Changelog</Link>
+      <Link href="/about#cli" className="prose-link inline-flex min-h-8 items-center gap-2 whitespace-nowrap"><Icon name="shield-check" />What the CLI does</Link>
+      <span className="trust-social inline-flex items-center gap-1">
+        <a href="https://x.com/Beast_Llama_" className="prose-link inline-flex min-h-8 items-center gap-2 whitespace-nowrap px-1"><Icon name="x-logo" size={14} />@Beast_Llama_</a>
+        {SOCIAL.map((s) => (
+          <a key={s.href} href={s.href} aria-label={s.label} title={s.label} className="social-btn">
+            <Icon name={s.icon} />
+          </a>
+        ))}
+        </span>
     </div>
   );
 }

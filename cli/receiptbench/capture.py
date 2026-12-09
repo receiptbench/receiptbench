@@ -5,6 +5,7 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
+from .redact import kernel_line, process_name, scrub_text
 from .util import sh
 
 
@@ -55,7 +56,7 @@ def link_state():
     for cmd in (["ibv_devinfo"], ["ip", "-br", "link"]):
         out = sh(cmd)
         if out is not None:
-            return {"available": True, "source": " ".join(cmd), "text": out[-8000:]}
+            return {"available": True, "source": " ".join(cmd), "text": scrub_text(out[-8000:]), "redacted": "MAC addresses, GUIDs and the hostname removed"}
     return unavailable("no ibv_devinfo or ip")
 
 
@@ -70,8 +71,16 @@ def listening_ports():
 
 
 def gpu_processes():
-    out = sh(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"])
-    return None if out is None else [line.strip() for line in out.strip().splitlines() if line.strip()]
+    out = sh(["nvidia-smi", "--query-compute-apps=process_name,used_memory", "--format=csv,noheader,nounits"])
+    if out is None:
+        return None
+    rows = []
+    for line in out.strip().splitlines():
+        if not line.strip():
+            continue
+        name, _, mem = line.rpartition(",")
+        rows.append({"process": process_name(name), "used_mib": _num(mem.strip())})
+    return rows
 
 
 def idle_proof(server_port):
@@ -81,10 +90,10 @@ def idle_proof(server_port):
 def kernel_errors():
     out = sh(["journalctl", "-k", "-p", "err", "-b", "--no-pager", "-q", "-o", "short-iso"], timeout=20)
     if out is not None:
-        return {"available": True, "source": "journalctl -k -p err", "lines": out.strip().splitlines()[-200:]}
+        return {"available": True, "source": "journalctl -k -p err", "lines": [kernel_line(x) for x in out.strip().splitlines()[-200:]]}
     out = sh(["dmesg", "--level=emerg,alert,crit,err"], timeout=20)
     if out is not None:
-        return {"available": True, "source": "dmesg", "lines": out.strip().splitlines()[-200:]}
+        return {"available": True, "source": "dmesg", "lines": [scrub_text(x) for x in out.strip().splitlines()[-200:]]}
     return unavailable("kernel log not readable on this system")
 
 

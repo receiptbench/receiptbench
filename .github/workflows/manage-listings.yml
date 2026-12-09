@@ -1,0 +1,78 @@
+name: Manage listings
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do with the run"
+        type: choice
+        options: [promote, hide, unhide, delete]
+        required: true
+      run_id:
+        description: "Run id (uuid4, or test-* on results-test)"
+        type: string
+        required: true
+      dataset:
+        description: "Which dataset"
+        type: choice
+        options: [results-test, results]
+        default: results-test
+        required: true
+      reason:
+        description: "Why (max 200 characters, stored in audit.jsonl)"
+        type: string
+        required: true
+      confirm:
+        description: "For delete on results: type the run_id again"
+        type: string
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: manage-listings
+  cancel-in-progress: false
+jobs:
+  manage:
+    if: github.actor == 'beastllama'
+    runs-on: ubuntu-latest
+    environment: listings
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Require the listings token
+        env:
+          LISTINGS_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$LISTINGS_TOKEN" ]; then
+            echo "::error::HF_TOKEN is not set in the 'listings' environment. A maintainer must add a listings-scoped Hugging Face token there (see docs/maintaining.md). Nothing was changed."
+            exit 1
+          fi
+      - name: Install pinned, hash-checked dependencies
+        run: |
+          pip install --require-hashes --only-binary ":all:" -r cli/requirements-bot.txt
+          pip install --no-deps --no-build-isolation ./cli
+      - name: Validate inputs and apply the change
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          IN_ACTION: ${{ inputs.action }}
+          IN_RUN_ID: ${{ inputs.run_id }}
+          IN_DATASET: ${{ inputs.dataset }}
+          IN_REASON: ${{ inputs.reason }}
+          IN_CONFIRM: ${{ inputs.confirm }}
+          IN_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          uuid='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          testid='^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$'
+          case "$IN_ACTION" in promote|hide|unhide|delete) ;; *) echo "bad action"; exit 1;; esac
+          case "$IN_DATASET" in results-test|results) ;; *) echo "bad dataset"; exit 1;; esac
+          if ! [[ "$IN_RUN_ID" =~ $uuid ]] && ! [[ "$IN_RUN_ID" =~ $testid ]]; then echo "bad run_id"; exit 1; fi
+          if [ "${#IN_REASON}" -gt 200 ]; then echo "reason too long"; exit 1; fi
+          args=(admin manage "$IN_ACTION" --run-id "$IN_RUN_ID" --dataset "$IN_DATASET" --reason "$IN_REASON" --actor "$IN_ACTOR")
+          if [ -n "$IN_CONFIRM" ]; then args+=(--confirm "$IN_CONFIRM"); fi
+          python -m receiptbench "${args[@]}"

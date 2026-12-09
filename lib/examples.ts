@@ -32,5 +32,5 @@ export const EXAMPLE_RUNS: Run[] = [
   example("example-c", "Example Model C 70B", "rtx-pro-blackwell", "vllm", "FP8", "reference", [62, 55, 240, 330, 420, 78.9]),
   example("example-d", "Example Model D 8B", "rtx-4090", "llamacpp", "Q4_K_M", "valid", [175, 160, 380, 460, 100, 58.3]),
   example("example-e", "Example Model E 30B", "mac-m4-max", "mlx", "MLX-4bit", "valid", [88, 70, 150, 190, 520, 68.9]),
-  example("example-f", "Example Model A 35B", "spark-1x", "vllm", "NVFP4", "submitted", [96, 64, 210, 280, 380, 71.2]),
+  example("example-f", "Example Model F 35B", "spark-1x", "vllm", "NVFP4", "submitted", [96, 64, 210, 280, 380, 71.2]),
 ];

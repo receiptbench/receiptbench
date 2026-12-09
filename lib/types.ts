@@ -24,6 +24,8 @@ export type Run = {
   signer_key_id?: string;
   cert_level: Level;
   example?: boolean;
+  /** Set by a maintainer with the manage-listings workflow. Hidden rows are not shown anywhere on the site. */
+  hidden?: boolean;
   harnesses?: Record<string, { head: string; tree_sha256?: string }>;
   model_repo: string;
   model_revision: string;
@@ -57,6 +59,11 @@ export type Run = {
   };
   repeat_values?: Partial<Record<MetricKey, number[]>>;
   verifications?: Verification[];
+  notes?: string;
+  bundle_path?: string;
+  bundle_sha256?: string;
+  pr?: number;
+  accepted_at?: string;
 };
 
 export type Submission = {

@@ -1,0 +1,54 @@
+# Maintaining ReceiptBench
+
+## GitHub environments
+
+| Environment | Used by | Secret | Protection |
+| --- | --- | --- | --- |
+| `hf-bot` | `submissions.yml` (cron bot, runs unattended) | `HF_TOKEN`: the bot account's write token for the results datasets | No required reviewer, because the bot must run on a schedule. Deployment branches: `main` only. |
+| `listings` | `manage-listings.yml` (manual) | `HF_TOKEN`: an environment secret holding a separate, listings-scoped Hugging Face token (not the bot's) | Required reviewer: Robert. Deployment branches: `main` only. |
+| `pypi` | `release.yml` (publish job) | none (PyPI trusted publishing, OIDC) | Required reviewer: beastllama. Deployment branches: `main`, and tags: `cli-v*`. |
+
+Every job that can see a Hugging Face token is behind an environment, so a pull request branch can never read it.
+
+## Listing management (promote, hide, unhide, delete)
+
+Use the GitHub Actions workflow `Manage listings` (Actions tab, Run workflow). It is `workflow_dispatch` only and always runs from `main`.
+
+- Inputs: action, run_id (uuid4, or test-* on results-test), dataset (results-test by default, or results), reason (max 200 characters), confirm (for delete on results, type the run_id again).
+- Only `beastllama` can run it (`if: github.actor == 'beastllama'`). Inputs reach the shell only as environment variables and are validated before use.
+- The job uses the `listings` environment, so Robert approves every run. It reads the environment secret `HF_TOKEN` and fails with a clear error if it is missing.
+- **Beast sets this up:** create a Hugging Face token for the listing job (write access to the two results datasets only, nothing else), store it as the environment secret `HF_TOKEN` in the `listings` environment (an environment secret overrides a repository secret of the same name), add Robert as required reviewer and restrict deployments to `main`. The bot's own `HF_TOKEN` lives only in the `hf-bot` environment and must not also exist as a repository-level secret: GitHub falls back to a repository secret with the same name when the environment has none, and the job cannot tell the two apart.
+- Every action appends a line to `audit.jsonl` in the dataset (action, run_id, dataset, actor, reason, UTC time, before, after). The job summary shows it.
+- Hidden rows stay in `runs.jsonl` but the site does not show them.
+- Promote sets cert_level to `valid` (Harness-valid), which ranks the run. Submitted rows are not shown on the homepage or in share images until a maintainer promotes them.
+
+Local equivalent: `receiptbench admin manage <action> --run-id ... --dataset results-test --reason ... --actor beastllama`.
+
+## Scheduled bot and inactivity
+
+GitHub disables scheduled workflows in public repositories after 60 days without repository activity. If the submission bot stops running, re-enable it on the Actions tab. Any push to the default branch resets the timer. No keepalive workflow is added, to avoid automated commits.
+
+## Releasing the CLI to PyPI
+
+`.github/workflows/release.yml` runs only when a tag `cli-v*` is pushed. The build job fails if the tag version does not match `cli/pyproject.toml`. The publish job uses PyPI trusted publishing (OIDC), with no API token.
+
+Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with beastllama as a required reviewer (it allows the `main` branch and `cli-v*` tags), and PyPI must have a trusted publisher for this repository, workflow `release.yml`, environment `pypi`. Pushing `cli-v0.1.0` starts a publish that waits for beastllama's approval. The name `receiptbench` on PyPI already exists as a 0.0.1 placeholder.
+
+## Actions allowed by the organization
+
+The org allows only GitHub-created actions. Non-`actions/*` actions used:
+
+- `pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086` (v1.14.3) in release.yml
+
+`cli/tests/test_workflows.py` fails if another one is added, if any `uses:` is not pinned to a full commit SHA, or if an input is interpolated into a shell script.
+
+## Signing keys
+
+`registry/keys.json` pins a Hugging Face username to its signing key ids. Users not listed are trust on first use (the bot records the first key it accepts). To pin a maintainer, add `"<hf-username>": ["ed25519:<key id>"]` in a reviewed pull request. The key id is printed by `receiptbench keygen`.
+
+**Robert's key is not pinned yet.** No signing key for `beastllama` or `randomllama` exists in this repository or on the results datasets (checked registry/keys.json and the runs.jsonl of receiptbench/results and receiptbench/results-test), so none was added. To pin it:
+
+1. Robert creates his key once, on his own machine: `receiptbench keygen --key ~/.receiptbench/signing.key`. It prints his key id (`ed25519:...`). Keep the key file private and back it up.
+2. Add it to registry/keys.json under users, for example `{"users": {"beastllama": ["ed25519:<his key id>"]}}`, in a reviewed pull request. Use the Hugging Face username he submits with.
+3. Until then he is trust on first use: the first key the bot accepts for him is recorded in keys.json on the dataset.
+
