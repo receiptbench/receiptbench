@@ -1,3 +1,12 @@
+export const PLANNED_V02 = new Set([
+  "prefill_32k_toks",
+  "prefill_128k_toks",
+  "prefill_256k_toks",
+  "needle_score",
+  "soak_minutes",
+  "kernels_sha256",
+]);
+
 export const SCHEMA: Record<string, [string, string, string][]> = {
   Identity: [
     ["run_id", "uuid", "Harness, required"], ["submitter", "HF username", "Harness, required"], ["submitted_at", "ISO 8601 UTC", "Harness, required"],
@@ -8,13 +17,13 @@ export const SCHEMA: Record<string, [string, string, string][]> = {
     ["context_window", "int", "Harness, required"], ["draft_model_repo", "HF repo id", "Harness, if used"], ["draft_model_revision", "40-char commit sha", "Harness, if used"],
   ],
   Hardware: [
-    ["hardware_class", "enum: spark-1x to spark-4x, rtx-3090, rtx-4090, rtx-5090, rtx-pro-blackwell, mac-m3-max, mac-m4-max, mac-m3-ultra, mac-m4-pro", "Harness, required"],
+    ["hardware_class", "enum: 34 hardware classes (RTX, Mac, AMD, DGX Spark, Workstation) + custom", "Harness, required"],
     ["parallelism", "string, for example TP2", "Harness, required"], ["interconnect", "string", "Harness, if multi-box"], ["cable", "string (type, length)", "You, if multi-box"],
     ["kernel", "string", "Harness, required"], ["driver_cuda", "string", "Harness, required"], ["clock_cap_mhz", "int or null", "Harness, required"], ["power_limit_w", "int", "Harness, required"],
     ["cooling", "enum + text", "You, required"], ["os_tuning", "object (governor, hugepages, etc.)", "Harness, required"], ["ambient_c", "number", "You, optional"],
   ],
   Software: [
-    ["engine", "string (vllm, sglang, llamacpp, mlx, other)", "Harness, required"], ["engine_version", "string", "Harness, required"], ["stack_hash", "sha256 of image digest or lockfile", "Harness, required"],
+    ["engine", "string (vllm, sglang, llamacpp, exllama, ollama, mlx, other)", "Harness, required"], ["engine_version", "string", "Harness, required"], ["stack_hash", "sha256 of image digest or lockfile", "Harness, required"],
     ["launch_args", "string[]", "Harness, required"], ["spec_decoding", "enum: none, ngram, draft, eagle, mtp", "Harness, required"], ["token_source", "const: api_usage", "Harness, required"],
     ["retokenized_match", "bool, client count matches reported tokens", "Harness, required"],
   ],
