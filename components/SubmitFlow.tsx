@@ -85,7 +85,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
           </div>
           <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
             <Icon name="calendar-clock" size={14} className="text-gold" />
-            ~6–12 min total · 3s preflight
+            ~10–25 min depending on rig speed · 3s preflight
           </span>
         </div>
 
@@ -112,7 +112,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
                 <p className="mt-1 text-ink">Checks Hugging Face sign-in (reuses saved <code className="font-mono text-xs">hf</code> login) and pings <code className="font-mono text-xs">/v1/models</code>.</p>
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
-                <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK</span>
+                <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK (10–25m)</span>
                 <p className="mt-1 text-ink">Runs pinned <code className="font-mono text-xs">sparklab</code> (3 repeats) + <code className="font-mono text-xs">tool-eval-bench</code> Hard Mode.</p>
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">

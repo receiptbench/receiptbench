@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -174,7 +175,18 @@ def _fill_run_args(args, ask=input, interactive=None):
         print(f"Resolved {args.model_repo} HEAD revision: {args.revision}", file=sys.stderr)
 
 
+def _fmt_elapsed(seconds):
+    s = max(0, int(seconds))
+    m, sec = divmod(s, 60)
+    return f"{m}m {sec:02d}s" if m else f"{sec}s"
+
+
+def _step(num, total, msg, t0):
+    print(f"[{num}/{total}] {msg} (elapsed {_fmt_elapsed(time.monotonic() - t0)})", file=sys.stderr, flush=True)
+
+
 def cmd_run(args):
+    t0 = time.monotonic()
     submit_user = None
     if args.submit and not args.dry_run:
         hub.sign_in()
@@ -193,7 +205,9 @@ def cmd_run(args):
         sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
     port = urlparse(args.base_url).port
     started = capture.now()
-    print("Fetching pinned harnesses", file=sys.stderr)
+    if not args.dry_run:
+        print("Starting ReceiptBench run (typically 10-25 min depending on model speed).", file=sys.stderr, flush=True)
+    _step(1, 4, "Fetching pinned harnesses (sparklab + tool-eval-bench)...", t0)
     paths, harnesses = {}, {}
     for name in HARNESSES:
         paths[name], harnesses[name] = harness.fetch(name)
@@ -204,12 +218,17 @@ def cmd_run(args):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         if not args.dry_run:
+            _step(2, 4, "Running sparklab throughput harness (3 repeats x C1/C4/C8, ~3-10 min)...", t0)
             for csv_path in harness.run_sparklab(paths["sparklab"], args, out):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
+            _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~5-15 min)...", t0)
             for mode, p in harness.run_tool_eval(paths["tool-eval-bench"], args, out).items():
                 files[f"raw/tool-eval-{mode}.json"] = p.read_bytes()
                 tool_eval[mode] = _tool_eval_score(p)
+            _step(4, 4, "Re-counting tokens, hashing weights, and signing bundle...", t0)
             retokenized = retok.recount(args.base_url, args.served_model or args.model_repo, args.model_repo, args.revision)
+        else:
+            _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
     prov["clocks_after"] = capture.clocks()
     prov["kernel_errors"] = capture.kernel_errors()
     prov["container"] = capture.container_digest(args.container)
@@ -278,6 +297,7 @@ def cmd_run(args):
         files[f"provenance/{name}.json"] = json.dumps(value, indent=2).encode()
     out_path = Path(args.out or f"receiptbench-{result['run_id'][:8]}.rbz")
     bundle.write(files, out_path, key, started)
+    print(f"Finished in {_fmt_elapsed(time.monotonic() - t0)} -> {out_path}", file=sys.stderr, flush=True)
     print(out_path)
     rep, _ = validate_members(bundle.read(out_path))
     _print_report(rep)
