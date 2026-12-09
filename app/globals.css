@@ -1067,6 +1067,12 @@ kbd,
 /* S8/N1: the four filter buttons share equal widths whatever their text, so picking a value moves nothing */
 .fbar-d > .relative { flex: 1 1 0; min-width: 0; max-width: 200px; }
 .fbar-d > .relative > .ctl-filter { width: 100%; min-width: 0; max-width: none; }
+/* R1 (v7): from 1024 to 1279 the search box gives up width so each filter button can show its name ("Hardware") when unset */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .fbar-search { flex: 0 1 190px; }
+  .fbar-search kbd { display: none; }
+  .fbar-search input { padding-right: 12px; }
+}
 
 @media (max-width: 767px) {
   /* S6: podium names wrap to two lines instead of one ellipsis */
@@ -1131,7 +1137,15 @@ kbd,
 }
 
 /* S4: the repeat-values table scrolls inside its card instead of widening the page */
-.repeat-table-scroll { max-width: 100%; overflow-x: auto; }
+.repeat-table-scroll {
+  max-width: 100%; overflow-x: auto;
+  /* N1 (v7): edge shadows that only show on the side that has more content, as a scroll cue */
+  background:
+    linear-gradient(to right, var(--panel) 40%, transparent) left center / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 40%, transparent) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--ink) 28%, transparent), transparent) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--ink) 28%, transparent), transparent) right center / 12px 100% no-repeat scroll;
+}
 /* S2: below 1366 the filter buttons show the value only (the "Hardware:" prefix stays in aria-label and title) */
 @media (max-width: 1365px) {
   .fbar-d .ctl-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -1145,6 +1159,14 @@ kbd,
   .lb-table:not(.lb-dense) .c-hw { width: 17%; }
   .lb-table:not(.lb-dense) .c-metric { width: 9.4%; }
   .lb-table:not(.lb-dense) .c-compare { width: 9.2%; }
+}
+/* N2 (v7): at 1024-1234 the metric columns were too narrow, so the header info icons touched the next label. Give them 11% */
+@media (min-width: 1024px) and (max-width: 1234px) {
+  .lb-table:not(.lb-dense) .c-model { width: 17%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 14.5%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 14.5%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 11%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 9%; }
 }
 @media (min-width: 1235px) {
   .lb-table:not(.lb-dense) .c-model { width: 20.1%; }

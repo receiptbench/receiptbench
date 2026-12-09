@@ -172,7 +172,7 @@ function Dropdown({ name, value, active, children, wide = false }: { name: strin
           }
         }}
       >
-        <span className="ctl-text"><span className="ctl-label">{name}:</span> {value}</span>
+        <span className="ctl-text">{active ? value : name}</span>
         <Icon name="chevron-down" className={open ? "rotate-180" : ""} />
       </button>
       {open ? (

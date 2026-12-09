@@ -17,9 +17,9 @@ export const revalidate = 300;
 const AGENT_PROMPT = `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
 Follow https://receiptbench.dev/agents.md exactly.
 1. Ask me for: the server URL, the HF model repo and its 40-character revision, the engine, the quant, and my cooling (and cable if this is a multi-box rig).
-2. Run: uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench run --submit ...with those values.
+2. Run: ${UVX} receiptbench run --submit ...with those values.
 3. Show me the validation checklist. If anything fails, tell me how to fix it and do not submit.
-4. When the Hugging Face sign-in code appears, stop and let me approve it in my browser. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The sign-in is kept in memory only, so each submit asks for a fresh approval. Never ask for or print tokens.
+4. When the Hugging Face sign-in code appears, stop and let me approve it in my browser. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The code expires in 5 minutes. The sign-in is kept in memory only, so each submit asks for a fresh approval. Never ask for or print tokens.
 5. Send me the pull request link.`;
 
 export default async function Submit() {
@@ -42,6 +42,7 @@ export default async function Submit() {
           <details className="disclosure">
             <summary>How it works</summary>
             <p className="mt-2 text-muted">It fetches both harnesses at their pinned commits, runs every test 3 times back to back in one session (no cool-down between repeats, and up to 10% repeat spread is accepted), writes one signed bundle, signs you in to Hugging Face (a browser approval, or a fine-grained token you paste), and opens a pull request on the results dataset. No manual upload.</p>
+            <p className="mt-2 text-muted">{"A code appears for the browser sign-in. On the Hugging Face screen, pick \"Do not grant access to any of your organizations\", then click Authorize (Authorize does nothing until that option is picked). The code expires in 5 minutes."}</p>
           </details>
           <RunCommand submit extra={dsFlag ? [dsFlag.trim()] : []} />
           <details className="disclosure">

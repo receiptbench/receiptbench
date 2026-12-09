@@ -18,7 +18,7 @@ Harnesses, run unmodified and pinned by commit: [harshilmathur/sparklab](https:/
 
 ## Signing in to submit
 
-`receiptbench run --submit` signs in to Hugging Face with a browser device-code flow. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The sign-in is kept in memory only, so each submit asks for a fresh approval.
+`receiptbench run --submit` signs in to Hugging Face with a browser device-code flow. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The code expires in 5 minutes. The sign-in is kept in memory only, so each submit asks for a fresh approval.
 
 ## Security
 
