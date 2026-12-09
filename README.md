@@ -1,29 +1,150 @@
-# ReceiptBench
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/logo-horizontal-dark.svg">
+    <img src="public/logo-horizontal-light.svg" alt="ReceiptBench logo" width="320">
+  </picture>
+</p>
 
-Comparable numbers. Actual receipts.
+<h1 align="center">ReceiptBench</h1>
 
-An open benchmark standard for local AI. Runs are signed, self-reported submissions checked against pinned tools; a run is Verified only when someone else re-ran it. Site: [receiptbench.dev](https://receiptbench.dev). Results: [receiptbench/results](https://huggingface.co/datasets/receiptbench/results).
+<p align="center"><b>Comparable numbers. Actual receipts.</b><br>
+An open benchmark standard for local AI: pinned harnesses, signed bundles and raw data you can check.</p>
 
-- `app/` the Next.js site. It reads `runs.jsonl` from the dataset at build time and every 10 minutes, and shows an empty state when there is nothing to read.
-- `cli/` the `receiptbench` CLI: runs the harnesses, writes one signed bundle, validates bundles.
+<p align="center">
+  <a href="https://receiptbench.dev">Website</a> &middot;
+  <a href="https://huggingface.co/datasets/receiptbench/results">Results dataset</a> &middot;
+  <a href="https://receiptbench.dev/agents.md">Agent guide</a>
+</p>
 
+<p align="center">
+  <a href="https://github.com/receiptbench/receiptbench/actions/workflows/ci.yml"><img src="https://github.com/receiptbench/receiptbench/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
+  <a href="https://pypi.org/project/receiptbench/"><img src="https://img.shields.io/pypi/v/receiptbench?label=pypi" alt="PyPI version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/code-Apache--2.0-blue" alt="Code license: Apache-2.0"></a>
+  <a href="https://huggingface.co/datasets/receiptbench/results"><img src="https://img.shields.io/badge/results-CC--BY--4.0-lightgrey" alt="Results license: CC-BY-4.0"></a>
+</p>
+
+![The ReceiptBench leaderboard at receiptbench.dev in the light theme, with the hero "Comparable numbers. Actual receipts.", the pinned harness commits, the top 3 podium and the results table](docs/img/receiptbench-home.png)
+
+## Why ReceiptBench
+
+Most local AI benchmark numbers are vibes: the harness version, the settings and the raw output are missing, so nobody can check them or compare them.
+
+ReceiptBench fixes the things that make a number comparable:
+
+- **Pinned harnesses.** [sparklab](https://github.com/harshilmathur/sparklab) and [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) run unmodified at fixed commits (`b0b2f3c` and `6ba05b8`).
+- **Signed bundles.** Each run is written on your machine as one bundle signed with your ed25519 key. The signature shows the bundle was not edited after signing. It does not prove the numbers are real.
+- **Raw data.** The bundle carries the raw harness CSVs and tool-eval JSON, so anyone can recompute the metrics.
+- **Rig provenance.** GPU, driver, clocks, CPU, OS, engine, quant and model file hashes are recorded with the run.
+
+## Quickstart
+
+You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-compatible API.
+
+```sh
+# 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time)
+uvx --from "receiptbench[hub]" receiptbench --version
+
+# 2. Create your signing key once (optional: the run creates one if it is missing)
+uvx --from "receiptbench[hub]" receiptbench keygen
+
+# 3. Run both harnesses and open a submission pull request
+uvx --from "receiptbench[hub]" receiptbench run --submit \
+  --base-url http://localhost:8000 \
+  --model-repo ORG/MODEL \
+  --revision FULL_40_CHAR_SHA \
+  --engine vllm --quant FP8 \
+  --cooling "describe your cooling"
 ```
-npm install
-npm run dev                    # RECEIPTBENCH_EXAMPLES=1 shows labeled example rows outside production
-npm run check                  # lint, typecheck, build
+
+The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli"`.
+
+**Signing in to submit.** `--submit` signs in to Hugging Face with a browser device-code flow.
+
+1. The CLI prints a code and a link. The code expires in 5 minutes.
+2. ReceiptBench asks only for `openid`, `profile` and `write-discussions` (open a pull request on the results dataset).
+3. On the Hugging Face screen, pick **"Do not grant access to any of your organizations"**, then click **Authorize**. Authorize does nothing until that option is picked.
+4. The sign-in is kept in memory only, so each submit asks for a fresh approval.
+
+Before uploading, the CLI prints every file in the bundle and the full text of `result.json` and the provenance files, then asks you to confirm. Using an agent? Point it at [receiptbench.dev/agents.md](https://receiptbench.dev/agents.md).
+
+## Certification levels
+
+| Level | Meaning | Ranked |
+| --- | --- | --- |
+| Submitted | Signed bundle passed the bot checks and is public. | No |
+| Harness-valid | Passed every automated bot check, then a maintainer reviewed and promoted it. | Yes |
+| Verified | A different account re-ran it and matched within tolerance. A maintainer records this by hand; hardware is not checked. | Yes |
+| Reference | Maintainers ran it on reference hardware, checked by an outside verifier. | Yes |
+
+Quality scores come from the submitter's own harness output and are labeled "self-reported" on the site.
+
+## How a submission is checked
+
+```mermaid
+flowchart LR
+  A[You: receiptbench run --submit] --> B[Signed bundle]
+  B --> C[Pull request on the results dataset]
+  C --> D{Bot checks, every 30 minutes}
+  D -- passes --> E[Bot commits the verified bundle and row to main as Submitted]
+  D -- fails --> F[Pull request closed with the failed checks]
+  E --> G[Maintainer reviews and promotes to Harness-valid]
+  G --> H[Ranked on receiptbench.dev]
+```
+
+- The scheduled workflow [Check submissions](.github/workflows/submissions.yml) runs every 30 minutes.
+- The bot never merges contributor pull requests. It verifies the bundle, commits the verified bytes and an allowlisted row to the dataset itself, and closes the pull request.
+- A pull request that hits a transient Hub error (network, timeout, HTTP 429 or 5xx) is deferred: no strike, no close, and it stays open for the next run. The pass continues with the other pull requests, including the second dataset. The run exits 1 at the end if anything was transient, and it only stops early if every pull request that dataset tried was transient.
+- Datasets: [receiptbench/results](https://huggingface.co/datasets/receiptbench/results) (production) and [receiptbench/results-test](https://huggingface.co/datasets/receiptbench/results-test) (test fixtures).
+
+## What gets collected, and privacy
+
+- **Website:** receiptbench.dev uses Vercel Web Analytics, which counts cookieless page views.
+- **CLI:** no usage tracking.
+- **CLI network calls:** GitHub (to clone the two pinned harnesses), PyPI (tool-eval-bench dependencies), Hugging Face (weight hashes, the tokenizer, and your upload if you choose to submit) and your own model server. Nothing else.
+- **Left out of the bundle:** listening port numbers only, with no addresses; GPU process names as basenames, with no paths or PIDs; kernel error lines without your hostname; MAC addresses and GUIDs removed; API keys, tokens and home folder paths in `--launch-args` replaced by `<redacted>` or `~`.
+- **Public on submit:** the signed bundle, your Hugging Face username and the submission time. Do not submit secrets.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `app/`, `components/`, `lib/` | The Next.js site. It reads `runs.jsonl` from the dataset and shows an empty state when there is nothing to read. |
+| `cli/` | The `receiptbench` CLI: runs the harnesses, writes and validates signed bundles, and holds the submission bot. |
+| `datasets/` | Dataset cards for the results datasets. |
+| `registry/keys.json` | Signing keys pinned to Hugging Face usernames. |
+| `docs/` | [Maintaining](docs/maintaining.md) and [roadmap](docs/ROADMAP.md). |
+| `third_party/` | Licenses of the pinned harnesses (both MIT). |
+
+## Local development
+
+```sh
+# Site (Node 22)
+npm ci
+RECEIPTBENCH_EXAMPLES=1 npm run dev   # shows labeled example rows outside production
+npm run check                        # lint, typecheck, site tests, build
+node tests/e2e-hostile.mjs           # hostile dataset end-to-end check
+
+# CLI (Python 3.10+)
+pip install "./cli[hub]"
 cd cli && python3 -m unittest discover -s tests
 ```
 
-Harnesses, run unmodified and pinned by commit: [harshilmathur/sparklab](https://github.com/harshilmathur/sparklab) and [SeraphimSerapis/tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), both MIT (see `third_party/`). ReceiptBench code is Apache-2.0. Results are CC-BY-4.0.
+## Contributing
 
-## Signing in to submit
-
-`receiptbench run --submit` signs in to Hugging Face with a browser device-code flow. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The code expires in 5 minutes. The sign-in is kept in memory only, so each submit asks for a fresh approval.
+Open an issue or a pull request on GitHub. Keep changes small, run `npm run check` and the CLI tests before you push, and do not edit `LICENSE`.
 
 ## Security
 
-Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/receiptbench/receiptbench/security/advisories/new). See [SECURITY.md](SECURITY.md).
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/receiptbench/receiptbench/security/advisories/new). Do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Removal and takedown
 
-To have a submitted run removed, use private vulnerability reporting or open an issue titled "Removal request" with the run id. Maintainers remove it with the audited `manage-listings` workflow. Removed files can remain in Hugging Face dataset history until a maintainer runs `super_squash_history`.
+To have a submitted run removed, use private vulnerability reporting or open an issue titled "Removal request" with the run id and your reason. Maintainers remove listings with the audited `manage-listings` workflow. Removed files can remain in Hugging Face dataset history until a maintainer runs `super_squash_history`.
+
+## Maintainers
+
+See [docs/maintaining.md](docs/maintaining.md) for environments, listing management, releases and signing keys. Built by Robert Hattala, [Random Llama Software](https://randomllama.dev).
+
+## License
+
+Code is [Apache-2.0](LICENSE). Results are CC-BY-4.0. The pinned harnesses are MIT; see `third_party/`.
