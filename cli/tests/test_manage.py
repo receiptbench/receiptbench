@@ -2,7 +2,7 @@ import json
 import unittest
 
 from receiptbench import hub, manage
-from tests.test_bot import Base, rows_of
+from test_bot import Base, rows_of
 
 UUID = "3f2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e"
 
