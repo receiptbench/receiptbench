@@ -1,0 +1,24 @@
+export function num(v: number | null | undefined, digits = 0) {
+  if (v === null || v === undefined || Number.isNaN(v)) return null;
+  return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+export function shortSha(s: string | undefined | null, n = 7) {
+  return s ? s.slice(0, n) : "";
+}
+
+export function day(iso: string) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+export function spreadPct(values: number[] | undefined) {
+  if (!values || values.length < 2) return null;
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  if (!mean) return null;
+  return Math.max(...values.map((v) => Math.abs(v - mean))) / mean;
+}
+
+export function modelName(r: { model_repo: string }) {
+  return r.model_repo.split("/").pop() || r.model_repo;
+}

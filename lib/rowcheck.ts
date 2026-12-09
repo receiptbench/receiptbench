@@ -1,0 +1,93 @@
+/**
+ * Strict checks for rows from the public results dataset. Anyone can open a pull request there, so
+ * every field is treated as untrusted. A row that fails is skipped instead of crashing a page.
+ */
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const TEST_ID = /^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
+const EXAMPLE_ID = /^example-[a-z0-9-]{1,40}$/;
+export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9._-]{1,96}$/;
+export const SHA40_RE = /^[0-9a-f]{40}$/;
+export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
+export const ENGINES = ["vllm", "sglang", "llamacpp", "mlx", "other"];
+export const HW_CLASSES = [
+  "spark-1x", "spark-2x", "spark-3x", "spark-4x",
+  "rtx-3090", "rtx-4090", "rtx-5090", "rtx-pro-blackwell",
+  "mac-m3-max", "mac-m4-max", "mac-m3-ultra", "mac-m4-pro",
+];
+const LEVELS_OK = ["submitted", "valid", "verified", "reference"];
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+const SUBMITTER = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9])?$/;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+const isNum = (v: unknown) => v === undefined || v === null || (typeof v === "number" && Number.isFinite(v));
+const isAscii = (v: unknown, max: number) =>
+  v === undefined || v === null || (typeof v === "string" && v.length <= max && /^[\x20-\x7e]*$/.test(v));
+const isStrList = (v: unknown, maxItems: number, maxLen: number) =>
+  v === undefined || v === null || (Array.isArray(v) && v.length <= maxItems && v.every((x) => isAscii(x, maxLen) && typeof x === "string"));
+
+export function validRunId(id: unknown, example = false): boolean {
+  if (typeof id !== "string") return false;
+  return UUID4.test(id) || TEST_ID.test(id) || (example && EXAMPLE_ID.test(id));
+}
+
+/** Returns true only for rows whose fields have the types and formats the pages rely on. */
+export function checkRow(x: unknown): boolean {
+  if (!isObj(x)) return false;
+  const example = x.example === true;
+  if (!validRunId(x.run_id, example)) return false;
+  if (typeof x.submitter !== "string" || !SUBMITTER.test(x.submitter)) return false;
+  if (typeof x.submitted_at !== "string" || !ISO.test(x.submitted_at) || Number.isNaN(Date.parse(x.submitted_at))) return false;
+  if (typeof x.model_repo !== "string" || !REPO_RE.test(x.model_repo)) return false;
+  if (typeof x.model_revision !== "string" || !SHA40_RE.test(x.model_revision)) return false;
+  if (typeof x.quant !== "string" || !QUANT_RE.test(x.quant)) return false;
+  if (typeof x.cert_level !== "string" || !LEVELS_OK.includes(x.cert_level)) return false;
+  if (x.hidden !== undefined && typeof x.hidden !== "boolean") return false;
+  if (!isNum(x.context_window)) return false;
+  const hw = x.hardware;
+  if (!isObj(hw) || typeof hw.hardware_class !== "string" || !HW_CLASSES.includes(hw.hardware_class)) return false;
+  for (const k of ["parallelism", "interconnect", "cable", "cooling", "kernel"]) if (!isAscii(hw[k], 200)) return false;
+  if (!isAscii(hw.driver_cuda, 200)) return false;
+  if (!isNum(hw.clock_cap_mhz) || !isNum(hw.power_limit_w)) return false;
+  if (!isStrList(hw.gpus, 16, 200)) return false;
+  const sw = x.software;
+  if (!isObj(sw) || typeof sw.engine !== "string" || !ENGINES.includes(sw.engine)) return false;
+  if (!isAscii(sw.engine_version, 100) || !isAscii(sw.spec_decoding, 20)) return false;
+  if (!isStrList(sw.launch_args, 64, 300)) return false;
+  const m = x.metrics;
+  if (!isObj(m)) return false;
+  for (const k of ["c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "quality_score", "repeats", "error_count"]) {
+    if (!isNum(m[k])) return false;
+  }
+  if (x.repeat_values !== undefined && x.repeat_values !== null) {
+    if (!isObj(x.repeat_values)) return false;
+    for (const v of Object.values(x.repeat_values)) {
+      if (!Array.isArray(v) || v.length > 50 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return false;
+    }
+  }
+  if (x.verifications !== undefined && x.verifications !== null) {
+    if (!Array.isArray(x.verifications) || x.verifications.length > 50) return false;
+    for (const v of x.verifications) {
+      if (!isObj(v) || typeof v.verifier !== "string" || !SUBMITTER.test(v.verifier)) return false;
+      if (typeof v.at !== "string" || !ISO.test(v.at)) return false;
+      if (v.result !== "pass" && v.result !== "fail") return false;
+      if (!isAscii(v.note, 300)) return false;
+    }
+  }
+  return true;
+}
+
+/** POSIX single-quote a value for copy-paste shell commands: wrap in ' and escape ' as '\''. */
+export function shellQuote(v: string): string {
+  return "'" + v.replace(/'/g, "'\\''") + "'";
+}
+
+/** True when every value is safe to put in a shell command (strict formats, A1). */
+export function commandValuesOk(v: { modelRepo?: string; revision?: string; engine?: string; quant?: string; hardwareClass?: string }): boolean {
+  if (v.modelRepo !== undefined && v.modelRepo !== "" && !REPO_RE.test(v.modelRepo)) return false;
+  if (v.revision !== undefined && v.revision !== "" && !SHA40_RE.test(v.revision)) return false;
+  if (v.engine !== undefined && v.engine !== "" && !ENGINES.includes(v.engine)) return false;
+  if (v.quant !== undefined && v.quant !== "" && !QUANT_RE.test(v.quant)) return false;
+  if (v.hardwareClass !== undefined && v.hardwareClass !== "" && !HW_CLASSES.includes(v.hardwareClass)) return false;
+  return true;
+}

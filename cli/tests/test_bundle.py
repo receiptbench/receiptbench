@@ -1,0 +1,109 @@
+import csv
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from receiptbench import bundle
+from receiptbench.metrics import summarize, parse_csv
+from receiptbench.pins import HARNESSES, SPEC_VERSION
+from receiptbench.validate import check_dataset_rows, compare, validate_members
+
+FIELDS = ["workload", "concurrency", "repeat", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
+
+
+def fixture_csv(workload, scale):
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=FIELDS)
+    w.writeheader()
+    for rep, jitter in enumerate([0.99, 1.0, 1.01], start=1):
+        for c in (1, 4, 8):
+            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "requests_ok": 10, "requests_err": 0,
+                        "aggregate_tok_s": round(scale * c * jitter, 3), "ttft_p50_ms": 300 * jitter, "token_source": "usage"})
+    return buf.getvalue().encode()
+
+
+def make_bundle(path, key, submitter="alice", **overrides):
+    files = {"raw/draftable.csv": fixture_csv("draftable", 100), "raw/adversarial.csv": fixture_csv("adversarial", 80),
+             "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
+    s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
+    result = {
+        "run_id": "test", "submitter": submitter, "spec_version": SPEC_VERSION, "dry_run": False,
+        "signer_key_id": bundle.key_id(bundle.raw_public(key)),
+        "harnesses": {n: {"head": p["commit"], "clean": True} for n, p in HARNESSES.items()},
+        "model_repo": "org/model", "model_revision": "a" * 40,
+        "hardware": {"hardware_class": "rtx-4090", "cooling": "air"},
+        "metrics": {k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")},
+        "retokenized": {"match": True},
+        "provenance": {"clocks_before": {"available": True}, "clocks_after": {"available": True},
+                       "idle": {"listening": {"available": True}}, "kernel_errors": {"available": True, "lines": []},
+                       "weights": {"files": {"model.safetensors": "b" * 64}}},
+    }
+    result.update(overrides)
+    files["result.json"] = json.dumps(result).encode()
+    bundle.write(files, path, key, "2026-12-09T00:00:00+00:00")
+    return result
+
+
+class BundleTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.key = Ed25519PrivateKey.generate()
+
+    def test_complete_bundle_is_harness_valid(self):
+        make_bundle(self.tmp / "a.rbz", self.key)
+        rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
+        self.assertEqual(rep.level, "valid", [c for c in rep.checks if not c["ok"]])
+
+    def test_edited_result_fails_integrity(self):
+        make_bundle(self.tmp / "a.rbz", self.key)
+        members = bundle.read(self.tmp / "a.rbz")
+        r = json.loads(members["result.json"])
+        r["metrics"]["c4_agg_toks"] *= 2
+        members["result.json"] = json.dumps(r).encode()
+        rep, _ = validate_members(members)
+        self.assertEqual(rep.level, "rejected")
+
+    def test_resigned_inflated_numbers_fail_rank(self):
+        make_bundle(self.tmp / "a.rbz", self.key, metrics={"c4_agg_toks": 9999})
+        rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
+        self.assertEqual(rep.level, "submitted")
+
+    def test_forged_signature_fails(self):
+        make_bundle(self.tmp / "a.rbz", self.key)
+        members = bundle.read(self.tmp / "a.rbz")
+        members[bundle.SIGNATURE] = members[bundle.SIGNATURE][::-1]
+        rep, _ = validate_members(members)
+        self.assertEqual(rep.level, "rejected")
+
+    def test_dry_run_never_ranks(self):
+        make_bundle(self.tmp / "a.rbz", self.key, dry_run=True)
+        rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
+        self.assertEqual(rep.level, "submitted")
+
+    def test_self_verification_rejected(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="Alice")
+        self.assertFalse(compare(a, b).ok("integrity"))
+        c = make_bundle(self.tmp / "c.rbz", self.key, submitter="bob")
+        self.assertFalse(compare(a, c).ok("integrity"))
+        d = make_bundle(self.tmp / "d.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        rep = compare(a, d)
+        self.assertTrue(rep.ok("integrity") and rep.ok("rank"))
+
+    def test_dataset_rules(self):
+        rows = [
+            {"run_id": "1", "submitter": "alice", "cert_level": "verified", "verifications": [{"verifier": "alice", "result": "pass"}]},
+            {"run_id": "2", "submitter": "alice", "cert_level": "verified", "verifications": [{"verifier": "bob", "result": "pass"}]},
+            {"run_id": "3", "submitter": "alice", "cert_level": "valid"},
+        ]
+        problems = check_dataset_rows(rows)
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all(p.startswith("1:") for p in problems))
+
+
+if __name__ == "__main__":
+    unittest.main()

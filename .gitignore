@@ -11,3 +11,4 @@ __pycache__/
 *.rbz
 .DS_Store
 cli/build/
+!cli/fixtures/*.rbz

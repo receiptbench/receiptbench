@@ -1,0 +1,264 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, ExampleTag } from "@/components/Badge";
+import { Delta } from "@/components/Delta";
+import { Icon, type IconName } from "@/components/Icon";
+import { RunCommand } from "@/components/RunCommand";
+import { VarianceChart } from "@/components/VarianceChart";
+import { Receipt } from "@/components/Receipt";
+import { CopyButton } from "@/components/CopyButton";
+import { Tip } from "@/components/Tip";
+import { postText } from "@/lib/share";
+import { getRun, getRuns } from "@/lib/data";
+import { day, modelName, num, shortSha } from "@/lib/format";
+import { engineLabel, hardwareLabel } from "@/lib/hardware";
+import { LEVELS, isRanked } from "@/lib/levels";
+import { UVX } from "@/lib/site";
+import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
+import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
+import type { Run } from "@/lib/types";
+
+export const revalidate = 600;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return (await getRuns()).map((r) => ({ id: r.run_id }));
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const run = await getRun((await params).id);
+  if (!run) return { title: "Run not found", robots: { index: false } };
+  return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class), robots: run.example || !isRanked(run.cert_level) ? { index: false, follow: true } : undefined };
+}
+
+type Field = keyof Run["metrics"];
+const HERO: { field: Field; label: string; unit: string; better: Better; digits: number; primary?: boolean }[] = [
+  { field: "c1_draftable_toks", label: "C1", unit: "tok/s", better: "desc", digits: 0, primary: true },
+  { field: "c4_agg_toks", label: "C4", unit: "tok/s", better: "desc", digits: 0 },
+  { field: "ttft_ms_p50", label: "TTFT", unit: "ms", better: "asc", digits: 0 },
+  { field: "quality_score", label: "Quality (self-reported)", unit: "/100", better: "desc", digits: 1 },
+];
+
+function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[number] }) {
+  const v = run.metrics[t.field];
+  const value = typeof v === "number" ? v : null;
+  const ref = reference(run, pool, t.field);
+  const d = delta(value, ref.value, t.better);
+  const r = range(run, pool, t.field);
+  const rr = repeatRange(run, t.field);
+  const pos = (x: number) => {
+    if (!r || r.max === r.min) return 50;
+    const p = ((x - r.min) / (r.max - r.min)) * 100;
+    return t.better === "asc" ? 100 - p : p;
+  };
+  return (
+    <div className={"hero-tile" + (t.primary ? " primary" : "")}>
+      <dt className="text-sm font-semibold text-muted">{t.label}</dt>
+      <dd className="flex flex-col gap-2">
+        <span className="hero-num num">
+          {value === null ? <span className="text-muted">not recorded</span> : num(value, t.digits)}
+          {value === null ? null : <span className="ml-1 text-sm font-normal text-muted">{t.unit}</span>}
+        </span>
+        <Delta d={d} label={ref.label} />
+        {rr && value !== null ? <span className="text-xs text-muted">Repeats {num(rr.min, t.digits)} to {num(rr.max, t.digits)}</span> : null}
+        {r && value !== null ? (
+          <span className="block">
+            <span className="range" aria-hidden="true">
+              {ref.value != null ? <span className="range-ref" style={{ left: pos(ref.value) + "%" }} /> : null}
+              <span className="range-dot" style={{ left: pos(value) + "%" }} />
+            </span>
+            <span className="mt-1 flex justify-between text-xs text-muted">
+              <span>{t.better === "asc" ? "slower" : "lower"}</span>
+              <span>{t.better === "asc" ? "faster" : "higher"} <span aria-hidden="true">-&gt;</span></span>
+            </span>
+            <span className="sr-only">
+              Range across runs: {num(r.min, t.digits)} to {num(r.max, t.digits)} {t.unit}.
+            </span>
+          </span>
+        ) : null}
+      </dd>
+    </div>
+  );
+}
+
+export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
+  const run = await getRun((await params).id);
+  if (!run) notFound();
+  const all = await getRuns();
+  const pool = all.filter((r) => isRanked(r.cert_level));
+  const m = run.metrics;
+  const hw = run.hardware;
+  const sw = run.software;
+  const hfUrl = "https://huggingface.co/" + run.model_repo + "/tree/" + run.model_revision;
+  const ranked = isRanked(run.cert_level);
+
+  const byC1 = (rs: Run[]) => [...rs].sort((a, b) => (b.metrics.c1_draftable_toks ?? -1) - (a.metrics.c1_draftable_toks ?? -1));
+  const overall = byC1(pool);
+  const rig = overall.filter((r) => r.hardware.hardware_class === hw.hardware_class);
+  const rankAll = overall.findIndex((r) => r.run_id === run.run_id) + 1;
+  const rankRig = rig.findIndex((r) => r.run_id === run.run_id) + 1;
+
+  // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
+  const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: sw.engine, quant: run.quant, hardwareClass: hw.hardware_class });
+  const reproduce = [
+    UVX + " receiptbench run",
+    "  --base-url '<engine-url>'",
+    "  --model-repo " + (run.example ? "'<model-repo>'" : shellQuote(run.model_repo)),
+    "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
+    "  --engine " + shellQuote(sw.engine),
+    "  --quant " + shellQuote(run.quant),
+    "  --hardware-class " + shellQuote(hw.hardware_class),
+  ].join(" \\n");
+
+  const repeats = [
+    { name: "C1 draft", values: run.repeat_values?.c1_draftable_toks ?? [] },
+    { name: "C1 adv", values: run.repeat_values?.c1_adversarial_toks ?? [] },
+    { name: "C4 agg", values: run.repeat_values?.c4_agg_toks ?? [] },
+  ];
+
+  const history: { who: string; when: string; what: string; icon: IconName; tone: string }[] = [
+    ...(run.verifications ?? []).map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: "user-check" as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
+    ...(ranked
+      ? [{ who: "ReceiptBench bot", when: run.submitted_at, what: "Every automated check passed.", icon: "bot" as IconName, tone: "text-muted" }]
+      : run.accepted_at
+        ? [{ who: "ReceiptBench bot", when: run.accepted_at, what: "Every automated check passed" + (run.pr ? ", merged pull request #" + run.pr : "") + ". Not ranked yet.", icon: "bot" as IconName, tone: "text-muted" }]
+        : []),
+    { who: run.submitter, when: run.submitted_at, what: "Uploaded one signed bundle.", icon: "upload" as IconName, tone: "text-muted" },
+  ];
+
+  const extra: [string, string | null, string][] = [
+    ["C1 adversarial", num(m.c1_adversarial_toks), "tok/s"],
+    ["C8 aggregate", num(m.c8_agg_toks), "tok/s"],
+    ["Repeats", num(m.repeats), ""],
+    ["Request errors", num(m.error_count), ""],
+  ];
+  const declared: [string, string | null | undefined][] = [
+    ["Parallelism", hw.parallelism],
+    ["Interconnect", hw.interconnect],
+    ["Cable", hw.cable],
+    ["GPUs", hw.gpus?.join(", ")],
+    ["Kernel", hw.kernel],
+    ["Driver / CUDA", hw.driver_cuda],
+    ["Clock cap", hw.clock_cap_mhz ? hw.clock_cap_mhz + " MHz" : "none"],
+    ["Stack hash", sw.stack_hash ? "sha256:" + shortSha(sw.stack_hash, 12) : undefined],
+    ["Launch args", sw.launch_args?.join(" ")],
+    ["Draft model", run.draft_model_repo ? run.draft_model_repo + "@" + shortSha(run.draft_model_revision) : undefined],
+    ["Spec version", run.spec_version],
+    ["Harness version", run.harness_version],
+  ];
+
+  return (
+    <article className="space-y-6 md:space-y-8">
+      <nav aria-label="Breadcrumb" className="text-sm text-muted">
+        <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>{modelName(run)} on {hardwareLabel(hw.hardware_class)}</span>
+      </nav>
+
+      <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
+        <div className="min-w-0 space-y-2 lg:col-span-7">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]">{modelName(run)}</h1>
+            {run.example ? <ExampleTag /> : null}
+          </div>
+          <p className="text-sm text-muted">
+            Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
+            at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine)} · {run.quant} · {day(run.submitted_at)}
+          </p>
+          <p className="flex flex-wrap items-center gap-2 text-base">
+            {ranked && rankAll ? (
+              <>
+                <span className={"rank-tile" + (rankAll <= 3 ? " rank-tile-" + rankAll : " rank-tile-plain")} aria-hidden="true">#{rankAll}</span>
+                <span><span className="sr-only">Rank {rankAll} </span>of {overall.length} overall{rankRig ? <> · #{rankRig} on {hardwareLabel(hw.hardware_class)}</> : null}</span>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-2 text-muted"><Icon name="upload" />Submitted, not ranked yet</span>
+            )}
+            <Badge level={run.cert_level} />
+            <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:flex-nowrap lg:justify-end">
+          {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}
+          <CopyButton text={postText(run)} label="Copy post text" />
+          <Link href={"/compare?a=" + encodeURIComponent(run.run_id)} className="btn-secondary min-w-[120px]"><Icon name="columns-3" />Compare</Link>
+        </div>
+      </header>
+
+      <section aria-labelledby="metrics">
+        <h2 id="metrics" className="sr-only">Key metrics</h2>
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {HERO.map((t) => <HeroTile key={t.field} run={run} pool={pool} t={t} />)}
+        </dl>
+      </section>
+
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-5"><Receipt run={run} /></div>
+        <section aria-labelledby="variance" className="card lg:col-span-7">
+          <h2 id="variance" className="flex items-center gap-2 text-xl font-semibold">
+            Repeat spread
+            <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Inside the band means the repeats agree within 5%." />
+          </h2>
+          <div className="mt-3">
+            <VarianceChart series={repeats} />
+          </div>
+        </section>
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <section aria-labelledby="history" className="card lg:col-span-5">
+          <h2 id="history" className="flex items-center gap-2 text-xl font-semibold">
+            Who checked it
+            <Tip label="Who checked it" text="A verifier must be a different account with a different key." />
+          </h2>
+          <ol className="mt-3 space-y-4">
+            {history.map((e, i) => (
+              <li key={i} className="flex gap-3">
+                <span aria-hidden="true" className={"flex w-6 shrink-0 justify-center pt-1 " + e.tone}><Icon name={e.icon} /></span>
+                <div>
+                  <p><span className="font-semibold">{e.who}</span> <span className="text-sm text-muted">· {day(e.when)}</span></p>
+                  <p className="text-sm text-muted">{e.what}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section aria-labelledby="more" className="card lg:col-span-7">
+          <h2 id="more" className="text-xl font-semibold">More metrics</h2>
+          <table className="mt-3 w-full">
+            <caption className="sr-only">More metrics for this run</caption>
+            <tbody>
+              {extra.map(([k, v, u]) => (
+                <tr key={k}>
+                  <th scope="row" className="td text-left font-normal text-muted">{k}</th>
+                  <td className="td num text-right font-mono">{v === null ? <span className="text-muted">not recorded</span> : <>{v}{u ? <span className="ml-1 text-sm text-muted">{u}</span> : null}</>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <details className="disclosure mt-3">
+            <summary>Full hardware declaration</summary>
+            <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-2">
+              {declared.filter(([, v]) => v).map(([k, v]) => (
+                <div key={k} className="min-w-0">
+                  <dt className="text-sm text-muted">{k}</dt>
+                  <dd className="break-all font-mono text-sm">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </section>
+      </div>
+
+      <details className="disclosure card w-full">
+        <summary className="text-xl font-semibold"><Icon name="terminal" size={20} />Reproduce this run</summary>
+        <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Your bundle gets compared to this one.</p>
+        <RunCommand
+          submit={false}
+          keygen
+          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: sw.engine, quant: run.quant }}
+          extra={["--hardware-class " + shellQuote(hw.hardware_class), ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
+        />
+      </details>
+    </article>
+  );
+}
