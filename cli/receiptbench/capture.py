@@ -152,8 +152,12 @@ def detect_hardware_class(nodes):
             return _multi_tier(base, count)
     if "5080" in upper:
         return "rtx-5080"
+    if "5070 TI" in upper:
+        return "rtx-5070-ti"
     if "4080" in upper:
         return "rtx-4080"
+    if "4070 TI" in upper:
+        return "rtx-4070-ti"
 
     cpu = system()["cpu"]
     cpu_upper = cpu.upper()
@@ -262,13 +266,269 @@ def _infer_context_window(item):
     return None
 
 
-def inspect_openai_endpoint(base_url, timeout=10):
-    """Fast preflight check + metadata extraction from an OpenAI-compatible /v1/models endpoint.
+_QUANT_PATTERNS = (
+    # Unsloth dynamic GGUFs (e.g. UD-Q4_K_XL, UD-IQ2_XXS)
+    re.compile(r"\b(UD-(?:IQ|Q)\d_[A-Z0-9_]+)\b", re.I),
+    # Standard GGUF & I-quants (e.g. Q4_K_M, IQ4_XS, Q8_0, MXFP4_MOE)
+    re.compile(r"\b((?:IQ|Q)\d(?:_[A-Z0-9]+)+|MXFP4(?:_MOE)?|NVFP4)\b", re.I),
+    # ExLlamaV2/V3 (e.g. EXL3-3.0bpw, EXL2-4.25bpw)
+    re.compile(r"\b(EXL[23][-_]?\d+(?:\.\d+)?bpw|\d+(?:\.\d+)?bpw)\b", re.I),
+    # MLX / AWQ / GPTQ / FP8 / BF16 / FP16 / INT8 / INT4
+    re.compile(r"\b(MLX[-_]?[48]bit|AWQ[-_]?4bit|GPTQ[-_]?4bit|FP8[-_]?E4M3|FP8|BF16|FP16|INT8|INT4|AWQ|GPTQ)\b", re.I),
+)
 
-    Returns dict: {"url": str, "model_ids": list[str], "engine": str|None, "context_window": int|None}.
+# GGUF general.file_type enum -> ReceiptBench quant label
+_GGUF_FILE_TYPES = {
+    0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0",
+    8: "Q5_0", 9: "Q5_1", 10: "Q2_K", 11: "Q3_K_S", 12: "Q3_K_M",
+    13: "Q3_K_L", 14: "Q4_K_S", 15: "Q4_K_M", 16: "Q5_K_S", 17: "Q5_K_M",
+    18: "Q6_K", 19: "IQ2_XXS", 20: "IQ2_XS", 21: "Q2_K_S", 22: "IQ3_XS",
+    23: "IQ3_XXS", 24: "IQ1_S", 25: "IQ4_NL", 26: "IQ3_S", 27: "IQ3_M",
+    28: "IQ2_S", 29: "IQ2_M", 30: "IQ4_XS", 31: "IQ1_M", 32: "BF16",
+    36: "TQ1_0", 37: "TQ2_0", 38: "MXFP4",
+}
+
+_GGUF_SCALAR_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+
+def infer_quant(*texts):
+    """Extract a normalized quantization label from model IDs, filenames, flags, or repo names."""
+    for raw in texts:
+        if not raw:
+            continue
+        s = str(raw)
+        for pat in _QUANT_PATTERNS:
+            m = pat.search(s)
+            if m:
+                val = m.group(1)
+                if re.match(r"^(?:ud-|iq|q\d|mxfp|nvfp|fp|bf|int|awq|gptq)", val, re.I):
+                    return val.upper().replace("BIT", "bit")
+                return val
+    return None
+
+
+def read_gguf_quant(path):
+    """Read general.file_type from a local GGUF file header (pure Python, reads only metadata header)."""
+    import struct
+    try:
+        with open(path, "rb") as f:
+            if f.read(4) != b"GGUF":
+                return None
+            version, _n_tensors, n_kv = struct.unpack("<IQQ", f.read(20))
+            if version not in (2, 3) or n_kv > 2048:
+                return None
+
+            def skip_val(vtype):
+                if vtype in _GGUF_SCALAR_SIZES:
+                    f.seek(_GGUF_SCALAR_SIZES[vtype], 1)
+                elif vtype == 8:  # string
+                    n = struct.unpack("<Q", f.read(8))[0]
+                    f.seek(n, 1)
+                elif vtype == 9:  # array
+                    et, n = struct.unpack("<IQ", f.read(12))
+                    if et in _GGUF_SCALAR_SIZES:
+                        f.seek(_GGUF_SCALAR_SIZES[et] * n, 1)
+                    else:
+                        for _ in range(min(n, 100000)):
+                            skip_val(et)
+                else:
+                    raise ValueError("unknown gguf type")
+
+            for _ in range(n_kv):
+                klen = struct.unpack("<Q", f.read(8))[0]
+                if klen > 512:
+                    return None
+                key = f.read(klen).decode("utf-8", errors="ignore")
+                vtype = struct.unpack("<I", f.read(4))[0]
+                if key == "general.file_type" and vtype == 4:
+                    ft = struct.unpack("<I", f.read(4))[0]
+                    return _GGUF_FILE_TYPES.get(ft)
+                skip_val(vtype)
+    except Exception:
+        return None
+    return None
+
+
+def _split_cmdline(cmdline):
+    import shlex
+    try:
+        return shlex.split(cmdline, posix=(platform.system() != "Windows"))
+    except ValueError:
+        return cmdline.split()
+
+
+def _parse_engine_cmdline(args_list):
+    """Extract safe metadata (ports, engine, quant, ctx, tp, spec, launch_args) from a local engine command line."""
+    import os
+    from .redact import ALLOWED_FLAGS, redact_args
+
+    if not args_list:
+        return {}
+    exe = os.path.basename(args_list[0]).lower()
+    joined = " ".join(args_list[:6]).lower()
+    engine = None
+    if "llama-server" in exe or "llama-swap" in exe or "llama_cpp" in joined:
+        engine = "llamacpp"
+    elif "vllm" in exe or "vllm" in joined:
+        engine = "vllm"
+    elif "sglang" in exe or "sglang" in joined:
+        engine = "sglang"
+    elif "ollama" in exe:
+        engine = "ollama"
+    elif "tabby" in exe or "exllama" in joined:
+        engine = "exllama"
+    elif "mlx_lm" in exe or "mlx_lm" in joined:
+        engine = "mlx"
+    if not engine:
+        return {}
+
+    ports = []
+    model_path = None
+    quant = None
+    ctx = None
+    tp = None
+    spec = None
+
+    i = 1
+    n = len(args_list)
+    while i < n:
+        a = args_list[i]
+        flag, eq, val = a.partition("=")
+        nxt = val if eq else (args_list[i + 1] if i + 1 < n and not args_list[i + 1].startswith("-") else "")
+        step = 1 if eq else (2 if nxt else 1)
+
+        if flag in ("--port", "-p") and nxt.isdigit():
+            ports.append(int(nxt))
+        elif flag in ("-listen", "--listen") and nxt:
+            m = re.search(r":(\d+)$", nxt)
+            if m:
+                ports.append(int(m.group(1)))
+        elif flag in ("-m", "--model") and nxt:
+            model_path = nxt
+        elif flag in ("--quantization", "-q", "--dtype") and nxt:
+            quant = infer_quant(nxt) or quant
+        elif flag in ("-c", "--ctx-size", "--max-model-len", "--context-length") and nxt.isdigit():
+            ctx = int(nxt)
+        elif flag in ("-tp", "--tp", "--tensor-parallel-size") and nxt.isdigit() and int(nxt) >= 1:
+            tp = f"TP{int(nxt)}"
+        elif flag in ("--spec-type", "--speculative-algorithm") and nxt:
+            low = nxt.lower()
+            if "mtp" in low:
+                spec = "mtp"
+            elif "eagle" in low:
+                spec = "eagle"
+            elif "ngram" in low:
+                spec = "ngram"
+            elif "draft" in low:
+                spec = "draft"
+        elif flag in ("-md", "--model-draft", "--draft-model", "--speculative-model") and nxt:
+            spec = spec or "draft"
+
+        i += step
+
+    if not quant and model_path:
+        base = os.path.basename(model_path)
+        quant = infer_quant(base)
+        if not quant and model_path.lower().endswith(".gguf") and os.path.isfile(model_path):
+            quant = read_gguf_quant(model_path)
+        if not quant and base.lower().endswith(".gguf"):
+            # Fallback for custom mix filenames like Foo-Mix-33G.gguf
+            stem = re.sub(r"\.gguf$", "", base, flags=re.I)
+            m = re.search(r"((?:Mix|Custom)[-_][A-Za-z0-9.]+)", stem, re.I)
+            if m:
+                quant = m.group(1)
+
+    raw_redacted = redact_args(args_list[1:])
+    clean_launch = []
+    j = 0
+    while j < len(raw_redacted):
+        tok = raw_redacted[j]
+        flag_name = tok.partition("=")[0]
+        if flag_name not in ALLOWED_FLAGS:
+            # Skip non-allowlisted flags and their immediate value if any
+            if tok.startswith("-") and "=" not in tok and j + 1 < len(raw_redacted) and not raw_redacted[j + 1].startswith("-"):
+                j += 2
+            else:
+                j += 1
+            continue
+        if tok.endswith("=<redacted>"):
+            j += 1
+            continue
+        if "=" not in tok and j + 1 < len(raw_redacted) and raw_redacted[j + 1] == "<redacted>":
+            j += 2
+            continue
+        clean_launch.append(tok)
+        if "=" not in tok and j + 1 < len(raw_redacted) and not raw_redacted[j + 1].startswith("-"):
+            clean_launch.append(raw_redacted[j + 1])
+            j += 2
+        else:
+            j += 1
+
+    return {
+        "engine": engine,
+        "ports": ports,
+        "quant": quant,
+        "context_window": ctx,
+        "parallelism": tp,
+        "spec_decoding": spec,
+        "launch_args": clean_launch,
+    }
+
+
+def inspect_local_processes():
+    """Inspect local inference server processes (read-only, paths scrubbed) for ports, quant, flags, and spec decoding."""
+    import os
+    cmdlines = []
+    if platform.system() == "Windows":
+        ps = sh([
+            "powershell", "-NoProfile", "-Command",
+            "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'llama|vllm|ollama|sglang|tabby|mlx' -or ($_.Name -match '^python' -and $_.CommandLine -match 'vllm|sglang|exllama|mlx_lm|llama_cpp') } | ForEach-Object { $_.CommandLine }",
+        ], timeout=6)
+        if ps:
+            cmdlines = [line.strip() for line in ps.splitlines() if line.strip()]
+    else:
+        ps = sh(["ps", "-eo", "args="], timeout=5)
+        if ps:
+            for line in ps.splitlines():
+                low = line.lower()
+                if any(k in low for k in ("llama-server", "llama-swap", "vllm", "sglang", "ollama", "tabby", "exllama", "mlx_lm")):
+                    cmdlines.append(line.strip())
+
+    merged = {"ports": [], "engine": None, "quant": None, "context_window": None, "parallelism": None, "spec_decoding": None, "launch_args": []}
+    for cl in cmdlines:
+        parsed = _parse_engine_cmdline(_split_cmdline(cl))
+        if not parsed:
+            continue
+        for p in parsed.get("ports", []):
+            if p not in merged["ports"]:
+                merged["ports"].append(p)
+        for k in ("engine", "quant", "context_window", "parallelism", "spec_decoding"):
+            if not merged[k] and parsed.get(k):
+                merged[k] = parsed[k]
+        if len(parsed.get("launch_args") or []) > len(merged["launch_args"]):
+            merged["launch_args"] = parsed["launch_args"]
+    return merged
+
+
+def _get_json(url, timeout=1.5):
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            if getattr(r, "status", 200) >= 400:
+                return None
+            return json.loads(r.read(256 * 1024).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def inspect_openai_endpoint(base_url, timeout=10):
+    """Fast preflight check + rich metadata extraction from /v1/models and engine-native status endpoints.
+
+    Returns dict: {"url", "model_ids", "engine", "engine_version", "quant", "context_window", "parallelism", "spec_decoding"}.
     """
     root = base_url.rstrip("/")
-    models_url = root + "/models" if root.endswith("/v1") else root + "/v1/models"
+    origin = root[:-3] if root.endswith("/v1") else root
+    models_url = origin + "/v1/models"
     req = urllib.request.Request(models_url, headers={"Accept": "application/json"}, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -294,11 +554,68 @@ def inspect_openai_endpoint(base_url, timeout=10):
     items.sort(key=lambda x: 0 if isinstance(x.get("status"), dict) and x["status"].get("value") == "loaded" else 1)
     model_ids = [str(x["id"]).strip() for x in items]
     primary = items[0] if items else {}
+    engine = _infer_engine(primary, server_header) if primary or server_header else None
+    ctx = _infer_context_window(primary) if primary else None
+    quant = infer_quant(primary.get("id"), primary.get("root"), json.dumps(primary.get("meta") or "")) if primary else None
+    engine_version = None
+    parallelism = None
+    spec = None
+
+    # Probe lightweight engine-native metadata endpoints (all optional, 1.5s timeout).
+    props = _get_json(origin + "/props")
+    if isinstance(props, dict):
+        engine = engine or "llamacpp"
+        if isinstance(props.get("build_info"), str) and not engine_version:
+            engine_version = props["build_info"][:80]
+        if isinstance(props.get("model_path"), str) and not quant:
+            quant = infer_quant(props["model_path"])
+        dgs = props.get("default_generation_settings")
+        if isinstance(dgs, dict) and isinstance(dgs.get("n_ctx"), int) and not ctx:
+            ctx = dgs["n_ctx"]
+
+    if engine in (None, "ollama") or origin.endswith(":11434"):
+        ps = _get_json(origin + "/api/ps")
+        if isinstance(ps, dict) and isinstance(ps.get("models"), list) and ps["models"]:
+            engine = engine or "ollama"
+            m0 = ps["models"][0]
+            if isinstance(m0, dict):
+                det = m0.get("details") or {}
+                if isinstance(det, dict) and det.get("quantization_level") and not quant:
+                    quant = infer_quant(det["quantization_level"]) or str(det["quantization_level"])
+                if isinstance(m0.get("context_length"), int) and not ctx:
+                    ctx = m0["context_length"]
+        ver = _get_json(origin + "/api/version")
+        if isinstance(ver, dict) and isinstance(ver.get("version"), str) and not engine_version:
+            engine_version = ver["version"][:40]
+
+    if engine in (None, "vllm"):
+        vver = _get_json(origin + "/version")
+        if isinstance(vver, dict) and isinstance(vver.get("version"), str) and not engine_version:
+            engine_version = vver["version"][:40]
+            engine = engine or "vllm"
+
+    if engine in (None, "sglang"):
+        sg = _get_json(origin + "/get_server_info")
+        if isinstance(sg, dict):
+            engine = engine or "sglang"
+            if isinstance(sg.get("version"), str) and not engine_version:
+                engine_version = sg["version"][:40]
+            if isinstance(sg.get("tp_size"), int) and sg["tp_size"] >= 1 and not parallelism:
+                parallelism = f"TP{sg['tp_size']}"
+            if sg.get("quantization") and not quant:
+                quant = infer_quant(sg["quantization"]) or str(sg["quantization"])
+            if isinstance(sg.get("context_length"), int) and not ctx:
+                ctx = sg["context_length"]
+
     return {
         "url": models_url,
         "model_ids": model_ids,
-        "engine": _infer_engine(primary, server_header) if primary or server_header else None,
-        "context_window": _infer_context_window(primary) if primary else None,
+        "engine": engine,
+        "engine_version": engine_version,
+        "quant": quant,
+        "context_window": ctx,
+        "parallelism": parallelism,
+        "spec_decoding": spec,
     }
 
 
@@ -306,6 +623,25 @@ def check_openai_endpoint(base_url, timeout=10):
     """Fast preflight check that returns (models_url, model_ids)."""
     info = inspect_openai_endpoint(base_url, timeout=timeout)
     return info["url"], info["model_ids"]
+
+
+def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=()):
+    """Probe process-discovered ports and common local OpenAI-compatible ports. Returns (base_url, model_ids) or (None, [])."""
+    ordered = []
+    for p in extra_ports:
+        u = f"http://127.0.0.1:{p}"
+        if u not in ordered:
+            ordered.append(u)
+    for u in urls:
+        if u not in ordered:
+            ordered.append(u)
+    for base in ordered:
+        try:
+            _, ids = check_openai_endpoint(base, timeout=timeout)
+            return base, ids
+        except RuntimeError:
+            continue
+    return None, []
 
 
 def search_hf_models(query, limit=3, timeout=10):
@@ -335,17 +671,6 @@ def search_hf_models(query, limit=3, timeout=10):
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+", rid):
             out.append(rid)
     return out[:limit]
-
-
-def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5):
-    """Probe common local OpenAI-compatible server ports. Returns (base_url, model_ids) or (None, [])."""
-    for base in urls:
-        try:
-            _, ids = check_openai_endpoint(base, timeout=timeout)
-            return base, ids
-        except RuntimeError:
-            continue
-    return None, []
 
 
 def format_markdown_receipt(result):

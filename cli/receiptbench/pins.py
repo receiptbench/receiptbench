@@ -19,8 +19,8 @@ HARNESSES = {
 HARDWARE_CLASSES = [
     "spark-1x", "spark-2x", "spark-3x", "spark-4x",
     "rtx-3090", "rtx-3090-2x", "rtx-3090-4x",
-    "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x",
-    "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x",
+    "rtx-4070-ti", "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x",
+    "rtx-5070-ti", "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x",
     "rtx-pro-blackwell", "rtx-pro-blackwell-2x",
     "rtx-a6000", "rtx-6000-ada", "l40s", "h100",
     "mac-m1-ultra", "mac-m2-ultra",

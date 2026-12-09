@@ -22,7 +22,7 @@ type HwNode = { value: string; children?: string[] };
 type MetricField = "c4_agg_toks" | "c1_draftable_toks" | "quality_score" | "c1_adversarial_toks" | "c8_agg_toks" | "ttft_ms_p50";
 
 const HW_TREE: HwNode[] = [
-  { value: "rtx", children: ["rtx-3090", "rtx-3090-2x", "rtx-3090-4x", "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x", "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x"] },
+  { value: "rtx", children: ["rtx-3090", "rtx-3090-2x", "rtx-3090-4x", "rtx-4070-ti", "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x", "rtx-5070-ti", "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x"] },
   { value: "mac", children: ["mac-m1-ultra", "mac-m2-ultra", "mac-m3-max", "mac-m3-ultra", "mac-m4-pro", "mac-m4-max", "mac-m4-ultra"] },
   { value: "amd", children: ["amd-strix-halo", "amd-7900-xtx", "amd-7900-xtx-2x", "amd-mi300x"] },
   { value: "spark", children: ["spark-1x", "spark-2x", "spark-3x", "spark-4x"] },
@@ -820,7 +820,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                         <Badge level={r.cert_level} />
                       </div>
                       <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link mt-2 block text-base font-semibold text-ink">{modelName(r)}</Link>
-                      <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class)} · {engineLabel(r.software.engine)} · {r.quant}</p>
+                      <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine)} · {r.quant}</p>
                       <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
                         {SORTS.map((s) => (
                           <div key={s.key} className="rounded-lg bg-panel2 p-2">
@@ -882,7 +882,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                             <span className="fold-sub">{engineLabel(r.software.engine)} · {r.quant}</span>
                           </th>
                           <td className="td pin-3"><Badge level={r.cert_level} /></td>
-                          <td className="td">{hardwareLabel(r.hardware.hardware_class)}</td>
+                          <td className="td">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
                           <td className="td col-wide">{engineLabel(r.software.engine)} <span className="text-sm text-muted">{r.quant}</span></td>
                           {SORTS.map((s) => (
                             <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</td>
