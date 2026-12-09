@@ -1,7 +1,7 @@
 # receiptbench CLI
 
 ```
-pip install "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli"
+pip install "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.2#subdirectory=cli"
 receiptbench run --submit
 ```
 
