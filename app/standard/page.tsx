@@ -30,6 +30,8 @@ const CHEATS: [string, string][] = [
   ["Verify your own run", "The validator rejects a verification by the submitter or with the submitter's signing key."],
 ];
 
+const PLANNED_V02 = new Set(["prefill_32k_toks", "prefill_128k_toks", "prefill_256k_toks", "needle_score", "soak_minutes", "kernels_sha256"]);
+
 function slug(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 }
@@ -109,11 +111,12 @@ export default function Standard() {
       <section aria-labelledby="schema" className="space-y-3">
         <h2 id="schema" className="text-xl font-semibold">Result schema</h2>
         <p className="text-muted">One row per run in the results dataset. The CLI fills almost every field.</p>
+        <p className="text-muted">Planned for v0.2: prefill at 32k, 128k and 256k, needle, soak, kernel SHA-256s, and the tool-eval long perf preset. The CLI does not capture these yet.</p>
         <div className="space-y-2">
           {Object.entries(SCHEMA).map(([group, rows]) => (
             <details key={group} className="disclosure" id={`schema-${slug(group)}`}>
               <summary>{group} <span className="font-normal text-muted">({rows.length} fields)</span></summary>
-              <div className="mt-2"><SimpleTable caption={`${group} fields`} head={["Field", "Type", "Who fills it"]} rows={rows} /></div>
+              <div className="mt-2"><SimpleTable caption={`${group} fields`} head={["Field", "Type", "Who fills it"]} rows={rows.map((r) => (PLANNED_V02.has(r[0]) ? [r[0], r[1], "Planned for v0.2"] : r))} /></div>
             </details>
           ))}
         </div>
