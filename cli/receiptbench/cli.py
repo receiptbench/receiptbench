@@ -1,5 +1,7 @@
 import argparse
 import json
+import os
+import re
 import sys
 import tempfile
 import uuid
@@ -8,7 +10,7 @@ from urllib.parse import urlparse
 
 from . import __version__, bundle, capture, harness, hub, retok
 from .metrics import summarize, parse_csv
-from .redact import redact_args
+from .redact import image_digest, redact_args
 from .pins import HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
 from .util import sha256_bytes
 from .validate import check_dataset_rows, compare, validate_members
@@ -77,6 +79,11 @@ def cmd_run(args):
     gpus = capture.gpus()
     sysinfo = capture.system()
     digest = (prov["container"].get("repo_digests") or [prov["container"].get("image_id")])[0] if prov["container"].get("available") else None
+    if isinstance(digest, str):
+        m = re.search(r"sha256:[0-9a-f]{64}", digest)
+        digest = m.group(0) if m else None
+    # Public bundle: keep only image content digests, never the container name, tag or registry host (N4).
+    prov["container"] = image_digest(prov["container"])
     result = {
         "run_id": str(uuid.uuid4()),
         "submitter": args.submitter,
@@ -185,29 +192,60 @@ def cmd_check_dataset(args):
     sys.exit(1 if problems else 0)
 
 
+PREVIEW_CSV_LINES = 40
+PREVIEW_JSON_BYTES = 64 * 1024
+
+
 def describe_upload(members):
     """Every file in the bundle with its size, then the full text of result.json and every provenance file."""
     lines = ["Files in the bundle:"]
     for name in sorted(members):
         lines.append(f"  {name}  ({len(members[name])} bytes)")
-    for name in ["result.json"] + sorted(n for n in members if n.startswith("provenance/")):
-        if name in members:
-            lines.append("")
-            lines.append(f"----- {name} -----")
-            lines.append(members[name].decode("utf-8", errors="replace"))
+    shown = ["result.json"] + sorted(n for n in members if n.startswith("provenance/")) + sorted(n for n in members if n.startswith("raw/"))
+    for name in shown:
+        if name not in members:
+            continue
+        data = members[name]
+        lines.append("")
+        lines.append(f"----- {name} -----")
+        if name.endswith(".csv"):
+            text = data.decode("utf-8", errors="replace")
+            rows = text.splitlines()
+            lines.extend(rows[:PREVIEW_CSV_LINES])
+            if len(rows) > PREVIEW_CSV_LINES:
+                lines.append(f"... {len(rows) - PREVIEW_CSV_LINES} more lines (sha256 {sha256_bytes(data)})")
+        elif len(data) > PREVIEW_JSON_BYTES:
+            lines.append(data[:PREVIEW_JSON_BYTES].decode("utf-8", errors="replace"))
+            lines.append(f"... truncated, {len(data)} bytes in total (sha256 {sha256_bytes(data)})")
+        else:
+            lines.append(data.decode("utf-8", errors="replace"))
     return "\n".join(lines)
 
 
 def confirm_upload(members, dataset, yes=False, ask=input, interactive=None):
     print("This is exactly what will be uploaded, publicly, under CC-BY-4.0:")
     print(describe_upload(members))
-    if yes:
-        return
     interactive = sys.stdin.isatty() if interactive is None else interactive
     if not interactive:
-        sys.exit("Not uploaded: there is no terminal to confirm. Read the preview above, then re-run with --yes.")
+        # B6: an agent can pass --yes by itself, so without a terminal a human must also set the consent variable.
+        if yes and os.environ.get("RECEIPTBENCH_CONSENT") == "publish":
+            return
+        sys.exit("Not uploaded: there is no terminal to confirm. A person must read the preview above and, if they agree to "
+                 "publish it publicly under CC-BY-4.0, re-run with --yes and RECEIPTBENCH_CONSENT=publish.")
+    if yes:
+        return
     if ask(f"Upload this bundle as a pull request on {dataset}? [y/N] ").strip().lower() not in ("y", "yes"):
         sys.exit("Not uploaded.")
+
+
+def print_target(dataset):
+    bar = "=" * 60
+    kind = "TEST dataset" if hub.is_test_dataset(dataset) else "PRODUCTION dataset"
+    print(bar)
+    print(f"TARGET DATASET: {dataset}  ({kind})")
+    if not hub.is_test_dataset(dataset):
+        print("This is production. Use --dataset " + hub.TEST + " to try the test dataset.")
+    print(bar)
 
 
 def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
@@ -220,9 +258,12 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
         sys.exit("Dry-run bundles are not submitted.")
     if check_only:
         _print_report(rep)
-        print(f"Check only: nothing was uploaded and no sign-in was requested.")
-        print(f"Would open a pull request on dataset {dataset}, adding submissions/{result['run_id']}.rbz")
+        print("Check only: nothing was uploaded and no sign-in was requested.")
+        print_target(dataset)
+        print(f"Would open a pull request adding submissions/{result['run_id']}.rbz")
         return
+    if not hub.is_test_dataset(dataset):
+        print(f"WARNING: target dataset {dataset} is the PRODUCTION results dataset.", file=sys.stderr)
     hub.sign_in()
     user = hub.whoami()
     claimed = (result.get("submitter") or "").strip()
@@ -271,6 +312,23 @@ def delete_run(run_id, dataset, yes_prod=False, test_only=False, api=None):
 
 def cmd_admin_delete(args):
     delete_run(args.run_id, args.dataset, yes_prod=getattr(args, "yes_prod", False), test_only=args.test_only)
+
+
+def cmd_admin_manage(args):
+    from . import manage
+    actor = args.actor or os.environ.get("GITHUB_ACTOR") or ""
+    run_id = getattr(args, "run_id", "")
+    try:
+        entry = manage.manage(args.action, run_id, args.dataset, actor, args.reason,
+                              confirm=getattr(args, "confirm", None) or None, dry_run=args.dry_run)
+    except manage.ManageError as e:
+        sys.exit("Not changed: " + str(e))
+    line = json.dumps(entry, sort_keys=True)
+    print(line)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write("### Listing change\n\n```json\n" + line + "\n```\n")
 
 
 def cmd_admin_fixture(args):
@@ -356,6 +414,23 @@ def main(argv=None):
     dr.add_argument("--dataset", required=True)
     dr.add_argument("--yes-prod", action="store_true")
     dr.set_defaults(fn=cmd_admin_delete, test_only=False)
+    for act in ("promote", "hide", "unhide"):
+        mp = asub.add_parser(act, help=act + " a listed run (writes an audit line to audit.jsonl on the dataset)")
+        mp.add_argument("run_id")
+        mp.add_argument("--dataset", choices=["results-test", "results"], default="results-test")
+        mp.add_argument("--reason", required=True)
+        mp.add_argument("--dry-run", action="store_true")
+        mp.set_defaults(fn=cmd_admin_manage, action=act)
+    mg = asub.add_parser("manage", help="promote, hide, unhide or delete a run (used by the manage-listings workflow)")
+    mg.add_argument("action", choices=["promote", "hide", "unhide", "delete"])
+    mg.add_argument("--run-id", required=True)
+    mg.add_argument("--dataset", choices=["results-test", "results"], default="results-test")
+    mg.add_argument("--reason", required=True)
+    mg.add_argument("--actor", default="", help="GitHub actor; must be beastllama")
+    mg.add_argument("--confirm", default="", help="for delete on results: must equal the run_id")
+    mg.add_argument("--dry-run", action="store_true")
+    mg.set_defaults(fn=cmd_admin_manage)
+
     mf = asub.add_parser("make-fixture", help="write a signed test fixture bundle (test dataset only)")
     mf.add_argument("--out", default="receiptbench-test-fixture.rbz")
     mf.add_argument("--run-id")
@@ -363,7 +438,11 @@ def main(argv=None):
     mf.add_argument("--key", help="signing key (default: your receiptbench key, created if missing)")
     mf.set_defaults(fn=cmd_admin_fixture)
 
+    p.add_argument("--allow-root", action="store_true", help="allow running as root (not recommended: the harnesses are third-party code)")
     args = p.parse_args(argv)
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and not args.allow_root:
+        sys.exit("Refusing to run as root. The harnesses are third-party code. Run as your normal user; to read the kernel log, "
+                 "add your user to the systemd-journal group. Pass --allow-root only if you accept that risk.")
     args.fn(args)
 
 

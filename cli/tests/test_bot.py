@@ -24,6 +24,7 @@ class FakeDataset:
         self.commits = []
         self.merged = []
         self.closed = []
+        self.history = []
 
 
 class FakeApi:
@@ -37,15 +38,24 @@ class FakeApi:
         return {"name": BOT}
 
     def _files(self, repo, revision):
+        """Snapshot semantics like real HF: a PR ref is the main snapshot at PR creation plus the PR's files."""
         d = self.ds[repo]
         if revision in (None, "main"):
             return d.main
+        if isinstance(revision, str) and revision.startswith("main@"):
+            i = int(revision.split("@")[1])
+            return d.main if i >= len(d.history) else d.history[i]
+        num = None
         if revision.startswith("refs/pr/"):
-            return {**d.main, **d.prs[int(revision.split("/")[-1])]["files"]}
-        for n, p in d.prs.items():
-            if self._head(repo, n) == revision:
-                return {**d.main, **p["files"]}
-        raise KeyError(revision)
+            num = int(revision.split("/")[-1])
+        else:
+            for n in d.prs:
+                if self._head(repo, n) == revision:
+                    num = n
+        if num is None:
+            raise KeyError(revision)
+        p = d.prs[num]
+        return {**p.get("base", {}), **p["files"]}
 
     def _head(self, repo, num):
         p = self.ds[repo].prs[num]
@@ -53,6 +63,9 @@ class FakeApi:
         return h
 
     def repo_info(self, repo, repo_type=None, revision=None):
+        d = self.ds[repo]
+        if revision in (None, "main"):
+            return SimpleNamespace(sha="main@" + str(len(d.history)))
         return SimpleNamespace(sha=self._head(repo, int(revision.split("/")[-1])))
 
     def list_repo_tree(self, repo, repo_type=None, revision=None, recursive=False):
@@ -88,8 +101,11 @@ class FakeApi:
         self.ds[repo].prs[num]["status"] = status
         self.ds[repo].closed.append(num)
 
-    def create_commit(self, repo, repo_type=None, operations=(), commit_message=""):
+    def create_commit(self, repo, repo_type=None, operations=(), commit_message="", parent_commit=None):
         d = self.ds[repo]
+        if parent_commit is not None and parent_commit != "main@" + str(len(d.history)):
+            raise RuntimeError("409 parent commit is not the current head")
+        d.history.append(dict(d.main))
         for op in operations:
             if op.kind == "add":
                 d.main[op.path_in_repo] = op.data
@@ -160,7 +176,7 @@ class Base(unittest.TestCase):
         return retar(members)
 
     def add_pr(self, d, num, run_id="test-abc", name=None, author="alice", **kw):
-        d.prs[num] = {"status": "open", "author": author, "files": {name or "submissions/" + run_id + ".rbz": self.bundle_bytes(run_id, **kw)}}
+        d.prs[num] = {"status": "open", "author": author, "base": dict(d.main), "files": {name or "submissions/" + run_id + ".rbz": self.bundle_bytes(run_id, **kw)}}
 
     def run_bot(self, d):
         return hfbot.process_dataset(self.api, d.repo, log=self.log.append, registry=self.registry)
@@ -190,7 +206,7 @@ class BotTests(Base):
         self.assertEqual(rows[0]["cert_level"], "submitted")
         self.assertEqual(rows[0]["submitter"], "alice")
         self.assertNotIn("provenance", rows[0])
-        self.assertEqual(self.test.merged, [1])
+        self.assertIn(1, self.test.closed)
         self.assertIn("submissions/test-abc.rbz", self.test.main)
         self.assertTrue(any("accepted as Submitted" in c for c in self.bodies(self.test)))
         self.assertIn("alice", json.loads(self.test.main["keys.json"]))
@@ -198,20 +214,19 @@ class BotTests(Base):
     def test_idempotent_second_run(self):
         self.add_pr(self.test, 1)
         self.run_bot(self.test)
-        self.test.prs[2] = {"status": "open", "author": "alice", "files": {"submissions/test-abc.rbz": b"other"}}
+        self.test.prs[2] = {"status": "open", "author": "alice", "base": dict(self.test.main), "files": {"submissions/test-abc.rbz": b"other"}}
         self.run_bot(self.test)
         self.assertEqual(len(rows_of(self.test)), 1)
 
     def test_rerun_after_failed_merge_does_not_duplicate(self):
         self.add_pr(self.test, 1)
-        orig = self.api.merge_pull_request
-        self.api.merge_pull_request = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("merge failed"))
-        with self.assertRaises(RuntimeError):
-            self.run_bot(self.test)
-        self.api.merge_pull_request = orig
+        orig = self.api.change_discussion_status
+        self.api.change_discussion_status = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("close failed"))
+        self.run_bot(self.test)
+        self.api.change_discussion_status = orig
         self.run_bot(self.test)
         self.assertEqual(len(rows_of(self.test)), 1)
-        self.assertEqual(self.test.merged, [1])
+        self.assertIn(1, self.test.closed)
         self.assertEqual(sum("accepted" in c for c in self.bodies(self.test)), 1)
 
     def test_tampered_bundle_is_commented_not_merged_once(self):
@@ -225,26 +240,28 @@ class BotTests(Base):
     def test_swapped_file_is_checked_again(self):
         self.add_pr(self.test, 1, tamper=True)
         self.run_bot(self.test)
-        self.test.prs[1]["files"]["submissions/test-abc.rbz"] = self.bundle_bytes("test-abc")
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+        self.add_pr(self.test, 2)
         self.run_bot(self.test)
-        self.assertEqual(self.test.merged, [1])
+        self.assertIn(2, self.test.closed)
+        self.assertEqual([r["run_id"] for r in rows_of(self.test)], ["test-abc"])
 
     def test_forged_marker_from_someone_else_is_ignored(self):
         self.add_pr(self.test, 1, tamper=True)
         data = self.test.prs[1]["files"]["submissions/test-abc.rbz"]
         sha = hashlib.sha256(data).hexdigest()
         head = self.api._head(self.test.repo, 1)
-        self.test.comments.append((1, "mallory", hfbot.marker(sha, head)))
+        self.test.comments.append((1, "mallory", hfbot.marker(hashlib.sha1(b"blob " + str(len(data)).encode() + data).hexdigest(), head, "rejected")))
         self.run_bot(self.test)
         self.assertEqual(sum(1 for _, a, _ in self.test.comments if a == BOT), 1)
         self.assertEqual(self.test.merged, [])
 
     def test_trusted_markers_need_bot_author(self):
         details = SimpleNamespace(events=[
-            SimpleNamespace(author="mallory", content=hfbot.marker("a" * 64, "b" * 40)),
-            SimpleNamespace(author=BOT, content=hfbot.marker("c" * 64, "d" * 40)),
+            SimpleNamespace(author="mallory", content=hfbot.marker("a" * 40, "b" * 40, "rejected")),
+            SimpleNamespace(author=BOT, content=hfbot.marker("c" * 40, "d" * 40, "accepted")),
         ])
-        self.assertEqual(hfbot.trusted_markers(details, BOT), {("c" * 64, "d" * 40)})
+        self.assertEqual(hfbot.trusted_markers(details, BOT), {("c" * 40, "d" * 40, "accepted")})
 
     def test_submitter_must_be_pr_author(self):
         self.add_pr(self.test, 1, submitter="alice", author="mallory")
@@ -264,14 +281,17 @@ class BotTests(Base):
         self.run_bot(self.test)
         self.add_pr(self.test, 2, run_id="test-2")
         self.run_bot(self.test)
-        self.assertEqual(self.test.merged, [1])
+        self.assertIn(1, self.test.closed)
 
     def test_pr_touching_other_files_is_refused(self):
+        # N2: the bot never merges, so other files in the pull request are never applied to main.
         self.add_pr(self.test, 1)
         self.test.prs[1]["files"]["runs.jsonl"] = b'{"run_id": "fake"}\n'
+        self.test.prs[1]["files"]["README.md"] = b"spam"
         self.run_bot(self.test)
+        self.assertEqual([r["run_id"] for r in rows_of(self.test)], ["test-abc"])
+        self.assertNotIn("README.md", self.test.main)
         self.assertEqual(self.test.merged, [])
-        self.assertEqual(rows_of(self.test), [])
 
     def test_too_many_files_refused(self):
         files = {}

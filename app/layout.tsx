@@ -98,7 +98,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Icon name="upload" className="hidden lg:block" />
                 Submit
               </Link>
-              <ThemeToggle />
+              <span className="header-theme contents"><ThemeToggle /></span>
               <MobileMenu items={NAV} />
             </div>
           </div>

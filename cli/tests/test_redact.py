@@ -16,9 +16,10 @@ class RedactTests(unittest.TestCase):
         self.assertEqual(out[3:5], ["--port", "8000"])
         self.assertEqual(out[5], R)
         self.assertEqual(out[6], "HF_TOKEN=" + R)
-        self.assertEqual(out[8], "~/models/qwen")
-        self.assertEqual(out[10], "0123456789abcdef0123456789abcdef01234567")
-        self.assertEqual(out[11], "Qwen3-Coder-30B-A3B-Instruct-FP8-dynamic")
+        # --model and --revision are not on the launch_args allowlist, so flag values and bare tokens are redacted.
+        self.assertEqual(out[7:9], ["--model", R])
+        self.assertEqual(out[9:11], ["--revision", R])
+        self.assertEqual(out[11], R)
         self.assertEqual(out[12], R)
         self.assertNotIn("bob", " ".join(out))
 
@@ -48,6 +49,52 @@ class RedactTests(unittest.TestCase):
             self.assertEqual(capture.gpu_processes(), [{"process": "python", "used_mib": 1234}])
         finally:
             capture.sh = orig
+
+    def test_n4_leaky_launch_args_samples(self):
+        # Each leaky sample from Sentinel's N4 (redact_probe.py).
+        samples = {
+            "bearer header": ["-H", "Authorization: Bearer abc123XYZ"],
+            "json api_key": ["--chat-template-kwargs", '{"api_key":"abc123"}'],
+            "url userinfo": ["--download-url", "https://user:p4ss@host.example.com/v1"],
+            "env MYPASS": ["MYPASS=hunter2"],
+            "ipv4": ["--host", "192.168.1.50"],
+            "ipv6": ["--host", "fe80::1cff:dead:beef"],
+            "tailscale": ["--url", "https://mybox.tail1234.ts.net"],
+            "ngrok": ["--url", "https://a1b2.ngrok-free.app"],
+            "registry": ["--image", "registry.internal.example.com/team/vllm:latest"],
+            "corp fqdn": ["--hostname", "spark-lab-01.corp.example.com"],
+            "mnt path": ["--model", "/mnt/nas-bob/models"],
+            "data path": ["--model", "/data/users/bob"],
+            "served name": ["--served-model-name", "bobs-spark"],
+        }
+        leaks = ["abc123XYZ", "abc123", "user:p4ss", "hunter2", "192.168.1.50", "fe80::1cff", "mybox", "ts.net",
+                 "ngrok", "registry.internal", "corp.example.com", "nas-bob", "users/bob", "bobs-spark"]
+        for label, args in samples.items():
+            out = " ".join(redact_args(args, hostname=""))
+            for leak in leaks:
+                self.assertNotIn(leak, out, label + " leaked " + leak + " in " + out)
+
+    def test_n4_scrub_text_samples(self):
+        for s, leak in [
+            ("Authorization: Bearer abc123XYZ", "abc123XYZ"),
+            ('{"api_key": "abc123"}', "abc123"),
+            ("https://user:p4ss@host.example.com/v1", "p4ss"),
+            ("MYPASS=hunter2", "hunter2"),
+            ("peer 192.168.1.50 connected", "192.168.1.50"),
+            ("https://mybox.tail1234.ts.net", "mybox"),
+            ("https://a1b2.ngrok-free.app", "ngrok"),
+            ("spark-lab-01.corp.example.com", "corp.example"),
+            ("reading /mnt/nas-bob/models", "nas-bob"),
+        ]:
+            self.assertNotIn(leak, scrub_text(s, hostname=""), s)
+        self.assertEqual(scrub_text("https://huggingface.co/org/model", hostname=""), "https://huggingface.co/org/model")
+
+    def test_n4_container_name_and_image_dropped(self):
+        from receiptbench.redact import image_digest
+        info = {"available": True, "container": "bobs-vllm", "image": "ghcr.io/bob/vllm:latest",
+                "image_id": "sha256:" + "a" * 64, "repo_digests": ["ghcr.io/bob/vllm@sha256:" + "b" * 64]}
+        out = image_digest(info)
+        self.assertEqual(out, {"available": True, "digests": ["sha256:" + "b" * 64, "sha256:" + "a" * 64]})
 
 
 if __name__ == "__main__":

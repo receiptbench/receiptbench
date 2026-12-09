@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 export function HeaderSize() {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const el = ref.current?.parentElement;
+    const header = ref.current?.parentElement;
+    const el = header?.querySelector<HTMLElement>(".header-row") ?? header;
     if (!el) return;
     const update = () => {
       const sticky = getComputedStyle(el).position === "sticky";
@@ -15,6 +16,7 @@ export function HeaderSize() {
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
+    if (header && header !== el) ro.observe(header);
     window.addEventListener("resize", update);
     return () => {
       ro.disconnect();

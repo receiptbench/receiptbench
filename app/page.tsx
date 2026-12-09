@@ -4,13 +4,8 @@ import { Leaderboard } from "@/components/Leaderboard";
 import { WhyThisExists } from "@/components/WhyThisExists";
 import { Podium } from "@/components/Podium";
 import { TrustStrip } from "@/components/TrustStrip";
-import { Badge } from "@/components/Badge";
-import { Icon } from "@/components/Icon";
 import { getRuns } from "@/lib/data";
-import { day, modelName } from "@/lib/format";
-import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { isRanked } from "@/lib/levels";
-import type { Run } from "@/lib/types";
 
 export const revalidate = 600;
 
@@ -33,44 +28,19 @@ function GhostTable() {
   );
 }
 
-/** Runs the bot accepted that are not ranked yet. Shown honestly, below the ranked table. */
-function SubmittedList({ runs }: { runs: Run[] }) {
-  if (!runs.length) return null;
-  return (
-    <section aria-labelledby="submitted-h" className="space-y-3">
-      <h2 id="submitted-h" className="flex items-center gap-2 text-xl font-semibold">
-        <Icon name="upload" size={20} className="text-muted" />
-        Submitted, not ranked yet
-      </h2>
-      <p className="text-sm text-muted">These signed bundles passed the bot checks. They rank once they reach Harness-valid.</p>
-      <ul className="space-y-2">
-        {runs.map((r) => (
-          <li key={r.run_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-panel p-4">
-            <Badge level={r.cert_level} />
-            <Link href={"/run/" + encodeURIComponent(r.run_id)} className="prose-link font-semibold">{modelName(r)}</Link>
-            <span className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class)} · {engineLabel(r.software.engine)} · {r.quant}</span>
-            <span className="text-sm text-muted sm:ml-auto">{r.submitter} · <time dateTime={r.submitted_at}>{day(r.submitted_at)}</time></span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 export default async function Home() {
   const runs = await getRuns();
   const ranked = runs.filter((r) => isRanked(r.cert_level));
-  const submitted = runs.filter((r) => !isRanked(r.cert_level)).sort((a, b) => b.submitted_at.localeCompare(a.submitted_at));
 
   return (
-    <div className="space-y-6 lg:space-y-4">
+    <div className="space-y-6 lg:space-y-2">
       <div className="space-y-2">
-        <div className="grid items-start gap-4 lg:grid-cols-12 lg:gap-6">
-          <div className="lg:col-span-7">
-            <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] lg:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
+        <div className="grid items-start gap-4 xl:grid-cols-12 xl:gap-6">
+          <div className="xl:col-span-7">
+            <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] xl:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
             <p className="mt-2 text-base text-muted">Open standard for local AI. Pinned tools, signed receipts, independent re-runs.</p>
           </div>
-          <div className="lg:col-span-5">
+          <div className="xl:col-span-5">
             <WhyThisExists variant="home" />
           </div>
         </div>
@@ -97,8 +67,6 @@ export default async function Home() {
           <Leaderboard runs={ranked} />
         </Suspense>
       )}
-
-      <SubmittedList runs={submitted} />
     </div>
   );
 }

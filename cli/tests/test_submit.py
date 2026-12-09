@@ -1,4 +1,5 @@
 import io
+import os
 import json
 import sys
 import tempfile
@@ -33,13 +34,15 @@ class FakeHub:
     def __init__(self, logged_in):
         self.logged_in = logged_in
         self.logins = 0
+        self.login_kwargs = []
 
     def get_token(self):
         return "cached" if self.logged_in else None
 
-    def login(self):
+    def login(self, token=None, add_to_git_credential=True):
         self.logins += 1
         self.logged_in = True
+        self.login_kwargs.append({"token": token, "add_to_git_credential": add_to_git_credential})
 
 
 class SubmitTests(unittest.TestCase):
@@ -62,7 +65,7 @@ class SubmitTests(unittest.TestCase):
         path = self.tmp / "a.rbz"
         make_bundle(path, Ed25519PrivateKey.generate())
         fake = FakeHub(logged_in=True)
-        with mock.patch.object(hub, "_hub", return_value=fake):
+        with mock.patch.object(hub, "_hub", return_value=fake), mock.patch.dict(os.environ, {"RECEIPTBENCH_CONSENT": "publish"}):
             code, out = self.run_cli("submit", str(path), "--yes")
         self.assertEqual(code, 0)
         self.assertEqual(fake.logins, 0)
@@ -74,16 +77,38 @@ class SubmitTests(unittest.TestCase):
         self.assertTrue(call["path_in_repo"].startswith("submissions/"))
         self.assertIn("discussions/7", out)
 
-    def test_submit_signs_in_when_logged_out(self):
+    def test_submit_logged_out_without_tty_uploads_nothing_and_never_uses_generic_oauth(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         path = self.tmp / "a.rbz"
         make_bundle(path, Ed25519PrivateKey.generate())
         fake = FakeHub(logged_in=False)
-        with mock.patch.object(hub, "_hub", return_value=fake):
+        env = {k: v for k, v in os.environ.items() if k != hub.OAUTH_CLIENT_ID_ENV}
+        env["RECEIPTBENCH_CONSENT"] = "publish"
+        with mock.patch.object(hub, "_hub", return_value=fake), mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys.stdin, "isatty", return_value=False):
             code, _ = self.run_cli("submit", str(path), "--yes")
-        self.assertEqual(code, 0)
-        self.assertEqual(fake.logins, 1)
-        self.assertEqual(len(FakeApi.calls), 1)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(fake.logins, 0)
+        self.assertEqual(FakeApi.calls, [])
+
+    def test_oauth_paste_fine_grained_token_fallback(self):
+        fake = FakeHub(logged_in=False)
+        env = {k: v for k, v in os.environ.items() if k != hub.OAUTH_CLIENT_ID_ENV}
+        with mock.patch.object(hub, "_hub", return_value=fake), mock.patch.dict(os.environ, env, clear=True), redirect_stderr(io.StringIO()) as err:
+            hub.sign_in(interactive=True, ask_token=lambda: "hf_fine_grained_example")
+        self.assertEqual(fake.login_kwargs, [{"token": "hf_fine_grained_example", "add_to_git_credential": False}])
+        self.assertIn("tokenType=fineGrained", err.getvalue())
+
+    def test_oauth_device_flow_uses_receiptbench_client_only(self):
+        fake = FakeHub(logged_in=False)
+        seen = []
+        with mock.patch.object(hub, "_hub", return_value=fake), mock.patch.dict(os.environ, {hub.OAUTH_CLIENT_ID_ENV: "abcd1234-5678"}), \
+                mock.patch.object(hub, "_device_login", side_effect=lambda cid, out=None: seen.append(cid) or "oauth-token"):
+            hub.sign_in(interactive=False)
+        self.assertEqual(seen, ["abcd1234-5678"])
+        self.assertEqual(fake.login_kwargs[0]["token"], "oauth-token")
+        self.assertEqual(hub.oauth_client_id.__name__, "oauth_client_id")
+        with mock.patch.dict(os.environ, {hub.OAUTH_CLIENT_ID_ENV: "bad id; rm -rf"}):
+            self.assertEqual(hub.oauth_client_id(), "")
 
     def test_tampered_bundle_is_not_uploaded(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -179,6 +204,25 @@ class SubmitTests(unittest.TestCase):
             code, _ = self.run_cli("run", "--base-url", "http://127.0.0.1:9", "--model-repo", "x/y", "--revision", "0" * 40, "--engine", "vllm", "--quant", "fp8", "--submit", "--submitter", "mallory", "--yes")
         self.assertIn("does not match", str(code))
         self.assertEqual(FakeApi.calls, [])
+
+    def test_b6_yes_without_tty_needs_consent_env(self):
+        path = self._bundle()
+        env = {k: v for k, v in os.environ.items() if k != "RECEIPTBENCH_CONSENT"}
+        with mock.patch.object(hub, "_hub", return_value=FakeHub(logged_in=True)), mock.patch.object(sys.stdin, "isatty", return_value=False), mock.patch.dict(os.environ, env, clear=True):
+            code, _ = self.run_cli("submit", str(path), "--yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(FakeApi.calls, [])
+        with mock.patch.object(hub, "_hub", return_value=FakeHub(logged_in=True)), mock.patch.object(sys.stdin, "isatty", return_value=False), mock.patch.dict(os.environ, {"RECEIPTBENCH_CONSENT": "yes"}):
+            code, _ = self.run_cli("submit", str(path), "--yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(FakeApi.calls, [])
+
+    def test_preview_includes_raw_files(self):
+        members = bundle.read(self._bundle())
+        text = cli.describe_upload(members)
+        for name in members:
+            if name.startswith("raw/"):
+                self.assertIn("----- " + name + " -----", text)
 
 
 if __name__ == "__main__":

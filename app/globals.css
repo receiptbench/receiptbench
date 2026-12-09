@@ -725,7 +725,7 @@ kbd,
 
 /* Header: 56 mobile, 64 desktop; only sticky from 768 */
 .site-header { position: relative; }
-@media (min-width: 768px) { .site-header { position: sticky; } }
+@media (min-width: 768px) { .site-header { position: relative; } }
 .header-row { height: 56px; }
 @media (min-width: 768px) { .header-row { height: 64px; } }
 
@@ -1019,3 +1019,42 @@ kbd,
   .printing { opacity: 0; animation: rb-show 0s linear 300ms forwards; }
   @keyframes rb-show { to { opacity: 1; } }
 }
+
+/* v5: compare stacks on phones so the page never scrolls sideways */
+.compare-stack { display: none; }
+@media (max-width: 639px) {
+  .compare-scroll { display: none; }
+  .compare-stack { display: grid; gap: 12px; }
+  .compare-stack-row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 16px; }
+}
+
+/* v5: under 380px the theme button moves into the menu so the header fits 360 */
+.menu-theme { display: none; }
+@media (max-width: 379px) {
+  .header-theme { display: none; }
+  .menu-theme { display: flex; }
+  .trust .inline-flex { flex-wrap: wrap; }
+  .trust .whitespace-nowrap { white-space: normal; }
+}
+@media (min-width: 1024px) {
+  main#main { padding-top: 8px; }
+  .example-banner { height: 24px; }
+}
+/* S3: the example banner scrolls away; only the header row stays pinned */
+.site-header { position: relative; }
+.site-header .header-row { position: sticky; top: 0; z-index: 30; background: var(--bg); }
+.site-header .header-row { border-bottom: 1px solid var(--line); }
+.site-header { border-bottom: 0; }
+/* v5: filter buttons shrink and truncate instead of overlapping */
+.fbar-d > .relative { min-width: 0; flex: 0 1 auto; }
+.ctl-filter { min-width: 0; max-width: 100%; }
+.ctl-filter .ctl-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fbar-search { min-width: 0; flex: 1 1 180px; }
+@media (min-width: 1280px) {
+  :root { --fbar-h: 48px; }
+  .trust { padding-top: 0; padding-bottom: 0; }
+  .quickpicks { margin-top: 4px; }
+  .stable-slot { margin-top: 4px !important; }
+}
+/* S4: reserve room for the compare result so it does not shift when it streams in */
+.compare-stack, .compare-scroll { min-height: 420px; }

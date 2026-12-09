@@ -14,7 +14,7 @@ export function WhyThisExists({ headingLevel = "h2", variant = "about" }: { head
   if (variant === "home") {
     return (
       <section aria-labelledby="why-h" className="rounded-xl border border-line bg-panel px-4 py-3 text-sm leading-5">
-        <h2 id="why-h" className="inline font-semibold text-ink">Why this exists. </h2>
+        <h2 id="why-h" className="inline font-semibold text-ink">Why this exists </h2>
         <p className="inline text-ink">No benchmark stayed the same for a week, so I built one that does: same tools, pinned by commit, signed receipts anyone can check. </p>
         <Link href="/about" className="prose-link whitespace-nowrap">More on About <span aria-hidden="true">-&gt;</span></Link>
       </section>

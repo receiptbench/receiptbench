@@ -20,6 +20,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    environment: hf-bot
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -29,16 +30,22 @@ jobs:
           python-version: "3.12"
       - name: Install pinned, hash-checked dependencies
         run: |
-          pip install --require-hashes --only-binary :all: -r cli/requirements-bot.txt
+          pip install --require-hashes --only-binary ":all:" -r cli/requirements-bot.txt
           pip install --no-deps --no-build-isolation ./cli
-      - name: Validate, append and merge open submissions
+      - name: Validate open submissions and commit accepted ones to main
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           RECEIPTBENCH_KEYS: registry/keys.json
           INPUT_DATASET: ${{ github.event.inputs.dataset }}
           INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          args=""
-          if [ -n "$INPUT_DATASET" ]; then args="--dataset $INPUT_DATASET"; fi
-          if [ "$INPUT_DRY_RUN" = "true" ]; then args="$args --dry-run"; fi
-          python -m receiptbench.hfbot $args
+          args=()
+          if [ -n "$INPUT_DATASET" ]; then
+            if ! [[ "$INPUT_DATASET" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$ ]]; then
+              echo "dataset must look like owner/name"
+              exit 1
+            fi
+            args+=(--dataset "$INPUT_DATASET")
+          fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python -m receiptbench.hfbot "${args[@]}"

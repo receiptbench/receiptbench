@@ -1,4 +1,6 @@
 import json
+import re
+import os
 import sys
 
 PROD = "receiptbench/results"
@@ -22,14 +24,91 @@ def _hub():
     return huggingface_hub
 
 
-def sign_in():
+# ReceiptBench's own Hugging Face OAuth app (public client, device-code flow, scopes openid profile
+# write-discussions). Not registered yet: until Robert creates it and sets this, submit never uses the
+# generic "Hugging Face CLI" OAuth client, whose consent screen asks for broad account access.
+OAUTH_CLIENT_ID_ENV = "RECEIPTBENCH_HF_OAUTH_CLIENT_ID"
+FINE_GRAINED_TOKEN_URL = (
+    "https://huggingface.co/settings/tokens/new?tokenType=fineGrained&displayName=receiptbench-submit"
+    "&ownUserPermissions=repo.content.read&ownUserPermissions=repo.write"
+)
+
+
+def oauth_client_id():
+    cid = (os.environ.get(OAUTH_CLIENT_ID_ENV) or "").strip()
+    return cid if re.fullmatch(r"[A-Za-z0-9-]{8,64}", cid) else ""
+
+
+def _device_login(client_id, out=None):
+    """OAuth device-code flow (RFC 8628) with the ReceiptBench OAuth app. Returns an access token or None."""
+    import time
+    import httpx
+    out = out or sys.stderr
+    base = "https://huggingface.co"
+    r = httpx.post(base + "/oauth/device", data={"client_id": client_id}, timeout=30)
+    r.raise_for_status()
+    info = r.json()
+    interval = int(info.get("interval") or 5)
+    deadline = time.monotonic() + int(info.get("expires_in") or 900)
+    print("To sign in to Hugging Face, open " + str(info.get("verification_uri_complete") or info.get("verification_uri"))
+          + " and enter the code " + str(info.get("user_code")), file=out)
+    print("ReceiptBench asks only for: openid, profile, write-discussions (open a pull request on the results dataset).", file=out)
+    while time.monotonic() < deadline:
+        data = None
+        try:
+            resp = httpx.post(base + "/oauth/token", data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                "device_code": info["device_code"],
+                "client_id": client_id,
+            }, timeout=30)
+            if resp.status_code < 500:
+                data = resp.json()
+        except (httpx.HTTPError, ValueError):
+            pass
+        if isinstance(data, dict):
+            if data.get("access_token"):
+                return data["access_token"]
+            err = data.get("error")
+            if err == "slow_down":
+                interval += 5
+            elif err in ("expired_token", "access_denied"):
+                return None
+        time.sleep(interval)
+    return None
+
+
+def sign_in(interactive=None, ask_token=None):
+    """Sign in with least privilege.
+
+    1. A saved Hugging Face token is reused (the account name is printed).
+    2. If RECEIPTBENCH_HF_OAUTH_CLIENT_ID is set, use the ReceiptBench OAuth app device-code flow.
+    3. Otherwise ask the user to paste a fine-grained token limited to the results datasets.
+    The generic Hugging Face CLI OAuth client (broad scopes) is never used.
+    """
+    import getpass
     hub = _hub()
     if hub.get_token():
         name = whoami()
         print(f"Using your saved Hugging Face sign-in: {name or 'unknown account'}. Run 'hf auth logout' first to use another account.", file=sys.stderr)
         return
-    print("Sign in to Hugging Face to submit. Your browser will show a short code to approve.", file=sys.stderr)
-    hub.login()
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    client_id = oauth_client_id()
+    token = None
+    if client_id:
+        try:
+            token = _device_login(client_id)
+        except Exception as e:
+            print(f"Hugging Face sign-in failed ({type(e).__name__}).", file=sys.stderr)
+    if not token:
+        if not interactive:
+            sys.exit("Not signed in to Hugging Face and there is no terminal to sign in. Nothing was uploaded.")
+        print("Create a fine-grained token that can only open pull requests on the results datasets:", file=sys.stderr)
+        print("  " + FINE_GRAINED_TOKEN_URL, file=sys.stderr)
+        print("Under repository permissions add the datasets receiptbench/results and receiptbench/results-test with write access, then paste the token.", file=sys.stderr)
+        token = (ask_token or (lambda: getpass.getpass("Hugging Face fine-grained token (hidden): ")))().strip()
+    if not token:
+        sys.exit("Hugging Face sign-in did not finish. Nothing was uploaded.")
+    hub.login(token=token, add_to_git_credential=False)
     if not hub.get_token():
         sys.exit("Hugging Face sign-in did not finish. Nothing was uploaded.")
 

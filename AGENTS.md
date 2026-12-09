@@ -49,3 +49,7 @@ To submit a bundle made earlier:
 ```
 uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli" receiptbench submit receiptbench-XXXX.rbz
 ```
+
+## Consent
+
+Never pass `--yes` for a submitter. Uploading needs a person at a terminal to confirm, or, without a terminal, both `--yes` and `RECEIPTBENCH_CONSENT=publish` set by that person.

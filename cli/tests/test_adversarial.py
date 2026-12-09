@@ -1,0 +1,270 @@
+"""Adversarial tests built from the attacker inputs in Sentinel's reviews (N1-N4, A2, A3, B1, B2)."""
+import hashlib
+import io
+import json
+import tarfile
+import unittest
+import uuid
+from pathlib import Path
+
+from receiptbench import bundle, hfbot, hub
+
+from test_bot import BOT, Base, rows_of
+
+
+def git_blob(data):
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + data).hexdigest()
+
+
+def resign(members, edit, key):
+    files = {k: v for k, v in members.items() if k not in (bundle.MANIFEST, bundle.SIGNATURE)}
+    edit(files)
+    r = json.loads(files["result.json"])
+    r["signer_key_id"] = bundle.key_id(bundle.raw_public(key))
+    files["result.json"] = json.dumps(r).encode()
+    import tempfile
+    p = Path(tempfile.mkdtemp()) / "r.rbz"
+    bundle.write(files, p, key, "2026-12-09T00:00:00+00:00")
+    return p.read_bytes()
+
+
+class AdversarialBotTests(Base):
+    def put_pr(self, d, num, name, data, author="alice"):
+        d.prs[num] = {"status": "open", "author": author, "base": dict(d.main), "files": {name: data}}
+
+    def fixture_members(self, run_id, submitter="alice"):
+        p = self.tmp / (run_id + "-src.rbz")
+        from receiptbench.fixture import make_fixture
+        make_fixture(p, run_id=run_id, submitter=submitter)
+        return bundle.read(p)
+
+    # N1: wrong-typed result.json
+    def test_n1_wrong_typed_result_is_rejected(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        m = self.fixture_members("test-poison")
+
+        def edit(f):
+            r = json.loads(f["result.json"])
+            r["submitted_at"] = 123
+            r["hardware"]["gpus"] = 5
+            r["verifications"] = [{"verifier": "totally-independent", "result": "pass", "note": "trust me"}]
+            r["cert_level"] = "verified"
+            r["unknown_field"] = "x"
+            r["notes"] = "A" * (5 * 1024 * 1024)
+            f["result.json"] = json.dumps(r).encode()
+        data = resign(m, edit, key)
+        self.put_pr(self.test, 1, "submissions/test-poison.rbz", data)
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertNotIn("submissions/test-poison.rbz", self.test.main)
+        self.assertEqual(self.test.merged, [])
+
+    def test_n1_wrong_types_without_size_problem_rejected_by_row_builder(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        m = self.fixture_members("test-poison2")
+
+        def edit(f):
+            r = json.loads(f["result.json"])
+            r["submitted_at"] = 123
+            r["hardware"]["gpus"] = 5
+            r["verifications"] = [{"verifier": "x", "result": "pass"}]
+            f["result.json"] = json.dumps(r).encode()
+        data = resign(m, edit, key)
+        self.put_pr(self.test, 1, "submissions/test-poison2.rbz", data)
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertTrue(any("submitted" in c and "must be text" in c for c in self.bodies(self.test)), self.bodies(self.test))
+
+    def test_n1_verifications_and_notes_never_copied(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        m = self.fixture_members("test-v")
+
+        def edit(f):
+            r = json.loads(f["result.json"])
+            r["verifications"] = [{"verifier": "x", "result": "pass"}]
+            r["cert_level"] = "reference"
+            r["notes"] = "<script>alert(1)<\/script>"
+            r["hardware"]["cooling"] = "free text"
+            f["result.json"] = json.dumps(r).encode()
+        data = resign(m, edit, key)
+        self.put_pr(self.test, 1, "submissions/test-v.rbz", data)
+        self.run_bot(self.test)
+        rows = rows_of(self.test)
+        self.assertEqual(len(rows), 1)
+        for k in ("verifications", "notes"):
+            self.assertNotIn(k, rows[0])
+        self.assertNotIn("cooling", rows[0]["hardware"])
+        self.assertEqual(rows[0]["cert_level"], "submitted")
+
+    def test_n1_malformed_result_json(self):
+        m = self.fixture_members("test-mal")
+        m = dict(m)
+        m["result.json"] = b"{not json"
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            for n, v in m.items():
+                ti = tarfile.TarInfo(n)
+                ti.size = len(v)
+                t.addfile(ti, io.BytesIO(v))
+        self.put_pr(self.test, 1, "submissions/test-mal.rbz", buf.getvalue())
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+
+    def test_n1_oversized_result_json(self):
+        m = dict(self.fixture_members("test-big"))
+        r = json.loads(m["result.json"])
+        r["notes"] = "B" * (200 * 1024)
+        m["result.json"] = json.dumps(r).encode()
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            for n, v in m.items():
+                ti = tarfile.TarInfo(n)
+                ti.size = len(v)
+                t.addfile(ti, io.BytesIO(v))
+        self.put_pr(self.test, 1, "submissions/test-big.rbz", buf.getvalue())
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+
+    # N2: bundle swapped after validation, before the bot writes to main
+    def test_n2_bundle_swapped_mid_acceptance_is_not_published(self):
+        good = self.bundle_bytes("test-n2")
+        evil = b"evil payload"
+        self.put_pr(self.test, 1, "submissions/test-n2.rbz", good)
+        orig = self.api.create_commit
+
+        def swap_then_commit(*a, **k):
+            self.test.prs[1]["files"]["submissions/test-n2.rbz"] = evil
+            return orig(*a, **k)
+        self.api.create_commit = swap_then_commit
+        self.run_bot(self.test)
+        self.assertEqual(self.test.main["submissions/test-n2.rbz"], good)
+        self.assertEqual(self.test.merged, [])
+
+    # N3: two concurrent PRs, each a snapshot of main before the other was accepted
+    def test_n3_two_concurrent_prs_both_accepted(self):
+        self.add_pr(self.test, 1, run_id="test-c1", author="alice")
+        self.add_pr(self.test, 2, run_id="test-c2", author="bob", submitter="bob")
+        self.run_bot(self.test)
+        self.assertEqual(sorted(r["run_id"] for r in rows_of(self.test)), ["test-c1", "test-c2"])
+        self.assertIn("submissions/test-c1.rbz", self.test.main)
+        self.assertIn("submissions/test-c2.rbz", self.test.main)
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+        self.assertEqual(self.test.prs[2]["status"], "closed")
+
+    # A2: overwrite of an existing run
+    def test_a2_existing_run_id_cannot_be_replaced(self):
+        self.add_pr(self.test, 1, run_id="test-victim", author="alice")
+        self.run_bot(self.test)
+        victim = self.test.main["submissions/test-victim.rbz"]
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        m = bundle.read(self._write(victim))
+        evil = resign(m, lambda f: None, Ed25519PrivateKey.generate())
+        self.assertNotEqual(evil, victim)
+        self.put_pr(self.test, 2, "submissions/test-victim.rbz", evil, author="mallory")
+        self.run_bot(self.test)
+        self.assertEqual(self.test.main["submissions/test-victim.rbz"], victim)
+        self.assertEqual([r["submitter"] for r in rows_of(self.test)], ["alice"])
+
+    def _write(self, data):
+        p = self.tmp / ("w%d.rbz" % id(data))
+        p.write_bytes(data)
+        return p
+
+    def test_a2_non_uuid_run_id_rejected_on_prod(self):
+        self.add_pr(self.prod, 1, run_id="my-cool-run")
+        self.run_bot(self.prod)
+        self.assertEqual(rows_of(self.prod), [])
+
+    # A3: one bad PR does not wedge the bot
+    def test_a3_error_on_one_pr_does_not_block_next(self):
+        self.add_pr(self.test, 1, run_id="test-a", author="alice")
+        self.add_pr(self.test, 2, run_id="test-b", author="bob", submitter="bob")
+        orig = self.api.create_commit
+
+        def boom(repo, **kw):
+            if "PR #1" in kw.get("commit_message", ""):
+                raise RuntimeError("429 rate limited")
+            return orig(repo, **kw)
+        self.api.create_commit = boom
+        actions = self.run_bot(self.test)
+        self.assertEqual([r["run_id"] for r in rows_of(self.test)], ["test-b"])
+        self.assertTrue(any(a.get("errors") for a in actions))
+
+    def test_a3_skip_after_three_errors(self):
+        self.add_pr(self.test, 1, run_id="test-a")
+        head = self.api._head(self.test.repo, 1)
+        for _ in range(3):
+            self.test.comments.append((1, BOT, hfbot.state_comment(3, head)))
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertTrue(any("errored 3 times" in l for l in self.log))
+
+    def test_a3_max_prs_per_run(self):
+        for i in range(25):
+            self.add_pr(self.test, i + 1, run_id="test-m%d" % i, author="author%d" % i)
+        self.run_bot(self.test)
+        processed = [json.loads(l) for l in self.log if '"pr"' in l and '"accepted"' in l]
+        self.assertEqual(len(processed), hfbot.MAX_PRS_PER_RUN)
+        self.assertEqual([p["pr"] for p in processed], list(range(1, 21)))
+
+    def test_a4_third_open_pr_of_same_author_closed(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        for i in range(3):
+            self.add_pr(self.test, i + 1, run_id="test-p%d" % i, author="spammer", submitter="spammer", key=key)
+        self.run_bot(self.test)
+        self.assertEqual(self.test.prs[3]["status"], "closed")
+        self.assertEqual(len(rows_of(self.test)), 2)
+
+    # B1: copied raw data under a new name
+    def test_b1_copied_raw_data_rejected(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        rid1, rid2 = str(uuid.uuid4()), str(uuid.uuid4())
+        from test_bundle import make_bundle
+        p1 = self.tmp / "o.rbz"
+        make_bundle(p1, Ed25519PrivateKey.generate(), submitter="alice", run_id=rid1, software={"engine": "vllm", "engine_version": "0.1", "spec_decoding": "none", "launch_args": []}, submitted_at="2026-12-09T00:00:00+00:00", harness_version="0.1.0", quant="FP8")
+        self.put_pr(self.prod, 1, "submissions/" + rid1 + ".rbz", p1.read_bytes(), author="alice")
+        self.run_bot_models_exist(self.prod)
+        self.assertEqual(len(rows_of(self.prod)), 1, self.log)
+        m = bundle.read(p1)
+
+        def edit(f):
+            r = json.loads(f["result.json"])
+            r["submitter"] = "mallory"
+            r["run_id"] = rid2
+            f["result.json"] = json.dumps(r).encode()
+        copied = resign(m, edit, Ed25519PrivateKey.generate())
+        self.put_pr(self.prod, 2, "submissions/" + rid2 + ".rbz", copied, author="mallory")
+        self.run_bot_models_exist(self.prod)
+        self.assertEqual([r["submitter"] for r in rows_of(self.prod)], ["alice"])
+        self.assertTrue(any("identical to a run already" in c for c in self.bodies(self.prod)))
+
+    def run_bot_models_exist(self, d):
+        return hfbot.process_dataset(self.api, d.repo, log=self.log.append, registry=self.registry, model_exists=lambda *a: True)
+
+    def test_a4_missing_model_rejected(self):
+        from test_bundle import make_bundle
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        rid = str(uuid.uuid4())
+        p1 = self.tmp / "o.rbz"
+        make_bundle(p1, Ed25519PrivateKey.generate(), submitter="alice", run_id=rid, software={"engine": "vllm"}, submitted_at="2026-12-09T00:00:00+00:00", harness_version="0.1.0", quant="FP8")
+        self.put_pr(self.prod, 1, "submissions/" + rid + ".rbz", p1.read_bytes(), author="alice")
+        hfbot.process_dataset(self.api, self.prod.repo, log=self.log.append, registry={}, model_exists=lambda *a: False)
+        self.assertEqual(rows_of(self.prod), [])
+        self.assertTrue(any("do not exist on the Hub" in c for c in self.bodies(self.prod)))
+
+    # N8: unparseable keys.json fails closed
+    def test_n8_bad_keys_fails_closed(self):
+        self.test.main["keys.json"] = b"{not json"
+        self.add_pr(self.test, 1)
+        actions = self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertEqual(self.test.main["keys.json"], b"{not json")
+        self.assertTrue(any(a.get("errors") for a in actions))
+
+
+if __name__ == "__main__":
+    unittest.main()

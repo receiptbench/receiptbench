@@ -15,3 +15,11 @@ cd cli && python3 -m unittest discover -s tests
 ```
 
 Harnesses, run unmodified and pinned by commit: [harshilmathur/sparklab](https://github.com/harshilmathur/sparklab) and [SeraphimSerapis/tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), both MIT (see `third_party/`). ReceiptBench code is Apache-2.0. Results are CC-BY-4.0.
+
+## Security
+
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/receiptbench/receiptbench/security/advisories/new). See [SECURITY.md](SECURITY.md).
+
+## Removal and takedown
+
+To have a submitted run removed, use private vulnerability reporting or open an issue titled "Removal request" with the run id. Maintainers remove it with the audited `manage-listings` workflow. Removed files can remain in Hugging Face dataset history until a maintainer runs `super_squash_history`.

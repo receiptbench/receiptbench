@@ -20,7 +20,7 @@ const METRICS: Metric[] = [
   { label: "C1 tok/s", get: (r) => r.metrics.c1_draftable_toks, better: "desc", unit: "tok/s" },
   { label: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s" },
   { label: "TTFT ms", get: (r) => r.metrics.ttft_ms_p50, better: "asc", unit: "ms" },
-  { label: "Quality", get: (r) => r.metrics.quality_score, digits: 1, better: "desc", unit: "" },
+  { label: "Quality (self-reported)", get: (r) => r.metrics.quality_score, digits: 1, better: "desc", unit: "" },
 ];
 
 function fmt(v: number | null | undefined, d = 0) {
@@ -48,7 +48,9 @@ function Ne({ on }: { on: boolean }) {
 
 export default async function Compare({ searchParams }: { searchParams: Promise<{ a?: string; b?: string }> }) {
   const sp = await searchParams;
-  const runs = (await getRuns()).filter((r) => isRanked(r.cert_level));
+  const all = await getRuns();
+  const runs = all.filter((r) => isRanked(r.cert_level));
+  const unranked = [sp.a, sp.b].filter((id) => id && all.some((r) => r.run_id === id) && !runs.some((r) => r.run_id === id));
   const a = runs.find((r) => r.run_id === sp.a) ?? null;
   const b = runs.find((r) => r.run_id === sp.b) ?? null;
 
@@ -62,6 +64,9 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
   return (
     <div className="space-y-6">
       <h1 className="text-[28px] font-bold tracking-tight lg:text-[40px]">Compare runs</h1>
+      {unranked.length ? (
+        <p role="note" className="rounded-lg border border-line-strong bg-panel p-4 text-sm">That run is not ranked yet (it is still Submitted), so it cannot be compared. Pick two ranked runs below.</p>
+      ) : null}
       {runs.length === 0 ? (
         <p className="text-muted">No ranked runs yet, so there is nothing to compare.</p>
       ) : (
@@ -84,7 +89,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
           ) : (
             <p role="note" className="flex items-center gap-2 text-sm text-muted"><Icon name="check" />Same quant, engine and context.</p>
           )}
-          <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+          <div className="compare-scroll relative overflow-x-auto rounded-xl border border-line bg-panel">
             <table className="w-full border-collapse text-base">
               <caption className="sr-only">Side by side metrics</caption>
               <thead>
@@ -142,6 +147,28 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                 </tr>
               </tbody>
             </table>
+          </div>
+          <div className="compare-stack" aria-label="Side by side metrics">
+            {[
+              { label: "Rig", a: hardwareLabel(a.hardware.hardware_class), b: hardwareLabel(b.hardware.hardware_class), d: null as null | ReturnType<typeof delta> },
+              { label: "Quant", a: a.quant, b: b.quant, d: null },
+              { label: "Engine", a: engineLabel(a.software.engine), b: engineLabel(b.software.engine), d: null },
+              ...METRICS.map((mm) => {
+                const va = mm.get(a);
+                const vb = mm.get(b);
+                return { label: mm.label, a: fmt(va, mm.digits), b: fmt(vb, mm.digits), d: typeof va === "number" && typeof vb === "number" ? delta(vb, va, mm.better) : null };
+              }),
+              { label: "Cert", a: LEVELS[a.cert_level].label, b: LEVELS[b.cert_level].label, d: null },
+            ].map((row) => (
+              <section key={row.label} className="compare-stack-row">
+                <h2 className="text-sm font-semibold text-muted">{row.label}</h2>
+                <dl className="mt-2 grid grid-cols-2 gap-3">
+                  <div className="min-w-0"><dt className="text-xs text-muted">A</dt><dd className="num break-words font-mono">{row.a}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-muted">B</dt><dd className="num break-words font-mono">{row.b}</dd></div>
+                </dl>
+                {row.d ? <p className="mt-2 text-sm"><span className="text-muted">B vs A </span><Delta d={row.d} /></p> : null}
+              </section>
+            ))}
           </div>
         </>
       ) : runs.length ? (

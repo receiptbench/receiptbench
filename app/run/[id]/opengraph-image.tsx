@@ -4,14 +4,16 @@ import path from "node:path";
 import { getRun } from "@/lib/data";
 import { hardwareLabel } from "@/lib/hardware";
 import { modelName, num } from "@/lib/format";
-import { LEVELS } from "@/lib/levels";
+import { LEVELS, isRanked } from "@/lib/levels";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 export const alt = "ReceiptBench run card";
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
-  const run = await getRun((await params).id);
+  const found = await getRun((await params).id);
+  // A4: Submitted runs are not shown on share cards until a maintainer promotes them.
+  const run = found && (found.example || isRanked(found.cert_level)) ? found : null;
   const svg = await readFile(path.join(process.cwd(), "public/mark-dark.svg"));
   const mark = "data:image/svg+xml;base64," + svg.toString("base64");
   const val = (n: number | null | undefined, d = 0) => num(n, d) ?? "not recorded";
@@ -20,7 +22,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         ["C1 tok/s", val(run.metrics.c1_draftable_toks)],
         ["C4 tok/s", val(run.metrics.c4_agg_toks)],
         ["TTFT ms", val(run.metrics.ttft_ms_p50)],
-        ["Quality", val(run.metrics.quality_score, 1)],
+        ["Quality (self-reported)", val(run.metrics.quality_score, 1)],
       ]
     : [];
   return new ImageResponse(

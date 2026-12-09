@@ -15,6 +15,7 @@ import { day, modelName, num, shortSha } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { UVX } from "@/lib/site";
+import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, reference, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
@@ -36,7 +37,7 @@ const HERO: { field: Field; label: string; unit: string; better: Better; digits:
   { field: "c1_draftable_toks", label: "C1", unit: "tok/s", better: "desc", digits: 0, primary: true },
   { field: "c4_agg_toks", label: "C4", unit: "tok/s", better: "desc", digits: 0 },
   { field: "ttft_ms_p50", label: "TTFT", unit: "ms", better: "asc", digits: 0 },
-  { field: "quality_score", label: "Quality", unit: "/100", better: "desc", digits: 1 },
+  { field: "quality_score", label: "Quality (self-reported)", unit: "/100", better: "desc", digits: 1 },
 ];
 
 function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[number] }) {
@@ -96,16 +97,17 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const rankAll = overall.findIndex((r) => r.run_id === run.run_id) + 1;
   const rankRig = rig.findIndex((r) => r.run_id === run.run_id) + 1;
 
-  const q = (v: string) => (/\s/.test(v) ? '"' + v + '"' : v);
+  // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
+  const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: sw.engine, quant: run.quant, hardwareClass: hw.hardware_class });
   const reproduce = [
     UVX + " receiptbench run",
-    "  --base-url <engine-url>",
-    "  --model-repo " + (run.example ? "<model-repo>" : q(run.model_repo)),
-    "  --revision " + (run.example ? "<40-char-revision>" : run.model_revision),
-    "  --engine " + sw.engine,
-    "  --quant " + q(run.quant),
-    "  --hardware-class " + hw.hardware_class,
-  ].join(" \\\n");
+    "  --base-url '<engine-url>'",
+    "  --model-repo " + (run.example ? "'<model-repo>'" : shellQuote(run.model_repo)),
+    "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
+    "  --engine " + shellQuote(sw.engine),
+    "  --quant " + shellQuote(run.quant),
+    "  --hardware-class " + shellQuote(hw.hardware_class),
+  ].join(" \\n");
 
   const repeats = [
     { name: "C1 draft", values: run.repeat_values?.c1_draftable_toks ?? [] },
@@ -133,7 +135,6 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Parallelism", hw.parallelism],
     ["Interconnect", hw.interconnect],
     ["Cable", hw.cable],
-    ["Cooling", hw.cooling],
     ["GPUs", hw.gpus?.join(", ")],
     ["Kernel", hw.kernel],
     ["Driver / CUDA", hw.driver_cuda],
@@ -154,7 +155,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]">{modelName(run)}</h1>
+            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]"><span className="sr-only">Model (declared): </span>{modelName(run)}</h1>
             {run.example ? <ExampleTag /> : null}
           </div>
           <p className="text-sm text-muted">
@@ -175,7 +176,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:flex-nowrap lg:justify-end">
-          <CopyButton text={reproduce} label="Copy reproduce" />
+          {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}
           <CopyButton text={postText(run)} label="Copy post text" />
           <Link href={"/compare?a=" + encodeURIComponent(run.run_id)} className="btn-secondary min-w-[120px]"><Icon name="columns-3" />Compare</Link>
         </div>
@@ -253,7 +254,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           submit={false}
           keygen
           initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: sw.engine, quant: run.quant }}
-          extra={["--hardware-class " + hw.hardware_class, ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
+          extra={["--hardware-class " + shellQuote(hw.hardware_class), ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
         />
       </details>
     </article>

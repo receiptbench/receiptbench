@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function MobileMenu({ items }: { items: { href: string; label: string }[] }) {
   const [open, setOpen] = useState(false);
@@ -47,6 +48,10 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
               </li>
             ))}
           </ul>
+          <div className="menu-theme mx-auto max-w-[1360px] items-center gap-3 border-t border-line px-7 py-2 text-sm text-muted">
+            <ThemeToggle />
+            <span>Theme</span>
+          </div>
         </div>
       ) : null}
     </div>

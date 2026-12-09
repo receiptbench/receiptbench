@@ -1,18 +1,26 @@
 """Submission bot.
 
-For every open pull request on a results dataset:
-  1. read the pull request head commit and refuse it unless it only adds submissions/<run_id>.rbz files
-     (at most MAX_FILES, each at most MAX_BYTES),
-  2. download each bundle at that exact commit and validate it,
-  3. require the bundle submitter to be the pull request author, and the signing key to match the
-     key registry (repo registry/keys.json, else trust on first use recorded in the dataset keys.json),
-  4. if everything passes, append one row per bundle to runs.jsonl on main with cert_level "submitted",
-     then merge the pull request if its head has not moved,
-  5. comment the result.
+For every open pull request on a results dataset, oldest first:
+  1. enforce limits: at most MAX_PRS_PER_RUN pull requests per run, at most MAX_OPEN_PER_AUTHOR open
+     pull requests per author (newer extras are closed), skip a pull request after MAX_ERRORS
+     consecutive errors on the same head,
+  2. look only at submissions/<run_id>.rbz files in the pull request head that are new or different
+     compared with main. Other paths in the pull request are never applied, because the bot never
+     merges the pull request: it commits the verified bundle bytes and an allowlisted row to main
+     itself, then closes the pull request,
+  3. before downloading, check the trusted bot marker against the file's blob id and the head, so a
+     pull request that was already decided is not downloaded again,
+  4. validate the bundle, require the submitter to be the pull request author, a uuid4 run_id (test-*
+     only on the test dataset), a signing key that matches the key registry (repo registry/keys.json,
+     else trust on first use recorded in the dataset keys.json), that the run_id and path are not
+     already on main, that the raw data is not copied from an existing row, and that the declared
+     model repo and revision exist on the Hub,
+  5. commit to main with parent_commit = the main commit that was read, so a concurrent change makes
+     the commit fail instead of racing. The commit only adds bundle files,
+  6. close the pull request and comment the result.
 
-Idempotent: a run_id already in runs.jsonl is not appended again. A result comment carries a marker
-with the bundle sha256 and the pull request head commit, and only markers posted by the bot account
-count, so a swapped file or a forged marker is checked again.
+Errors on one pull request are logged and the next one is processed. The process exits non-zero at
+the end if any pull request errored.
 """
 import argparse
 import json
@@ -20,20 +28,25 @@ import os
 import re
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import bundle, hub
+from . import bundle, hub, rows
 from .fixture import is_fixture
 from .util import sha256_bytes
 from .validate import validate_members
 
 MARK = "<!-- receiptbench-bot "
-DROP = ("provenance", "retokenized", "dry_run")
-MAX_FILES = 5
+STATE = "<!-- receiptbench-state "
+MAX_FILES = 1
 MAX_BYTES = 50 * 1024 * 1024
+MAX_PRS_PER_RUN = 20
+MAX_OPEN_PER_AUTHOR = 2
+MAX_ERRORS = 3
+MAX_FUTURE = timedelta(days=1)
 KEYS = "keys.json"
 SUBMISSION = re.compile(r"^submissions/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.rbz$")
+MD_SPECIAL = "([\\\\" + chr(96) + "*_\\[\\]()#|!~{}+\\-.])"
 
 
 def _now():
@@ -44,31 +57,20 @@ def md(s, limit=200):
     """Make untrusted text safe inside markdown: one line, escaped, capped."""
     s = re.sub(r"\s+", " ", str(s or "")).strip()[:limit]
     s = s.replace("<", "&lt;").replace(">", "&gt;")
-    return re.sub(r"([\\`*_\[\]()#|!~{}+\-.])", r"\\\1", s)
+    return re.sub(MD_SPECIAL, r"\\\1", s)
 
 
-def marker(sha, head):
-    return MARK + "sha256:" + sha + " head:" + head + " -->"
+def marker(blob, head, decision):
+    return MARK + "blob:" + blob + " head:" + head + " decision:" + decision + " -->"
 
 
-def comment(report, name, outcome, sha="", head=""):
+def comment(report, name, outcome, blob="", head="", decision="rejected"):
     level = report.level if report else "rejected"
-    lines = [marker(sha, head), "**ReceiptBench bot: " + md(outcome) + "** for " + md(name) + " (checks: " + md(level) + ")", ""]
+    lines = [marker(blob, head, decision), "**ReceiptBench bot: " + md(outcome) + "** for " + md(name) + " (checks: " + md(level) + ")", ""]
     for c in (report.checks if report else []):
         note = (" (" + md(c["note"]) + ")") if c["note"] and not c["ok"] else ""
         lines.append(("- [x] " if c["ok"] else "- [ ] ") + md(c["label"]) + note)
     return "\n".join(lines)
-
-
-def row_from(result, name, sha, pr_num, author):
-    row = {k: v for k, v in result.items() if k not in DROP}
-    row["submitter"] = author
-    row["cert_level"] = "submitted"
-    row["bundle_path"] = name
-    row["bundle_sha256"] = sha
-    row["pr"] = pr_num
-    row["accepted_at"] = _now()
-    return row
 
 
 def _name(x):
@@ -77,37 +79,70 @@ def _name(x):
     return getattr(x, "name", None) or ""
 
 
-def trusted_markers(details, bot):
-    """Markers in comments written by the bot account only."""
-    out = set()
+def _bot_comments(details, bot):
     for e in getattr(details, "events", []) or []:
-        if _name(getattr(e, "author", None)).lower() != bot.lower():
-            continue
-        content = getattr(e, "content", None) or ""
-        for m in re.finditer(re.escape(MARK) + r"sha256:([0-9a-f]{64}) head:([0-9a-f]+) -->", content):
-            out.add((m.group(1), m.group(2)))
+        if _name(getattr(e, "author", None)).lower() == bot.lower() and bot:
+            yield getattr(e, "content", None) or ""
+
+
+def trusted_markers(details, bot):
+    """(blob, head, decision) markers in comments written by the bot account only."""
+    out = set()
+    for content in _bot_comments(details, bot):
+        for m in re.finditer(re.escape(MARK) + r"blob:([0-9a-f]{40,64}) head:([0-9a-f]+) decision:(accepted|rejected) -->", content):
+            out.add((m.group(1), m.group(2), m.group(3)))
     return out
 
 
+def error_count(details, bot, head):
+    """Consecutive errors recorded by the bot for this head (latest state comment wins)."""
+    n = 0
+    for content in _bot_comments(details, bot):
+        for m in re.finditer(re.escape(STATE) + r"errors:(\d+) head:([0-9a-f]+) -->", content):
+            n = int(m.group(1)) if m.group(2) == head else 0
+    return n
+
+
+def state_comment(n, head):
+    return STATE + "errors:" + str(n) + " head:" + head + " -->\nReceiptBench bot: internal error while processing this pull request (" + str(n) + " in a row)."
+
+
+class KeysError(Exception):
+    """A keys file exists but cannot be read. Fail closed."""
+
+
 def load_registry(path=None):
-    """Maintainer-pinned keys from the repo: {"users": {"hf-username": ["key-id", ...]}}."""
+    """Maintainer-pinned keys from the repo: {"users": {"hf-username": ["key-id", ...]}}. Missing file: {}. Invalid: KeysError."""
     p = Path(path or os.environ.get("RECEIPTBENCH_KEYS") or "registry/keys.json")
+    if not p.exists():
+        return {}
     try:
         data = json.loads(p.read_text())
-    except (OSError, ValueError):
-        return {}
-    return {u.lower(): set(k) for u, k in (data.get("users") or {}).items()}
+        users = data.get("users") or {}
+        if not isinstance(users, dict):
+            raise ValueError("users must be an object")
+        return {u.lower(): set(k) for u, k in users.items()}
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        raise KeysError("registry " + str(p) + " is unreadable: " + type(e).__name__)
 
 
 def load_tofu(api, dataset):
+    """Trust-on-first-use keys from the dataset. Missing file: {}. Invalid: KeysError (fail closed, N8)."""
     if not api.file_exists(dataset, KEYS, repo_type="dataset"):
         return {}
     try:
         with open(api.hf_hub_download(dataset, KEYS, repo_type="dataset"), encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return {u.lower(): list(k) for u, k in data.items()}
+        if not isinstance(data, dict):
+            raise ValueError("keys.json must be an object")
+        out = {}
+        for u, k in data.items():
+            if not isinstance(k, list) or not all(isinstance(x, str) for x in k):
+                raise ValueError("keys.json values must be lists of key ids")
+            out[u.lower()] = list(k)
+        return out
+    except (OSError, ValueError) as e:
+        raise KeysError("dataset keys.json is unreadable: " + type(e).__name__)
 
 
 def key_check(user, key, pinned, tofu):
@@ -123,105 +158,243 @@ def tree(api, dataset, revision):
     return {f.path: f for f in api.list_repo_tree(dataset, repo_type="dataset", revision=revision, recursive=True) if getattr(f, "size", None) is not None}
 
 
-def process_dataset(api, dataset, dry_run=False, log=print, registry=None):
+def blob_of(entry):
+    """Content id of a tree entry: the LFS sha256 when the file is in LFS, else the git blob id."""
+    lfs = getattr(entry, "lfs", None)
+    if lfs is not None:
+        sha = lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)
+        if sha:
+            return sha
+    return getattr(entry, "blob_id", "") or ""
+
+
+def main_sha(api, dataset):
+    return api.repo_info(dataset, repo_type="dataset", revision="main").sha
+
+
+def hub_model_exists(api, repo, revision):
+    """True if repo@revision exists on the Hub, False if the Hub says it does not. Other errors propagate."""
+    try:
+        api.model_info(repo, revision=revision)
+        return True
+    except Exception as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status in (401, 403, 404) or type(e).__name__ in ("RepositoryNotFoundError", "RevisionNotFoundError", "EntryNotFoundError", "GatedRepoError"):
+            return False
+        raise
+
+
+def _future(iso):
+    try:
+        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t > datetime.now(timezone.utc) + MAX_FUTURE
+
+
+def _csv_hashes(h):
+    return {v for k, v in (h or {}).items() if isinstance(k, str) and k.endswith(".csv")}
+
+
+def _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists):
+    """Validate the candidate bundles of one pull request. Returns (ok, comments, accepted list)."""
+    test_ds = hub.is_test_dataset(dataset)
+    known_ids = {r.get("run_id") for r in rows_main}
+    existing_csv = set()
+    for r in rows_main:
+        existing_csv |= _csv_hashes(r.get("raw_sha256"))
+    comments, accepted, ok = [], [], True
+    for name in names:
+        entry = pr_tree[name]
+        blob = blob_of(entry)
+        report, result, members, sha, data = None, None, None, "", b""
+        outcome = None
+        if entry.size > MAX_BYTES:
+            outcome = "not accepted, bundles must be under " + str(MAX_BYTES // (1024 * 1024)) + " MB"
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = api.hf_hub_download(dataset, name, repo_type="dataset", revision=head, local_dir=tmp)
+                data = Path(path).read_bytes()
+                sha = sha256_bytes(data)
+                try:
+                    members = bundle.read(path)
+                except Exception as e:
+                    outcome = "not accepted, the bundle could not be read (" + md(str(e), 120) + ")"
+            if outcome is None:
+                report, result = validate_members(members)
+        if outcome is None and (not report or report.level != "valid" or not result):
+            outcome = "not accepted, fix the failed checks and push again"
+        if outcome is None:
+            try:
+                rows.check_result_size(members)
+            except rows.RowError as e:
+                outcome = "not accepted, " + str(e)
+        run_id = result.get("run_id") if isinstance(result, dict) else None
+        if outcome is None and is_fixture(result) and not test_ds:
+            outcome = "not accepted, test fixtures only go to the test dataset"
+        if outcome is None and name != "submissions/" + str(run_id) + ".rbz":
+            outcome = "not accepted, the file must be named submissions/<run_id>.rbz"
+        if outcome is None and not rows.run_id_ok(run_id, test_ds):
+            outcome = "not accepted, run_id must be a uuid4" + (" (or test-* on the test dataset)" if test_ds else "")
+        if outcome is None and (name in main_tree or run_id in known_ids):
+            outcome = "not accepted, this run_id is already on the dataset; a submission can never replace an existing run"
+        if outcome is None and ((result.get("submitter") or "").strip().lower() != author.lower() or not author):
+            outcome = "not accepted, the bundle submitter must be the pull request author"
+        row = None
+        if outcome is None:
+            try:
+                row = rows.build_row(result, name, sha, pr.num, author, _now())
+            except rows.RowError as e:
+                outcome = "not accepted, " + str(e)
+        if outcome is None and _future(row["submitted_at"]):
+            outcome = "not accepted, submitted_at is in the future"
+        if outcome is None:
+            rh = rows.raw_hashes(members)
+            if not (is_fixture(result) and test_ds) and _csv_hashes(rh) & existing_csv:
+                outcome = "not accepted, the raw benchmark data is identical to a run already on the dataset"
+            row["raw_sha256"] = rh
+        if outcome is None:
+            kok, knote, first = key_check(author, result.get("signer_key_id") or "", pinned, {**tofu, **new_keys})
+            report.add("integrity", "Signing key registered to the submitter", kok, knote)
+            if not kok:
+                outcome = "not accepted, the signing key does not match the key registry"
+            elif first:
+                new_keys.setdefault(author.lower(), []).append(result["signer_key_id"])
+        if outcome is None and not (is_fixture(result) and test_ds):
+            exists = model_exists(api, row["model_repo"], row["model_revision"])
+            report.add("rank", "Declared model repo and revision exist on the Hub", exists)
+            if not exists:
+                outcome = "not accepted, the declared model repo and revision do not exist on the Hub"
+        if outcome:
+            ok = False
+            comments.append(((blob, head), comment(report, name, outcome, blob, head, "rejected")))
+        else:
+            accepted.append({"name": name, "data": data, "row": row, "blob": blob})
+            comments.append(((blob, head), comment(report, name, "accepted as Submitted", blob, head, "accepted")))
+    return ok, comments, accepted
+
+
+def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model_exists=None):
     hubmod = hub._hub()
+    model_exists = model_exists or hub_model_exists
+    stats = {"errors": 0}
     try:
         prs = list(api.get_repo_discussions(dataset, repo_type="dataset", discussion_type="pull_request", discussion_status="open"))
+        bot = api.whoami().get("name", "")
+        pinned = load_registry() if registry is None else registry
+        tofu = load_tofu(api, dataset)
     except Exception as e:
-        log(json.dumps({"dataset": dataset, "error": "cannot list pull requests: " + type(e).__name__}))
-        return []
-    bot = api.whoami().get("name", "")
-    pinned = load_registry() if registry is None else registry
-    tofu = load_tofu(api, dataset)
-    rows = hub.load_rows(api, dataset)
-    known = {r.get("run_id") for r in rows}
-    main_tree = tree(api, dataset, "main")
-    actions = []
+        log(json.dumps({"dataset": dataset, "error": "cannot start: " + type(e).__name__ + ": " + str(e)[:200]}))
+        return [{"dataset": dataset, "errors": 1}]
+    prs.sort(key=lambda p: p.num)
+    per_author, kept = {}, []
     for pr in prs:
-        rev = "refs/pr/" + str(pr.num)
-        head = api.repo_info(dataset, repo_type="dataset", revision=rev).sha
-        details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
-        seen = trusted_markers(details, bot)
-        author = _name(getattr(pr, "author", None))
-        pr_tree = tree(api, dataset, head)
-        changed = sorted(p for p, f in pr_tree.items() if p not in main_tree or getattr(main_tree[p], "blob_id", None) != getattr(f, "blob_id", None))
-        removed = sorted(p for p in main_tree if p not in pr_tree)
-        names = [p for p in changed if SUBMISSION.match(p)]
-        problems = []
-        if not changed:
+        a = _name(getattr(pr, "author", None)).lower()
+        per_author[a] = per_author.get(a, 0) + 1
+        if a and per_author[a] > MAX_OPEN_PER_AUTHOR:
+            log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "more than " + str(MAX_OPEN_PER_AUTHOR) + " open pull requests from this author"}))
+            if not dry_run:
+                try:
+                    api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                                 comment="Closed by the ReceiptBench bot: at most " + str(MAX_OPEN_PER_AUTHOR) + " open submission pull requests per author. Please combine them into one.")
+                except Exception as e:
+                    stats["errors"] += 1
+                    log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__}))
             continue
-        if removed or len(names) != len(changed):
-            problems.append("a submission may only add files named submissions/<run_id>.rbz")
-        if len(names) > MAX_FILES:
-            problems.append("at most " + str(MAX_FILES) + " bundles per pull request")
-        big = [p for p in names if pr_tree[p].size > MAX_BYTES]
-        if big:
-            problems.append("bundles must be under " + str(MAX_BYTES // (1024 * 1024)) + " MB")
-        comments, new_rows, new_keys, ok = [], [], {}, not problems
-        if problems:
-            comments.append(("", comment(None, "pull request #" + str(pr.num), "not accepted, " + "; ".join(problems), "0" * 64, head)))
-        else:
-            for name in names:
-                report, result, sha = None, None, "0" * 64
-                with tempfile.TemporaryDirectory() as tmp:
-                    try:
-                        path = api.hf_hub_download(dataset, name, repo_type="dataset", revision=head, local_dir=tmp)
-                        with open(path, "rb") as fh:
-                            sha = sha256_bytes(fh.read())
-                        report, result = validate_members(bundle.read(path))
-                    except Exception as e:
-                        log(json.dumps({"dataset": dataset, "pr": pr.num, "file": name, "error": type(e).__name__}))
-                outcome = None
-                if not report or report.level != "valid" or not result:
-                    outcome = "not accepted, fix the failed checks and push again"
-                elif name != "submissions/" + str(result.get("run_id")) + ".rbz":
-                    outcome = "not accepted, the file must be named submissions/<run_id>.rbz"
-                elif is_fixture(result) and not hub.is_test_dataset(dataset):
-                    outcome = "not accepted, test fixtures only go to the test dataset"
-                elif (result.get("submitter") or "").strip().lower() != author.lower() or not author:
-                    outcome = "not accepted, the bundle submitter must be the pull request author"
-                if outcome is None:
-                    kok, knote, first = key_check(author, result.get("signer_key_id") or "", pinned, {**tofu, **new_keys})
-                    report.add("integrity", "Signing key registered to the submitter", kok, knote)
-                    if not kok:
-                        outcome = "not accepted, the signing key does not match the key registry"
-                    elif first:
-                        new_keys.setdefault(author.lower(), []).append(result["signer_key_id"])
-                if outcome:
-                    ok = False
-                    comments.append(((sha, head), comment(report, name, outcome, sha, head)))
-                else:
-                    if result["run_id"] not in known:
-                        new_rows.append(row_from(result, name, sha, pr.num, author))
-                    comments.append(((sha, head), comment(report, name, "accepted as Submitted", sha, head)))
-        action = {"dataset": dataset, "pr": pr.num, "files": names, "accepted": ok, "new_rows": [r["run_id"] for r in new_rows]}
-        actions.append(action)
-        log(json.dumps(action))
-        if dry_run:
-            continue
-        if ok and api.repo_info(dataset, repo_type="dataset", revision=rev).sha != head:
-            log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "head moved during checks"}))
-            continue
-        if ok and (new_rows or new_keys):
-            ops = []
-            if new_rows:
-                rows = rows + new_rows
-                ops.append(hubmod.CommitOperationAdd(path_in_repo=hub.RUNS, path_or_fileobj=hub.dump_rows(rows)))
-            if new_keys:
-                for u, ks in new_keys.items():
-                    tofu[u] = sorted(set(tofu.get(u, [])) | set(ks))
-                ops.append(hubmod.CommitOperationAdd(path_in_repo=KEYS, path_or_fileobj=(json.dumps(tofu, indent=2, sort_keys=True) + "\n").encode()))
-            api.create_commit(dataset, repo_type="dataset", operations=ops, commit_message="Add " + str(len(new_rows)) + " submitted run(s) from PR #" + str(pr.num))
-            known.update(r["run_id"] for r in new_rows)
-        for key, body in comments:
-            if key == "" or key not in seen:
-                if key == "" and ("0" * 64, head) in seen:
-                    continue
-                api.comment_discussion(dataset, pr.num, body, repo_type="dataset")
-        if ok:
-            api.merge_pull_request(dataset, pr.num, repo_type="dataset", comment="Merged by the ReceiptBench bot. The run now shows on the site as Submitted.")
-            main_tree = tree(api, dataset, "main")
+        kept.append(pr)
+    actions = []
+    for pr in kept[:MAX_PRS_PER_RUN]:
+        try:
+            actions.append(_process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists))
+        except Exception as e:
+            stats["errors"] += 1
+            log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__ + ": " + str(e)[:200]}))
+            if not dry_run:
+                try:
+                    head = api.repo_info(dataset, repo_type="dataset", revision="refs/pr/" + str(pr.num)).sha
+                    details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
+                    n = error_count(details, bot, head) + 1
+                    api.comment_discussion(dataset, pr.num, state_comment(n, head), repo_type="dataset")
+                except Exception:
+                    pass
+    if len(kept) > MAX_PRS_PER_RUN:
+        log(json.dumps({"dataset": dataset, "deferred": len(kept) - MAX_PRS_PER_RUN}))
+    if stats["errors"]:
+        actions.append({"dataset": dataset, "errors": stats["errors"]})
     return actions
+
+
+def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists):
+    rev = "refs/pr/" + str(pr.num)
+    head = api.repo_info(dataset, repo_type="dataset", revision=rev).sha
+    details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
+    author = _name(getattr(pr, "author", None))
+    errs = error_count(details, bot, head)
+    if errs >= MAX_ERRORS:
+        log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "errored " + str(errs) + " times on this head"}))
+        return {"dataset": dataset, "pr": pr.num, "skipped": "too many errors"}
+    seen = trusted_markers(details, bot)
+    m_sha = main_sha(api, dataset)
+    main_tree = tree(api, dataset, m_sha)
+    pr_tree = tree(api, dataset, head)
+    names = sorted(p for p, f in pr_tree.items() if SUBMISSION.match(p)
+                   and (p not in main_tree or blob_of(main_tree[p]) != blob_of(f)))
+    if not names:
+        already = [p for p in pr_tree if SUBMISSION.match(p) and p in main_tree]
+        if already and not dry_run:
+            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                         comment="Closed by the ReceiptBench bot: this bundle is already on the dataset.")
+        return {"dataset": dataset, "pr": pr.num, "skipped": "no new bundles"}
+    decided = [(blob_of(pr_tree[n]), head) for n in names]
+    if all((b, h, "rejected") in seen for b, h in decided):
+        log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "already rejected at this head"}))
+        if not dry_run:
+            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                         comment="Closed by the ReceiptBench bot: already rejected. Open a new pull request with a fixed bundle.")
+        return {"dataset": dataset, "pr": pr.num, "skipped": "already rejected"}
+    problems = []
+    if len(names) > MAX_FILES:
+        problems.append("one bundle per pull request")
+    rows_main = hub.load_rows(api, dataset)
+    new_keys = {}
+    if problems:
+        ok, accepted = False, []
+        comments = [(("", head), comment(None, "pull request #" + str(pr.num), "not accepted, " + "; ".join(problems), "", head, "rejected"))]
+    else:
+        ok, comments, accepted = _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
+    action = {"dataset": dataset, "pr": pr.num, "files": names, "accepted": ok, "new_rows": [a["row"]["run_id"] for a in accepted]}
+    log(json.dumps(action))
+    if dry_run:
+        return action
+    if ok and accepted:
+        if api.repo_info(dataset, repo_type="dataset", revision=rev).sha != head:
+            log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "head moved during checks"}))
+            return action
+        ops = []
+        for a in accepted:
+            if a["name"] in main_tree:
+                raise RuntimeError("refusing to overwrite " + a["name"])
+            ops.append(hubmod.CommitOperationAdd(path_in_repo=a["name"], path_or_fileobj=a["data"]))
+        ops.append(hubmod.CommitOperationAdd(path_in_repo=hub.RUNS, path_or_fileobj=hub.dump_rows(rows_main + [a["row"] for a in accepted])))
+        if new_keys:
+            for u, ks in new_keys.items():
+                tofu[u] = sorted(set(tofu.get(u, [])) | set(ks))
+            ops.append(hubmod.CommitOperationAdd(path_in_repo=KEYS, path_or_fileobj=(json.dumps(tofu, indent=2, sort_keys=True) + "\n").encode()))
+        api.create_commit(dataset, repo_type="dataset", operations=ops, parent_commit=m_sha,
+                          commit_message="Add " + str(len(accepted)) + " submitted run(s) from PR #" + str(pr.num))
+    for key, body in comments:
+        decision = "accepted" if ok else "rejected"
+        if (key[0], key[1], decision) not in seen:
+            api.comment_discussion(dataset, pr.num, body, repo_type="dataset")
+    api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                 comment=("Closed by the ReceiptBench bot. The run is on the dataset as Submitted; it is listed publicly once a maintainer promotes it."
+                                          if ok else "Closed by the ReceiptBench bot: not accepted. Open a new pull request with a fixed bundle."))
+    return action
+
+
+DATASET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 
 
 def main(argv=None):
@@ -229,10 +402,17 @@ def main(argv=None):
     p.add_argument("--dataset", action="append", help="dataset id, repeatable (default: both results datasets)")
     p.add_argument("--dry-run", action="store_true", help="print what would happen, write nothing")
     args = p.parse_args(argv)
-    datasets = args.dataset or (os.environ.get("RECEIPTBENCH_DATASETS") or hub.PROD + " " + hub.TEST).split()
+    datasets = args.dataset or [d for d in (os.environ.get("RECEIPTBENCH_DATASETS") or hub.PROD + " " + hub.TEST).split() if d]
+    bad = [d for d in datasets if not DATASET_RE.match(d)]
+    if bad:
+        sys.exit("invalid dataset id")
     api = hub._hub().HfApi()
+    errors = 0
     for d in datasets:
-        process_dataset(api, d, dry_run=args.dry_run)
+        for a in process_dataset(api, d, dry_run=args.dry_run):
+            errors += a.get("errors", 0)
+    if errors:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

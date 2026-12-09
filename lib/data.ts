@@ -1,4 +1,5 @@
 import { EXAMPLE_RUNS } from "./examples";
+import { checkRow } from "./rowcheck";
 import { effectiveLevel } from "./levels";
 import { datasetId, datasetUrl } from "./site";
 import type { Run, Submission } from "./types";
@@ -20,19 +21,22 @@ async function get(url: string) {
 }
 
 function isRun(x: unknown): x is Run {
-  const r = x as Run;
-  return !!r && typeof r.run_id === "string" && typeof r.model_repo === "string" && typeof r.submitter === "string" && !!r.hardware && !!r.software && !!r.metrics;
+  return checkRow(x) && !(x as { hidden?: boolean }).hidden;
 }
 
 async function getDatasetRuns(): Promise<Run[]> {
   const res = await get(`${HF}/datasets/${datasetId()}/resolve/main/runs.jsonl`);
   if (!res) return [];
   const rows: Run[] = [];
+  const seen = new Set<string>();
   for (const line of (await res.text()).split("\n")) {
     if (!line.trim()) continue;
     try {
       const row = JSON.parse(line);
-      if (isRun(row)) rows.push({ ...row, example: false, cert_level: effectiveLevel(row) });
+      if (isRun(row) && !seen.has(row.run_id)) {
+        seen.add(row.run_id);
+        rows.push({ ...row, example: false, cert_level: effectiveLevel(row) });
+      }
     } catch {}
   }
   return rows;

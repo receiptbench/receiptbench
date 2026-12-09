@@ -43,7 +43,7 @@ const SORTS: { key: SortKey; label: string; short: string; unit: string; field: 
   { key: "c1", label: "C1 tok/s", short: "C1", unit: "tok/s", field: "c1_draftable_toks", best: "desc", tip: "C1: single-user speed, tokens per second, higher is better" },
   { key: "c4", label: "C4 tok/s", short: "C4", unit: "tok/s", field: "c4_agg_toks", best: "desc", tip: "C4: total speed with 4 users at once, tokens per second, higher is better" },
   { key: "ttft", label: "TTFT ms", short: "TTFT", unit: "ms", field: "ttft_ms_p50", best: "asc", tip: "TTFT: time to first token, median, milliseconds, lower is better" },
-  { key: "quality", label: "Quality", short: "Quality", unit: "pts", field: "quality_score", best: "desc", tip: "Quality: tool-eval Hard Mode score, higher is better" },
+  { key: "quality", label: "Quality", short: "Quality", unit: "pts", field: "quality_score", best: "desc", tip: "Quality: tool-eval Hard Mode score as reported by the submitter (self-reported), higher is better" },
 ];
 
 const EXTRA: { label: string; field: MetricField; tip: string }[] = [
@@ -712,7 +712,7 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
         </div>
       ) : null}
 
-      <div ref={podiumSlotRef} className="stable-slot mt-6">
+      <div ref={podiumSlotRef} className="stable-slot mt-6 lg:mt-2">
         <Podium
           top={rows.slice(0, 3)}
           metricLabel={sortDef.label}
