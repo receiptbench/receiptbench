@@ -187,6 +187,143 @@ def detect_hardware_class(nodes):
     return "custom"
 
 
+def parse_qsfp_eeprom(text, speed_gbps=None):
+    """Extract cable transceiver type and length from `ethtool -m` or `mlxlink -m` output."""
+    if not text:
+        return None
+    low = text.lower()
+    if "passive copper" in low or "copper pigtail" in low or "cr4" in low or "dac" in low:
+        kind = "Passive Copper DAC"
+    elif "active copper" in low or "acc" in low:
+        kind = "Active Copper ACC"
+    elif "optical" in low or "aoc" in low or "fiber" in low or "sr4" in low or "dr4" in low:
+        kind = "Optical AOC"
+    else:
+        kind = None
+
+    length = None
+    for pat in (
+        r"Length\s*\([^)]*(?:Copper|Active|OM|SMF|cable)[^)]*\)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*m",
+        r"Cable Length\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*m",
+    ):
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            length = f"{m.group(1)}m"
+            break
+
+    form = "QSFP"
+    if "osfp" in low:
+        form = "OSFP"
+    elif "qsfp-dd" in low or "qsfpdd" in low:
+        form = "QSFP-DD"
+    elif "qsfp56" in low:
+        form = "QSFP56"
+    elif "qsfp28" in low:
+        form = "QSFP28"
+
+    if not kind and not length:
+        return None
+    parts = [form]
+    if speed_gbps:
+        parts.append(f"{int(speed_gbps)}G")
+    if kind:
+        parts.append(kind)
+    if length:
+        parts.append(length)
+    return " ".join(parts)
+
+
+def detect_docker_container(port=None):
+    """Auto-match a running Docker container serving the target port or known inference engine."""
+    out = sh(["docker", "ps", "--format", "{{.Names}}\t{{.Image}}\t{{.Ports}}"], timeout=5)
+    if not out:
+        return None
+    engine_re = re.compile(r"vllm|sglang|llama|ollama|exllama|tabby|tensorfold|mlx|spark", re.IGNORECASE)
+    fallback = None
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        name = parts[0].strip()
+        image = parts[1].strip()
+        ports = parts[2].strip() if len(parts) > 2 else ""
+        if not name:
+            continue
+        if port and re.search(rf":{port}->", ports):
+            return name
+        if engine_re.search(name + " " + image) and fallback is None:
+            fallback = name
+    return fallback
+
+
+def detect_cluster_info(port=None):
+    """Auto-detect multi-box cluster size (DGX Spark 2x-4x), interconnect speed, QSFP cable, and Docker container."""
+    info = {"nodes": None, "interconnect": None, "cable": None, "container": None}
+    info["container"] = detect_docker_container(port=port)
+
+    # 1. Check Ray cluster status for active node count (common for multi-node vLLM / SGLang on DGX Spark).
+    ray_out = sh(["ray", "status"], timeout=5)
+    if ray_out:
+        m = re.search(r"Active:\s*\n((?:\s+\d+\s+\S+\n)+)", ray_out)
+        if m:
+            total = sum(int(x) for x in re.findall(r"^\s*(\d+)\s+", m.group(1), re.MULTILINE))
+            if 2 <= total <= 4:
+                info["nodes"] = total
+
+    # 2. On Linux, inspect high-speed (>=100G) NICs / ConnectX-7 InfiniBand/RoCE links and QSFP EEPROM.
+    if platform.system().lower() == "linux":
+        from pathlib import Path
+        net_dir = Path("/sys/class/net")
+        best_speed = 0
+        best_iface = None
+        peer_count = 0
+        if net_dir.is_dir():
+            for iface_dir in sorted(net_dir.iterdir()):
+                iface = iface_dir.name
+                if iface == "lo":
+                    continue
+                try:
+                    oper = (iface_dir / "operstate").read_text().strip().lower()
+                    if oper != "up":
+                        continue
+                    speed_mbps = int((iface_dir / "speed").read_text().strip())
+                except Exception:
+                    continue
+                if speed_mbps >= 100000:
+                    gbps = speed_mbps // 1000
+                    if gbps > best_speed:
+                        best_speed = gbps
+                        best_iface = iface
+                    neigh = sh(["ip", "neigh", "show", "dev", iface], timeout=3) or ""
+                    for nline in neigh.splitlines():
+                        if any(st in nline for st in ("REACHABLE", "STALE", "DELAY", "PROBE")):
+                            peer_count += 1
+
+        if best_speed >= 100:
+            info["interconnect"] = f"{best_speed}GbE ConnectX"
+            if not info["nodes"] and peer_count >= 1:
+                info["nodes"] = min(4, peer_count + 1)
+            if best_iface:
+                eeprom = sh(["ethtool", "-m", best_iface], timeout=5) or sh(["mlxlink", "-d", "mlx5_0", "-m"], timeout=5)
+                cable = parse_qsfp_eeprom(eeprom, speed_gbps=best_speed)
+                if cable:
+                    info["cable"] = cable
+
+        ib_dir = Path("/sys/class/infiniband")
+        if ib_dir.is_dir() and not info["interconnect"]:
+            for rate_file in sorted(ib_dir.glob("*/ports/*/rate")):
+                try:
+                    state_file = rate_file.parent / "state"
+                    if "ACTIVE" in state_file.read_text().upper():
+                        rate = rate_file.read_text().strip().split("(")[0].strip()
+                        info["interconnect"] = f"InfiniBand/RoCE {rate}"
+                        break
+                except Exception:
+                    continue
+
+    return info
+
+
 def hf_weight_hashes(repo, revision, timeout=20):
     url = f"https://huggingface.co/api/models/{repo}/revision/{revision}?blobs=true"
     try:

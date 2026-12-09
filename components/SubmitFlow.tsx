@@ -85,7 +85,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
           </div>
           <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
             <Icon name="calendar-clock" size={14} className="text-gold" />
-            ~20–25 min certified · ~2 min --quick · 3s preflight
+            ~20–35 min on fast rigs (longer at ~30 tok/s) · ~3 min --quick
           </span>
         </div>
 
@@ -103,7 +103,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               label="Copy Certified command"
               missing={[]}
               primaryWhenReady={!showFlags}
-              readyNote="Certified ranked run (~20-25 min) · Linux, macOS, and Windows"
+              readyNote="Certified ranked run (~20-35 min on fast GPUs) · Linux, macOS, and Windows"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-sm">
@@ -120,7 +120,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
                 <p className="mt-1 text-ink">Checks Hugging Face sign-in, pings <code className="font-mono text-xs">/v1/models</code>, and runs a 1-token chat check.</p>
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
-                <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK (~20–25m)</span>
+                <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK (~20–35m+)</span>
                 <p className="mt-1 text-ink">Runs pinned <code className="font-mono text-xs">sparklab</code> (45s window × 3 repeats) + <code className="font-mono text-xs">tool-eval-bench</code> Hard Mode.</p>
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
