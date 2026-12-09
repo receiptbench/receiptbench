@@ -160,6 +160,57 @@ export default function About() {
         <TrustLadderInteractive />
       </section>
 
+      {/* Tamper-Proof Architecture: Why Not Even the Founder Can Fudge a Run */}
+      <section aria-labelledby="tamper-proof" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-gold">Tamper-evident by design</p>
+            <h2 id="tamper-proof" className="mt-1 text-2xl font-bold tracking-tight text-ink">Why not even the founder can fudge a run</h2>
+            <p className="mt-1 max-w-prose text-sm text-muted">
+              The same cryptographic checks and least-privilege gates apply to every submitter, including the project maintainer.
+            </p>
+          </div>
+        </div>
+        <ul className="grid gap-4 md:grid-cols-3">
+          <li className="about-feature-card card space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs font-semibold text-gold">01 · PR-ONLY WRITES</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-ink">
+                <Icon name="shield-check" size={16} />
+              </span>
+            </div>
+            <h3 className="text-base font-semibold text-ink">No direct pushes to main</h3>
+            <p className="text-sm leading-relaxed text-muted">
+              Submitter tokens are PR-only (HTTP 403 on direct commits). Only the hash-pinned <code className="font-mono text-xs text-ink">Check submissions</code> CI bot can write a passing run into <code className="font-mono text-xs text-ink">runs.jsonl</code>.
+            </p>
+          </li>
+          <li className="about-feature-card card space-y-2.5" style={{ animationDelay: "60ms" }}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs font-semibold text-gold">02 · IMMUTABLE .RBZ</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-ink">
+                <Icon name="file-signature" size={16} />
+              </span>
+            </div>
+            <h3 className="text-base font-semibold text-ink">1 byte edited breaks validation</h3>
+            <p className="text-sm leading-relaxed text-muted">
+              Every raw CSV, tool-eval JSON, provenance log, and <code className="font-mono text-xs text-ink">result.json</code> is SHA-256 hashed into <code className="font-mono text-xs text-ink">manifest.json</code> and ed25519-signed. Anyone can download any <code className="font-mono text-xs text-ink">.rbz</code> and verify it locally.
+            </p>
+          </li>
+          <li className="about-feature-card card space-y-2.5" style={{ animationDelay: "120ms" }}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs font-semibold text-gold">03 · PUBLIC AUDIT LOG</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-ink">
+                <Icon name="history" size={16} />
+              </span>
+            </div>
+            <h3 className="text-base font-semibold text-ink">Pinned keys &amp; permanent trail</h3>
+            <p className="text-sm leading-relaxed text-muted">
+              Signing keys pin per account on first use (<code className="font-mono text-xs text-ink">keys.json</code>), and every maintainer promotion, hide, or deletion writes a permanent public reason line to <code className="font-mono text-xs text-ink">audit.jsonl</code>.
+            </p>
+          </li>
+        </ul>
+      </section>
+
       {/* Staggered 6-Card Bento Grid: What the CLI Does */}
       <section aria-labelledby="cli" className="space-y-4">
         <div>

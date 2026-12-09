@@ -381,6 +381,16 @@ export default function Standard() {
             </p>
           </li>
         </ul>
+
+        <div className="card space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <Icon name="file-signature" size={16} className="text-gold" />
+            Dataset &amp; maintainer guardrails (no backdoor edits)
+          </div>
+          <p className="text-sm leading-relaxed text-muted">
+            Submissions arrive only as Hugging Face pull requests; direct pushes to <code className="font-mono text-xs text-ink">main</code> are blocked even for maintainers. Only the hash-pinned <code className="font-mono text-xs text-ink">Check submissions</code> GitHub Action can commit validated runs to <code className="font-mono text-xs text-ink">runs.jsonl</code>, keys pin on first use in <code className="font-mono text-xs text-ink">keys.json</code>, and every <code className="font-mono text-xs text-ink">promote</code>, <code className="font-mono text-xs text-ink">hide</code>, or <code className="font-mono text-xs text-ink">delete</code> action logs a public reason to <code className="font-mono text-xs text-ink">audit.jsonl</code>.
+          </p>
+        </div>
       </section>
     </article>
   );

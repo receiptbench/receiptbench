@@ -9,6 +9,7 @@ import { HeaderSubmit } from "@/components/HeaderSubmit";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { MobileMenu } from "@/components/MobileMenu";
+import { NavLinks } from "@/components/NavLinks";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { examplesEnabled } from "@/lib/data";
 import { SITE } from "@/lib/site";
@@ -94,17 +95,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/" data-logo className="inline-flex min-h-11 shrink-0 items-center" aria-label={SITE.name + " home"}>
               <Logo />
             </Link>
-            <nav aria-label="Main" className="hidden md:block">
-              <ul className="flex items-center gap-x-1">
-                {NAV.map((n) => (
-                  <li key={n.href}>
-                    <Link href={n.href} className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-muted hover:text-ink lg:px-3 lg:text-base">
-                      {n.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+            <NavLinks items={NAV} />
             <div className="flex items-center gap-1">
               <HeaderSubmit />
               <span className="header-theme contents"><ThemeToggle /></span>
