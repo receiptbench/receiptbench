@@ -43,7 +43,7 @@ export default async function Submit() {
         </li>
         <li className="card space-y-3">
           <h2 className="text-lg font-semibold"><span aria-hidden="true" className="mr-2 text-amber">2</span>Check it, then submit it</h2>
-          <p className="text-muted">The same checks the bot runs, on your machine first. Submitting opens a pull request on the results dataset.</p>
+          <p className="text-muted">The same checks the bot runs, on your machine first. Submitting opens a pull request on the results dataset, which is published under CC-BY-4.0.</p>
           <Command text={"receiptbench validate receiptbench-XXXX.rbz\nreceiptbench submit receiptbench-XXXX.rbz"} label="Copy commands" />
           <p className="text-sm text-muted">
             Submitting needs a Hugging Face login: <code className="font-mono">pip install &quot;receiptbench[hub]&quot;</code> then <code className="font-mono">hf auth login</code>.
