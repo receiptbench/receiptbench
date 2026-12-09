@@ -3,6 +3,7 @@ import re
 import os
 import sys
 import urllib.parse
+import urllib.request
 
 PROD = "receiptbench/results"
 TEST = "receiptbench/results-test"
@@ -59,10 +60,29 @@ class SignInError(Exception):
     """A device-flow sign-in failed for a reason worth telling the user. The message never contains a token or code."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow redirects: a 3xx on the OAuth endpoints is an error, not a new destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = None
+
+
+def _opener():
+    global _OPENER
+    if _OPENER is None:
+        _OPENER = urllib.request.build_opener(_NoRedirect)
+    return _OPENER
+
+
 def _post_form(url, fields, timeout=30):
-    """POST a form with the standard library. Returns (status, json_or_None). Network errors raise OSError."""
+    """POST a form with the standard library, without following redirects. Returns (status, json_or_None).
+
+    Network errors raise OSError. A 3xx response comes back as its status (urllib raises HTTPError for it).
+    """
     import urllib.error
-    import urllib.request
     if not url.startswith(OAUTH_BASE + "/"):
         raise ValueError("unexpected OAuth URL")
     req = urllib.request.Request(
@@ -72,7 +92,7 @@ def _post_form(url, fields, timeout=30):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _opener().open(req, timeout=timeout) as resp:
             status, body = resp.status, resp.read(64 * 1024)
     except urllib.error.HTTPError as e:
         try:
@@ -87,11 +107,23 @@ def _post_form(url, fields, timeout=30):
     return status, data if isinstance(data, dict) else None
 
 
-def _extra_scopes(scope):
-    """Scopes in the token response that are not in ALLOWED_SCOPES. A missing scope field means the request was granted as asked."""
-    if not isinstance(scope, str):
-        return []
-    return sorted({s for s in scope.split() if s not in ALLOWED_SCOPES and re.fullmatch(r"[A-Za-z0-9_.:-]{1,60}", s)})
+def _printable(s):
+    """Drop control characters (and anything that is not printable) from untrusted text before printing it."""
+    return "".join(c for c in str(s) if c.isprintable())
+
+
+def _scope_problem(scope):
+    """None if the token response's scope field is present and lists only allowed scopes, else a printable reason.
+
+    Strict: the field is required, it is split on whitespace, and every scope must be exactly one of
+    {openid, profile, write-discussions}. Only the printed text is sanitized.
+    """
+    if not isinstance(scope, str) or not scope.split():
+        return "the token response has no scope field"
+    extra = sorted({s for s in scope.split() if s not in ALLOWED_SCOPES})
+    if extra:
+        return "Hugging Face returned a token with scopes ReceiptBench did not ask for (" + ", ".join(_printable(x)[:60] for x in extra[:5]) + ")"
+    return None
 
 
 def current_token():
@@ -108,6 +140,24 @@ def api():
     """An HfApi that uses the in-memory token when there is one."""
     hub = _hub()
     return hub.HfApi(token=_SESSION_TOKEN) if _SESSION_TOKEN else hub.HfApi()
+
+
+VERIFICATION_PREFIXES = ("https://huggingface.co/", "https://hf.co/")
+MIN_POLL_INTERVAL = 5
+MAX_POLL_INTERVAL = 60
+
+
+def _positive_int(v, default):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n > 0 else default
+
+
+def _clamp_interval(v):
+    """Polling interval in seconds, kept between 5 and 60."""
+    return max(MIN_POLL_INTERVAL, min(MAX_POLL_INTERVAL, _positive_int(v, MIN_POLL_INTERVAL)))
 
 
 def _device_login(client_id, out=None):
@@ -128,38 +178,47 @@ def _device_login(client_id, out=None):
         if info and isinstance(info.get("error"), str) and re.fullmatch(r"[a-z_]{1,40}", info["error"]):
             detail = ", " + info["error"]
         raise SignInError(f"Hugging Face did not start the device sign-in (HTTP {status}{detail})")
-    interval = int(info.get("interval") or 5)
-    deadline = time.monotonic() + int(info.get("expires_in") or 900)
-    print("To sign in to Hugging Face, open " + str(info.get("verification_uri_complete") or info.get("verification_uri"))
-          + " and enter the code " + str(info.get("user_code")), file=out)
+    interval = _clamp_interval(info.get("interval"))
+    deadline = time.monotonic() + _positive_int(info.get("expires_in"), 900)
+    verify = info.get("verification_uri_complete") or info.get("verification_uri")
+    if not isinstance(verify, str) or not verify.startswith(VERIFICATION_PREFIXES):
+        raise SignInError("Hugging Face returned an unexpected verification address, so sign-in was stopped")
+    user_code = info.get("user_code")
+    if not isinstance(user_code, str):
+        raise SignInError("Hugging Face returned no sign-in code")
+    print("To sign in to Hugging Face, open " + _printable(verify) + " and enter the code " + _printable(user_code), file=out)
     print("ReceiptBench asks only for: openid, profile, write-discussions (open a pull request on the results dataset).", file=out)
     time.sleep(interval)
     while time.monotonic() < deadline:
-        data = None
         try:
             status, data = _post_form(OAUTH_BASE + "/oauth/token", {
                 "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                 "device_code": info["device_code"],
                 "client_id": client_id,
             })
-            if status >= 500:
-                data = None
-        except OSError:
-            data = None
-        if isinstance(data, dict):
-            if isinstance(data.get("access_token"), str) and data["access_token"]:
-                extra = _extra_scopes(data.get("scope"))
-                if extra:
-                    raise SignInError("Hugging Face returned a token with scopes ReceiptBench did not ask for (" + ", ".join(extra) + "), so it was not used")
-                return data["access_token"]
-            err = data.get("error")
-            if err == "slow_down":
-                interval += 5
-            elif err in ("expired_token", "access_denied"):
+        except OSError as e:
+            reason = getattr(e, "reason", None)
+            raise SignInError("could not reach huggingface.co while waiting for sign-in (" + type(reason or e).__name__ + ")") from None
+        if not isinstance(data, dict):
+            raise SignInError(f"Hugging Face sent an unreadable answer while waiting for sign-in (HTTP {status})")
+        if isinstance(data.get("access_token"), str) and data["access_token"]:
+            problem = _scope_problem(data.get("scope"))
+            if problem:
+                raise SignInError(problem + ", so the token was not used")
+            return data["access_token"]
+        err = data.get("error")
+        if err == "authorization_pending":
+            pass
+        elif err == "slow_down":
+            interval = _clamp_interval(interval + 5)
+        else:
+            # expired_token, access_denied, invalid_grant, ...: stop, do not keep polling.
+            if isinstance(err, str) and err in ("expired_token", "access_denied"):
                 return None
+            shown = _printable(err)[:40] if isinstance(err, str) else "no error code"
+            raise SignInError(f"Hugging Face refused the sign-in (HTTP {status}, {shown})")
         time.sleep(interval)
     return None
-
 
 def sign_in(interactive=None, ask_token=None):
     """Sign in with least privilege.

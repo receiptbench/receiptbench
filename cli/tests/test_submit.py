@@ -157,13 +157,13 @@ class SubmitTests(unittest.TestCase):
             if status >= 400:
                 raise urllib.error.HTTPError(req.full_url, status, "err", {}, io.BytesIO(json.dumps(data).encode()))
             return Resp(status, data)
-        return posts, mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen)
+        return posts, mock.patch.object(hub._opener(), "open", side_effect=fake_urlopen)
 
     def test_device_flow_polls_until_token_and_never_prints_it(self):
         answers = [
             (200, {"device_code": "DEVCODE", "user_code": "ABCD-EFGH", "verification_uri": "https://hf.co/oauth/device", "expires_in": 300}),
             (400, {"error": "authorization_pending"}),
-            (200, {"access_token": "SECRET-TOKEN", "token_type": "bearer"}),
+            (200, {"access_token": "SECRET-TOKEN", "token_type": "bearer", "scope": "openid profile write-discussions"}),
         ]
         posts, patch = self._fake_hub_http(answers)
         buf = io.StringIO()
@@ -345,3 +345,105 @@ class SubmitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeviceFlowHardeningTests(unittest.TestCase):
+    def setUp(self):
+        hub._SESSION_TOKEN = None
+
+    def fake(self, answers):
+        return SubmitTests._fake_hub_http(self, answers)
+
+    DEV = (200, {"device_code": "D", "user_code": "U", "verification_uri": "https://hf.co/oauth/device", "interval": 5, "expires_in": 300})
+
+    def login(self, answers, out=None):
+        posts, patch = self.fake(answers)
+        with patch, mock.patch("time.sleep") as sl:
+            try:
+                return hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=out or io.StringIO()), sl
+            except hub.SignInError as e:
+                return e, sl
+
+    def test_scope_is_required_and_exact(self):
+        ok = "openid profile write-discussions"
+        cases = [
+            (ok, True),
+            ("write-discussions", True),
+            ("openid  profile\twrite-discussions", True),
+            (None, False),
+            ("", False),
+            (ok + " write-repos", False),
+            ("openid profile write-discussions-extra", False),
+            ("Openid profile write-discussions", False),
+            (["openid"], False),
+        ]
+        for scope, good in cases:
+            tok = {"access_token": "TOK"}
+            if scope is not None:
+                tok["scope"] = scope
+            res, _ = self.login([self.DEV, (200, tok)])
+            if good:
+                self.assertEqual(res, "TOK", scope)
+            else:
+                self.assertIsInstance(res, hub.SignInError, scope)
+                self.assertNotIn("TOK", str(res))
+
+    def test_scope_error_text_is_sanitized_for_printing(self):
+        res, _ = self.login([self.DEV, (200, {"access_token": "TOK", "scope": "openid evil\x1b[31m\nscope"})])
+        self.assertIsInstance(res, hub.SignInError)
+        self.assertNotIn("\x1b", str(res))
+        self.assertNotIn("\n", str(res))
+
+    def test_interval_is_clamped_between_5_and_60(self):
+        self.assertEqual(hub._clamp_interval(1), 5)
+        self.assertEqual(hub._clamp_interval(0), 5)
+        self.assertEqual(hub._clamp_interval(30), 30)
+        self.assertEqual(hub._clamp_interval(10**6), 60)
+        self.assertEqual(hub._clamp_interval("bad"), 5)
+        self.assertEqual(hub._clamp_interval(None), 5)
+        dev = (200, dict(self.DEV[1], interval=1))
+        _, sl = self.login([dev, (400, {"error": "authorization_pending"}), (200, {"access_token": "T", "scope": "openid"})])
+        self.assertTrue(all(c.args[0] >= 5 for c in sl.call_args_list), sl.call_args_list)
+        dev = (200, dict(self.DEV[1], interval=9999))
+        _, sl = self.login([dev, (400, {"error": "slow_down"}), (200, {"access_token": "T", "scope": "openid"})])
+        self.assertTrue(all(c.args[0] <= 60 for c in sl.call_args_list), sl.call_args_list)
+
+    def test_polling_stops_on_unexpected_errors(self):
+        for ans in ((400, {"error": "invalid_grant"}), (500, {"error": "server_error"}), (400, {}), (200, {"weird": 1})):
+            res, _ = self.login([self.DEV, ans, (200, {"access_token": "LATE", "scope": "openid"})])
+            self.assertIsInstance(res, hub.SignInError, ans)
+        for err in ("expired_token", "access_denied"):
+            res, _ = self.login([self.DEV, (400, {"error": err})])
+            self.assertIsNone(res)
+
+    def test_verification_url_must_be_hf_https_and_is_sanitized(self):
+        for url, good in (("https://hf.co/oauth/device", True), ("https://huggingface.co/oauth/device", True),
+                          ("http://hf.co/oauth/device", False), ("https://hf.co.evil.example/x", False),
+                          ("https://evil.example/https://hf.co/", False), (None, False)):
+            dev = (200, dict(self.DEV[1], verification_uri=url))
+            buf = io.StringIO()
+            res, _ = self.login([dev, (200, {"access_token": "T", "scope": "openid"})], out=buf)
+            if good:
+                self.assertEqual(res, "T", url)
+            else:
+                self.assertIsInstance(res, hub.SignInError, url)
+                self.assertNotIn("evil", buf.getvalue())
+        dev = (200, dict(self.DEV[1], verification_uri="https://hf.co/oauth/device\x1b[2J\nFAKE", user_code="AB\rCD"))
+        buf = io.StringIO()
+        self.login([dev, (200, {"access_token": "T", "scope": "openid"})], out=buf)
+        self.assertNotIn("\x1b", buf.getvalue())
+        self.assertNotIn("\nFAKE", buf.getvalue())
+        self.assertNotIn("\r", buf.getvalue())
+
+    def test_redirects_are_not_followed(self):
+        import urllib.error
+        handlers = [h for h in hub._opener().handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+        self.assertTrue(handlers)
+        self.assertIsNone(handlers[0].redirect_request(None, None, 302, "Found", {}, "https://evil.example/"))
+        # a 3xx from the device endpoint is reported as a failure, not followed
+        def redirect(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 302, "Found", {"Location": "https://evil.example/"}, io.BytesIO(b""))
+        with mock.patch.object(hub._opener(), "open", side_effect=redirect):
+            with self.assertRaises(hub.SignInError) as cm:
+                hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=io.StringIO())
+        self.assertIn("HTTP 302", str(cm.exception))

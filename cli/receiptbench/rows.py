@@ -97,6 +97,8 @@ def raw_hashes(members):
             header = table[0]
             order = sorted(range(len(header)), key=lambda i: header[i])
             canon = [[row[i] if i < len(row) else "" for i in order] for row in table]
+            # Row order does not matter either: sort the data rows (the header stays first).
+            canon = canon[:1] + sorted(canon[1:])
             out["parsed:" + n] = sha256_bytes(json.dumps(canon, ensure_ascii=False, separators=(",", ":")).encode())
     return out
 

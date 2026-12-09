@@ -45,3 +45,10 @@ The org allows only GitHub-created actions. Non-`actions/*` actions used:
 ## Signing keys
 
 `registry/keys.json` pins a Hugging Face username to its signing key ids. Users not listed are trust on first use (the bot records the first key it accepts). To pin a maintainer, add `"<hf-username>": ["ed25519:<key id>"]` in a reviewed pull request. The key id is printed by `receiptbench keygen`.
+
+**Robert's key is not pinned yet.** No signing key for `beastllama` or `randomllama` exists in this repository or on the results datasets (checked registry/keys.json and the runs.jsonl of receiptbench/results and receiptbench/results-test), so none was added. To pin it:
+
+1. Robert creates his key once, on his own machine: `receiptbench keygen --key ~/.receiptbench/signing.key`. It prints his key id (`ed25519:...`). Keep the key file private and back it up.
+2. Add it to registry/keys.json under users, for example `{"users": {"beastllama": ["ed25519:<his key id>"]}}`, in a reviewed pull request. Use the Hugging Face username he submits with.
+3. Until then he is trust on first use: the first key the bot accepts for him is recorded in keys.json on the dataset.
+

@@ -218,6 +218,10 @@ class AdversarialBotTests(Base):
             self.add_pr(self.test, i + 1, run_id="test-p%d" % i, author="spammer", submitter="spammer", key=key)
         self.run_bot(self.test)
         self.assertEqual(self.test.prs[3]["status"], "closed")
+        # at most one pull request per author per pass: the oldest is handled now, the second on the next pass
+        self.assertEqual(len(rows_of(self.test)), 1)
+        self.assertEqual(self.test.prs[2]["status"], "open")
+        self.run_bot(self.test)
         self.assertEqual(len(rows_of(self.test)), 2)
 
     # B1: copied raw data under a new name
@@ -369,3 +373,120 @@ class SentinelReauditTests(Base):
         self.assertEqual(h1["parsed:raw/a.csv"], h2["parsed:raw/a.csv"])
         self.assertNotEqual(h1["parsed:raw/a.csv"], h3["parsed:raw/a.csv"])
         self.assertTrue(hfbot._csv_hashes(h1) & hfbot._csv_hashes(h2))
+
+
+class _FakeResponse:
+    def __init__(self, status):
+        self.status_code = status
+
+
+class _FakeHTTPError(OSError):
+    """Stand-in for huggingface_hub's HfHubHTTPError, which is an OSError subclass."""
+
+    def __init__(self, status):
+        super().__init__("HTTP " + str(status))
+        self.response = _FakeResponse(status)
+
+
+class TransientErrorTests(SentinelReauditTests):
+    def legit_prod_pr(self):
+        from test_bundle import make_bundle
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        rid = str(uuid.uuid4())
+        p = self.tmp / "legit.rbz"
+        make_bundle(p, Ed25519PrivateKey.generate(), submitter="alice", run_id=rid, software={"engine": "vllm"}, submitted_at="2026-12-09T00:00:00+00:00", harness_version="0.1.0", quant="FP8")
+        self.put_pr(self.prod, 1, "submissions/" + rid + ".rbz", p.read_bytes(), author="alice")
+        return rid
+
+    def run_prod(self, model_exists=lambda *a: True):
+        return hfbot.process_dataset(self.api, self.prod.repo, log=self.log.append, registry={}, model_exists=model_exists)
+
+    def assert_open_and_unpublished(self):
+        self.assertEqual(self.prod.prs[1]["status"], "open")
+        self.assertEqual(rows_of(self.prod), [])
+        self.assertFalse(any("not accepted" in c for c in self.bodies(self.prod)), self.bodies(self.prod))
+
+    def test_connection_error_on_download_leaves_pr_open_then_retry_publishes(self):
+        rid = self.legit_prod_pr()
+        orig = self.api.hf_hub_download
+
+        def down(*a, **k):
+            raise ConnectionError("connection reset")
+        self.api.hf_hub_download = down
+        self.run_prod()
+        self.assert_open_and_unpublished()
+        self.api.hf_hub_download = orig
+        self.run_prod()
+        self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid])
+
+    def test_timeout_on_model_info_leaves_pr_open_then_retry_publishes(self):
+        rid = self.legit_prod_pr()
+
+        def slow(*a):
+            raise TimeoutError("timed out")
+        self.run_prod(model_exists=slow)
+        self.assert_open_and_unpublished()
+        self.run_prod()
+        self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid])
+
+    def test_http_5xx_and_429_are_retried_not_rejected(self):
+        for status in (500, 502, 503, 429):
+            self.setUp()
+            rid = self.legit_prod_pr()
+
+            def bad(*a, status=status):
+                raise _FakeHTTPError(status)
+            self.run_prod(model_exists=bad)
+            self.assert_open_and_unpublished()
+            self.run_prod()
+            self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid], status)
+
+    def test_three_transient_errors_close_the_pr_but_never_reject_it(self):
+        self.legit_prod_pr()
+
+        def down(*a, **k):
+            raise ConnectionError("down")
+        orig = self.api.hf_hub_download
+        self.api.hf_hub_download = down
+        for _ in range(3):
+            self.run_prod()
+        self.api.hf_hub_download = orig
+        self.assertEqual(self.prod.prs[1]["status"], "closed")
+        self.assertFalse(any("not accepted" in c for c in self.bodies(self.prod)))
+
+    def test_malformed_bundle_is_still_rejected_and_closed(self):
+        self.put_pr(self.test, 1, "submissions/test-junk.rbz", b"not a bundle at all")
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+        self.assertTrue(any("not accepted" in c for c in self.bodies(self.test)))
+
+    def test_transient_classifier(self):
+        self.assertTrue(hfbot.is_transient_error(ConnectionError()))
+        self.assertTrue(hfbot.is_transient_error(TimeoutError()))
+        self.assertTrue(hfbot.is_transient_error(_FakeHTTPError(503)))
+        self.assertTrue(hfbot.is_transient_error(_FakeHTTPError(429)))
+        self.assertFalse(hfbot.is_transient_error(_FakeHTTPError(404)))
+        self.assertFalse(hfbot.is_transient_error(ValueError()))
+        self.assertFalse(hfbot.is_transient_error(RuntimeError()))
+
+    def test_one_pr_per_author_per_pass(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key = Ed25519PrivateKey.generate()
+        self.add_pr(self.test, 1, run_id="test-a1", author="alice", submitter="alice", key=key)
+        self.add_pr(self.test, 2, run_id="test-a2", author="alice", submitter="alice", key=key)
+        self.add_pr(self.test, 3, run_id="test-b1", author="bob", submitter="bob")
+        self.run_bot(self.test)
+        self.assertEqual(sorted(r["run_id"] for r in rows_of(self.test)), ["test-a1", "test-b1"])
+        self.assertEqual(self.test.prs[2]["status"], "open")
+        self.run_bot(self.test)
+        self.assertEqual(sorted(r["run_id"] for r in rows_of(self.test)), ["test-a1", "test-a2", "test-b1"])
+
+    def test_parsed_hash_ignores_row_order(self):
+        from receiptbench import rows
+        a = b"w,c\ndraftable,1\nadversarial,2\n"
+        b = b"w,c\nadversarial,2\ndraftable,1\n"
+        c = b"w,c\nadversarial,2\ndraftable,9\n"
+        ha, hb, hc = (rows.raw_hashes({"raw/x.csv": v})["parsed:raw/x.csv"] for v in (a, b, c))
+        self.assertEqual(ha, hb)
+        self.assertNotEqual(ha, hc)

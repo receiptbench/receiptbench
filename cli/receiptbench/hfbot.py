@@ -199,11 +199,32 @@ def _csv_hashes(h):
     return {v for k, v in (h or {}).items() if isinstance(k, str) and k.endswith(".csv") and isinstance(v, str)}
 
 
+def is_transient_error(e):
+    """True for errors that say nothing about the bundle: network trouble, timeouts, HTTP 429 and 5xx.
+
+    Hugging Face's HTTP errors (HfHubHTTPError) are OSError subclasses, so an HTTP status decides first.
+    """
+    status = getattr(getattr(e, "response", None), "status_code", None) or getattr(e, "code", None)
+    if isinstance(status, int):
+        return status == 429 or status >= 500
+    if isinstance(e, (OSError, TimeoutError)):
+        return True
+    mod = type(e).__module__ or ""
+    return mod.split(".")[0] in ("httpx", "httpx2", "httpcore", "requests", "urllib3")
+
+
 def _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists):
-    """Validate the candidate bundles of one pull request. Any unexpected exception rejects and closes the pull request."""
+    """Validate the candidate bundles of one pull request.
+
+    Parse and validation errors reject and close the pull request. Transient errors (network, timeout, HTTP 429
+    and 5xx) are re-raised to the retry path in process_dataset, which counts them and closes the pull request
+    only after MAX_ERRORS in a row, so a hiccup on the Hub never rejects a legitimate submission.
+    """
     try:
         return _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
     except Exception as e:
+        if is_transient_error(e):
+            raise
         outcome = "not accepted, the bundle could not be checked (" + type(e).__name__ + ")"
         return False, [(("", head), comment(None, "pull request #" + str(pr.num), outcome, "", head, "rejected"))], []
 
@@ -317,10 +338,19 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
     actions = []
     evaluated = 0
     deferred = 0
+    served = set()
     for pr in kept:
         if evaluated >= MAX_PRS_PER_RUN:
             deferred += 1
             continue
+        author = _name(getattr(pr, "author", None)).lower()
+        if author and author in served:
+            # At most one pull request per author per pass (oldest first), so one author cannot fill the 20 slots.
+            deferred += 1
+            log(json.dumps({"dataset": dataset, "pr": pr.num, "deferred": "another pull request from this author was handled in this pass"}))
+            continue
+        if author:
+            served.add(author)
         try:
             action = _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists)
             actions.append(action)

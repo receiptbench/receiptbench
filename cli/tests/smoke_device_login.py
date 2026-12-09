@@ -58,14 +58,14 @@ class NoLoginHub:
 def main():
     hub._SESSION_TOKEN = None
     out = io.StringIO()
-    with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen), mock.patch("time.sleep"):
+    with mock.patch.object(hub._opener(), "open", side_effect=fake_urlopen), mock.patch("time.sleep"):
         tok = hub._device_login(hub.oauth_client_id(), out=out)
     assert tok == "SMOKE-TOKEN", "device login did not return the token"
     assert posts[0][1].get("scope") == "openid profile write-discussions", posts[0][1]
     assert "SMOKE-TOKEN" not in out.getvalue() and "DEV" not in out.getvalue().replace("ABCD-EFGH", "")
 
     token_scope[0] = "openid profile write-discussions write-repos"
-    with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen), mock.patch("time.sleep"):
+    with mock.patch.object(hub._opener(), "open", side_effect=fake_urlopen), mock.patch("time.sleep"):
         try:
             hub._device_login(hub.oauth_client_id(), out=io.StringIO())
         except hub.SignInError as e:
