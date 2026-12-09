@@ -72,26 +72,45 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             engine="",
             quant="",
             cooling="",
+            context_window=None,
             dry_run=False,
         )
-        answers = iter(["Qwen/Qwen3-32B", "llamacpp", "Q4_K_M", "stock air"])
+        answers = iter(["", "Q4_K_M", "stock air"])
         sha = "b" * 40
         with patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8080", ["qwen3-32b.gguf"])), \
-             patch.object(capture, "check_openai_endpoint", return_value=("http://127.0.0.1:8080/v1/models", ["qwen3-32b.gguf"])), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8080/v1/models", "model_ids": ["qwen3-32b.gguf"], "engine": "llamacpp", "context_window": 32768}), \
+             patch.object(capture, "search_hf_models", return_value=["Qwen/Qwen3-32B", "unsloth/Qwen3-32B-GGUF"]), \
              patch.object(capture, "resolve_hf_revision", return_value=sha):
             cli._fill_run_args(args, ask=lambda _p: next(answers), interactive=True)
         self.assertEqual(args.base_url, "http://127.0.0.1:8080")
         self.assertEqual(args.model_repo, "Qwen/Qwen3-32B")
         self.assertEqual(args.served_model, "qwen3-32b.gguf")
         self.assertEqual(args.engine, "llamacpp")
+        self.assertEqual(args.context_window, 32768)
         self.assertEqual(args.quant, "Q4_K_M")
         self.assertEqual(args.cooling, "stock air")
         self.assertEqual(args.revision, sha)
 
+    def test_inspect_openai_endpoint_parses_llamaswap_metadata(self):
+        payload = {
+            "data": [{
+                "id": "qwen4-35b-a3b-abliterated",
+                "owned_by": "llama-swap",
+                "context_window": 32768,
+                "meta": {"llamaswap": {"upstream": "llama-server"}, "n_ctx": 32768},
+                "status": {"value": "loaded"},
+            }]
+        }
+        with patch("urllib.request.urlopen", return_value=_FakeResp(payload)):
+            info = capture.inspect_openai_endpoint("http://127.0.0.1:8091")
+        self.assertEqual(info["model_ids"], ["qwen4-35b-a3b-abliterated"])
+        self.assertEqual(info["engine"], "llamacpp")
+        self.assertEqual(info["context_window"], 32768)
+
     def test_cli_run_preflight_stops_before_harness_fetch(self):
         with patch.object(cli.hub, "sign_in"), \
              patch.object(cli.hub, "whoami", return_value="alice"), \
-             patch.object(capture, "check_openai_endpoint", side_effect=RuntimeError("Preflight failed: unreachable")), \
+             patch.object(capture, "inspect_openai_endpoint", side_effect=RuntimeError("Preflight failed: unreachable")), \
              patch.object(cli.harness, "fetch") as fetch:
             with self.assertRaises(SystemExit) as ctx:
                 cli.main([

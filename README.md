@@ -56,7 +56,7 @@ uvx --from "receiptbench[hub]" receiptbench run --submit \
   --cooling "describe your cooling"
 ```
 
-The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli"`.
+The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.2#subdirectory=cli"`.
 
 **Signing in to submit.** `--submit` signs in to Hugging Face with a browser device-code flow.
 

@@ -217,10 +217,55 @@ COMMON_LOCAL_URLS = (
 )
 
 
-def check_openai_endpoint(base_url, timeout=10):
-    """Fast preflight check that the OpenAI-compatible /v1/models endpoint is reachable.
+def _infer_engine(item, server_header=""):
+    """Infer engine enum from a /v1/models entry and HTTP Server header."""
+    parts = [
+        str(item.get("owned_by") or ""),
+        str(item.get("id") or ""),
+        str(server_header or ""),
+    ]
+    meta = item.get("meta")
+    if isinstance(meta, dict):
+        ls = meta.get("llamaswap")
+        if isinstance(ls, dict):
+            parts.append(str(ls.get("upstream") or ""))
+        parts.append(str(meta.get("engine") or ""))
+    hay = " ".join(parts).lower()
+    if any(k in hay for k in ("llama-server", "llama.cpp", "llamacpp", "llama-swap")):
+        return "llamacpp"
+    if "vllm" in hay:
+        return "vllm"
+    if "sglang" in hay:
+        return "sglang"
+    if "ollama" in hay:
+        return "ollama"
+    if "exllama" in hay or "tabby" in hay:
+        return "exllama"
+    if "mlx" in hay:
+        return "mlx"
+    return None
 
-    Returns (models_url, model_ids) where model_ids is a list of served model IDs if present.
+
+def _infer_context_window(item):
+    """Extract positive integer context window from common /v1/models fields."""
+    candidates = [
+        item.get("context_window"),
+        item.get("context_length"),
+        item.get("max_model_len"),
+    ]
+    meta = item.get("meta")
+    if isinstance(meta, dict):
+        candidates.extend([meta.get("n_ctx"), meta.get("context_length"), meta.get("context_window")])
+    for c in candidates:
+        if isinstance(c, int) and not isinstance(c, bool) and c > 0:
+            return c
+    return None
+
+
+def inspect_openai_endpoint(base_url, timeout=10):
+    """Fast preflight check + metadata extraction from an OpenAI-compatible /v1/models endpoint.
+
+    Returns dict: {"url": str, "model_ids": list[str], "engine": str|None, "context_window": int|None}.
     """
     root = base_url.rstrip("/")
     models_url = root + "/models" if root.endswith("/v1") else root + "/v1/models"
@@ -230,19 +275,66 @@ def check_openai_endpoint(base_url, timeout=10):
             status = getattr(r, "status", 200)
             if status >= 400:
                 raise RuntimeError(f"Endpoint {models_url} returned HTTP {status}.")
+            server_header = r.headers.get("Server", "") if getattr(r, "headers", None) else ""
             raw = r.read(256 * 1024)
     except RuntimeError:
         raise
     except Exception as e:
         raise RuntimeError(f"Preflight failed: could not reach {models_url} ({type(e).__name__}: {e}). Check that your inference server is running and --base-url is correct.") from e
-    model_ids = []
+
+    items = []
     try:
         payload = json.loads(raw.decode("utf-8"))
         if isinstance(payload, dict) and isinstance(payload.get("data"), list):
-            model_ids = [str(item["id"]).strip() for item in payload["data"] if isinstance(item, dict) and item.get("id")]
+            items = [x for x in payload["data"] if isinstance(x, dict) and x.get("id")]
     except (ValueError, UnicodeDecodeError):
         pass
-    return models_url, model_ids
+
+    # Prefer models explicitly marked loaded (e.g. llama-swap / LM Studio).
+    items.sort(key=lambda x: 0 if isinstance(x.get("status"), dict) and x["status"].get("value") == "loaded" else 1)
+    model_ids = [str(x["id"]).strip() for x in items]
+    primary = items[0] if items else {}
+    return {
+        "url": models_url,
+        "model_ids": model_ids,
+        "engine": _infer_engine(primary, server_header) if primary or server_header else None,
+        "context_window": _infer_context_window(primary) if primary else None,
+    }
+
+
+def check_openai_endpoint(base_url, timeout=10):
+    """Fast preflight check that returns (models_url, model_ids)."""
+    info = inspect_openai_endpoint(base_url, timeout=timeout)
+    return info["url"], info["model_ids"]
+
+
+def search_hf_models(query, limit=3, timeout=10):
+    """Search Hugging Face for matching org/model repo IDs from a local model alias."""
+    import urllib.parse
+    q = (query or "").strip()
+    if not q:
+        return []
+    # Strip trailing file extensions or quant tags that hurt HF search recall.
+    cleaned = re.sub(r"\.(gguf|safetensors|bin)$", "", q, flags=re.IGNORECASE)
+    url = "https://huggingface.co/api/models?" + urllib.parse.urlencode({
+        "search": cleaned,
+        "sort": "downloads",
+        "direction": "-1",
+        "limit": limit,
+    })
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            data = json.load(r)
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data:
+        rid = str(item.get("id") or "").strip() if isinstance(item, dict) else ""
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+", rid):
+            out.append(rid)
+    return out[:limit]
 
 
 def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5):

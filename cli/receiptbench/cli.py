@@ -50,9 +50,11 @@ def _prompt_value(label, default="", choices=None, ask=input):
 
 
 def _fill_run_args(args, ask=input, interactive=None):
-    """Auto-discover local server + served model, then prompt interactively only for missing fields."""
+    """Auto-discover local server, served model, engine, context window, and HF suggestions; prompt only for gaps."""
     is_tty = sys.stdin.isatty() if interactive is None else interactive
     detected_models = []
+    detected_engine = None
+    detected_ctx = None
 
     if not args.base_url:
         if not args.dry_run:
@@ -68,16 +70,34 @@ def _fill_run_args(args, ask=input, interactive=None):
 
     if not args.dry_run:
         try:
-            _, model_ids = capture.check_openai_endpoint(args.base_url)
-            if model_ids:
-                detected_models = model_ids
+            info = capture.inspect_openai_endpoint(args.base_url)
+            if info["model_ids"]:
+                detected_models = info["model_ids"]
+            detected_engine = info.get("engine")
+            detected_ctx = info.get("context_window")
         except RuntimeError as e:
             sys.exit(str(e))
+
+    if not getattr(args, "context_window", None) and detected_ctx:
+        args.context_window = detected_ctx
+        print(f"Auto-detected --context-window {detected_ctx} from /v1/models", file=sys.stderr)
 
     default_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
     if not args.model_repo:
         if is_tty:
-            args.model_repo = _prompt_value("Hugging Face model repo (org/model)", default=default_repo, ask=ask)
+            suggestions = []
+            if not default_repo and detected_models:
+                suggestions = capture.search_hf_models(detected_models[0], limit=3)
+                if suggestions:
+                    default_repo = suggestions[0]
+                    print(f"Top Hugging Face matches for '{detected_models[0]}':", file=sys.stderr)
+                    for idx, rid in enumerate(suggestions, 1):
+                        print(f"  [{idx}] {rid}", file=sys.stderr)
+            picked = _prompt_value("Hugging Face model repo (org/model, or 1-3)", default=default_repo, ask=ask)
+            if picked.isdigit() and 1 <= int(picked) <= len(suggestions):
+                args.model_repo = suggestions[int(picked) - 1]
+            else:
+                args.model_repo = picked
         elif default_repo:
             args.model_repo = default_repo
             print(f"Auto-selected --model-repo {default_repo} from /v1/models", file=sys.stderr)
@@ -89,7 +109,10 @@ def _fill_run_args(args, ask=input, interactive=None):
         print(f"Auto-detected --served-model {args.served_model} from /v1/models", file=sys.stderr)
 
     if not args.engine:
-        if is_tty:
+        if detected_engine and detected_engine in ENGINES:
+            args.engine = detected_engine
+            print(f"Auto-detected --engine {detected_engine} from /v1/models", file=sys.stderr)
+        elif is_tty:
             args.engine = _prompt_value("Engine", default="vllm", choices=ENGINES, ask=ask)
         else:
             sys.exit("Missing --engine (" + ", ".join(ENGINES) + ").")
