@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b0d10;
+  --color-panel: #12151a;
+  --color-panel2: #1a1e25;
+  --color-line: #2c323c;
+  --color-ink: #f5f5f2;
+  --color-muted: #a6adb8;
+  --color-amber: #ffb224;
+  --color-blue: #6cb6ff;
+  --color-green: #56d364;
+  --color-purple: #c297ff;
+  --color-red: #ff7b72;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.55;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-amber);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-amber px-5 font-semibold text-bg transition-colors hover:bg-[#ffc457];
+  }
+  .btn-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-panel2 px-4 font-semibold text-ink transition-colors hover:border-muted;
+  }
+  .chip {
+    @apply inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-panel2 px-3.5 text-sm font-medium text-ink transition-colors hover:border-muted;
+  }
+  .chip[aria-pressed="true"] {
+    @apply border-amber bg-amber/15 text-ink;
+  }
+  .link-button {
+    @apply inline-flex min-h-11 items-center gap-2 font-semibold text-blue underline-offset-4 hover:underline;
+  }
+  .th {
+    @apply whitespace-nowrap border-b border-line px-3 py-2.5 text-left text-[13px] font-semibold text-muted;
+  }
+  .td {
+    @apply whitespace-nowrap border-b border-line px-3 py-3;
+  }
+  .card {
+    @apply min-w-0 rounded-xl border border-line bg-panel p-5;
+  }
+  .prose-link {
+    @apply font-medium text-blue underline underline-offset-4;
+  }
+  .disclosure > summary {
+    @apply inline-flex min-h-11 cursor-pointer list-none items-center gap-2 font-semibold text-blue underline-offset-4 hover:underline;
+  }
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+  .disclosure > summary::before {
+    content: "▸";
+  }
+  .disclosure[open] > summary::before {
+    content: "▾";
+  }
+}
