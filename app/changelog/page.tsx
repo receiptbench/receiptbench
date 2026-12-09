@@ -1,54 +1,205 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ChangelogTimeline, type ChangelogEntry } from "@/components/ChangelogInteractive";
+import { Icon } from "@/components/Icon";
+import { HARNESSES } from "@/lib/harnesses";
+import { HARDWARE } from "@/lib/hardware";
+import { CLI_REF, SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Changelog" };
 
-const ENTRIES = [
+const ENTRIES: ChangelogEntry[] = [
+  {
+    id: "v0-2-4",
+    version: "cli-v0.2.4 · Site",
+    date: "2026-12-09",
+    title: "Full site instrument redesign & CLI progress banners",
+    scopes: ["site", "cli", "standard"],
+    items: [
+      {
+        scope: "site",
+        text: "Upgraded /about, /standard, /credits, /compare, and /changelog to match the workbench receipt aesthetic with Maker/Spec/Attribution receipts, interactive trust ladder, live redact.py privacy scrubber, tolerance pass-band simulator, searchable schema explorer, and 1-click Reddit Markdown compare export.",
+      },
+      {
+        scope: "cli",
+        text: "Added upfront run-time expectation (~10 to 25 min depending on rig speed, 3s preflight) on /submit and step-by-step [1/4] through [4/4] elapsed-time progress banners in the CLI.",
+      },
+      {
+        scope: "standard",
+        text: "Updated the result schema reference to list all 34 hardware classes + custom and ExLlama / Ollama engines, and surfaced all 7 threat-model checks upfront.",
+      },
+    ],
+  },
+  {
+    id: "v0-2-3",
+    version: "cli-v0.2.3",
+    date: "2026-12-09",
+    title: "Deep local auto-detection & RTX 4070 Ti / 5070 Ti classes",
+    scopes: ["cli", "site"],
+    items: [
+      {
+        scope: "cli",
+        text: "Discovers custom local ports automatically (such as llama-swap on :8091), parses GGUF binary headers and filename/Ollama/SGLang quant strings, detects spec_decoding, and extracts allowlisted KV-cache and flash-attn launch flags.",
+      },
+      {
+        scope: "cli",
+        text: "Added dedicated rtx-4070-ti and rtx-5070-ti hardware classes (34 named classes + custom fallback).",
+      },
+      {
+        scope: "site",
+        text: "Leaderboard, run detail, and compare pages now display the actual detected GPU name for custom rigs instead of a generic label.",
+      },
+    ],
+  },
+  {
+    id: "v0-2-2",
+    version: "cli-v0.2.2",
+    date: "2026-12-09",
+    title: "PyPI one-liner & 1-Enter Hugging Face model resolution",
+    scopes: ["cli", "site"],
+    items: [
+      {
+        scope: "cli",
+        text: "Published receiptbench to PyPI so users can run a single short uvx command without git+https URLs.",
+      },
+      {
+        scope: "cli",
+        text: "Auto-detects engine and context window from /v1/models (including llama-swap and llama-server) and offers 1-Enter Hugging Face repo suggestions from served model names.",
+      },
+      {
+        scope: "site",
+        text: "Switched /submit copy-paste commands and coding-agent prompt templates to uvx --from \"receiptbench[hub]\".",
+      },
+    ],
+  },
   {
     id: "v0-2-1",
+    version: "cli-v0.2.1",
     date: "2026-12-09",
-    title: "Multi-GPU, AMD, Windows & Engine Coverage (CLI v0.2.1)",
+    title: "Multi-GPU, AMD, Windows & Engine Coverage",
+    scopes: ["cli", "standard"],
     items: [
-      "Expanded hardware coverage from 12 to 33 classes: multi-GPU RTX 3090/4090/5090 (2x, 4x), RTX 4080/5080, A6000/6000 Ada/L40S/H100, Apple Silicon M1–M4 Ultra, AMD Strix Halo / RX 7900 XTX (1x, 2x) / MI300X, plus a custom rig fallback so no local rig is rejected.",
-      "Added first-class ExLlama and Ollama engine support across the CLI, validator, and leaderboard.",
-      "Cross-platform telemetry: Windows netstat idle-port proof, ROCm clock capture, and OS-aware validation so Windows RTX and AMD rigs pass cleanly without POSIX-only tools.",
+      {
+        scope: "standard",
+        text: "Expanded hardware coverage from 12 to 33 classes: multi-GPU RTX 3090/4090/5090 (2x, 4x), RTX 4080/5080, A6000/6000 Ada/L40S/H100, Apple Silicon M1 through M4 Ultra, AMD Strix Halo / RX 7900 XTX (1x, 2x) / MI300X, plus a custom rig fallback.",
+      },
+      {
+        scope: "cli",
+        text: "Added first-class ExLlama and Ollama engine support across the CLI, validator, and leaderboard.",
+      },
+      {
+        scope: "cli",
+        text: "Cross-platform telemetry: Windows netstat idle-port proof, ROCm clock capture, and OS-aware validation so Windows RTX and AMD rigs pass cleanly.",
+      },
     ],
   },
   {
     id: "v0-2-0",
+    version: "cli-v0.2.0 · Site",
     date: "2026-12-09",
-    title: "Workbench, zero-form CLI, and CLI v0.2.0",
+    title: "Hardware-first workbench & zero-form CLI",
+    scopes: ["site", "cli"],
     items: [
-      "Hardware-first leaderboard workbench: dropped the 220px podium so the table sits above the fold, renamed Quality to Tool-Eval, added a Speed vs. Tool-Eval Frontier chart toggle, an In-review queue indicator, and a 1-click Thermal Receipt drawer with signed JSON and .rbz downloads.",
-      "Zero-form submission on /submit and CLI v0.2.0: auto-detects common local OpenAI-compatible ports, served model IDs, and Hugging Face HEAD revisions, adds fast /v1/models preflight, fixes Windows venv execution, and prints a Reddit-ready Markdown receipt.",
-      "Run detail polish: apples-to-apples same-rig deltas, 10% repeat pass threshold aligned with the standard, Signed JSON / Verify .rbz / Share Markdown tabs, and fixed multiline reproduce commands.",
+      {
+        scope: "site",
+        text: "Hardware-first leaderboard workbench: dropped the empty 220px podium, renamed Quality to Tool-Eval, added a Speed vs. Tool-Eval Frontier chart toggle, an In-review queue indicator, and a 1-click Thermal Receipt drawer with signed JSON and .rbz downloads.",
+      },
+      {
+        scope: "cli",
+        text: "Zero-form submission on /submit and CLI v0.2.0: auto-detects common local ports, served model IDs, and Hugging Face HEAD revisions, adds fast /v1/models preflight, fixes Windows venv execution, and prints a Reddit-ready Markdown receipt.",
+      },
+      {
+        scope: "site",
+        text: "Run detail polish: same-rig deltas, 10% repeat pass threshold aligned with the standard, Signed JSON / Verify .rbz / Share Markdown tabs, and fixed multiline reproduce commands.",
+      },
     ],
   },
   {
     id: "v0-1-0",
+    version: "v0.1.0",
     date: "2026-12-09",
     title: "Launch: ReceiptBench v0.1 preview",
+    scopes: ["standard", "site", "cli"],
     items: [
-      "Leaderboard with dropdown filters, a podium for the top 3, and sortable C1, C4, TTFT and Quality columns. Default sort is C1.",
-      "Ladder: Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up, after a maintainer promotes them.",
-      "Signed bundles from the receiptbench CLI, checked against pinned sparklab and tool-eval-bench commits.",
-      "Run pages with a receipt block, a share card and a compare page.",
+      {
+        scope: "site",
+        text: "Initial leaderboard with hardware/engine filters, sortable C1, C4, TTFT, and quality columns, run receipt pages, share cards, and side-by-side compare.",
+      },
+      {
+        scope: "standard",
+        text: "Established the 4-stage ladder (Submitted, Harness-valid, Verified, Reference) and pinned sparklab + tool-eval-bench commits.",
+      },
+      {
+        scope: "cli",
+        text: "First ed25519-signed .rbz bundle runner and Hugging Face PR submission flow.",
+      },
     ],
   },
 ];
 
-export default function Changelog() {
+function ReceiptRow({ k, v }: { k: string; v: string }) {
   return (
-    <article className="mx-auto max-w-2xl space-y-8">
-      <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">Changelog</h1>
-      {ENTRIES.map((e) => (
-        <section key={e.id} aria-labelledby={"c-" + e.id}>
-          <p className="font-mono text-sm text-muted"><time dateTime={e.date}>{e.date}</time></p>
-          <h2 id={"c-" + e.id} className="mt-1 text-xl font-semibold">{e.title}</h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-muted">
-            {e.items.map((i) => <li key={i}>{i}</li>)}
-          </ul>
-        </section>
-      ))}
+    <div className="leader">
+      <dt>{k}</dt>
+      <dd>{v}</dd>
+    </div>
+  );
+}
+
+export default function Changelog() {
+  const hwCount = Object.keys(HARDWARE).length;
+
+  return (
+    <article className="space-y-12 pb-6">
+      {/* Asymmetric Split Hero + Release Receipt */}
+      <header className="grid items-start gap-8 lg:grid-cols-12">
+        <div className="about-rise space-y-5 lg:col-span-7">
+          <p className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-gold">
+            <Icon name="history" size={14} />
+            Release Log · ReceiptBench
+          </p>
+          <h1 className="text-[30px] font-bold leading-[1.1] tracking-[-0.025em] text-ink sm:text-[42px]">
+            Changelog
+          </h1>
+          <p className="max-w-prose text-lg leading-relaxed text-muted">
+            Every change to the ReceiptBench CLI, website, and benchmark standard. Filter by area to track what affects your runs.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link href="/submit" className="btn-primary">
+              <Icon name="upload" size={16} />
+              Submit a run
+            </Link>
+            <a href={`${SITE.repo}/releases`} target="_blank" rel="noreferrer" className="btn-secondary">
+              <Icon name="github" size={16} />
+              GitHub releases
+            </a>
+          </div>
+        </div>
+
+        <aside aria-label="Current release receipt" className="about-rise about-delay-1 lg:col-span-5">
+          <div className="paper">
+            <p className="paper-head">RELEASE RECEIPT</p>
+            <hr className="paper-rule" />
+            <dl className="space-y-1">
+              <ReceiptRow k="Current CLI" v={CLI_REF} />
+              <ReceiptRow k="Spec version" v="v0.1" />
+              <ReceiptRow k="Milestones" v={`${ENTRIES.length} shipped`} />
+              <ReceiptRow k="Hardware tiers" v={`${hwCount - 1} classes + custom`} />
+            </dl>
+            <hr className="paper-rule" />
+            <dl className="space-y-1">
+              {HARNESSES.map((h) => (
+                <ReceiptRow key={h.name} k={h.name} v={h.commit.slice(0, 7)} />
+              ))}
+            </dl>
+          </div>
+        </aside>
+      </header>
+
+      <section aria-label="Release timeline" className="about-rise about-delay-2">
+        <ChangelogTimeline entries={ENTRIES} />
+      </section>
     </article>
   );
 }
