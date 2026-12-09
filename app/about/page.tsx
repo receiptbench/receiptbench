@@ -19,7 +19,7 @@ export default function About() {
     <article className="mx-auto max-w-2xl space-y-8">
       <WhyThisExists headingLevel="h1" />
       <p className="text-muted">
-        The ladder is Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up (a full Tier 2 harness run). Verified means a different account re-ran it within tolerance (5% throughput, 10% time to first token, 1.5 quality points). There is no automated verification yet: a maintainer records it by hand, and hardware identity is not checked.
+        The ladder is Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up (a full Tier 2 harness run). Verified means a different account re-ran it within tolerance (5% throughput, 10% time to first token, 1.5 Tool-Eval points). There is no automated verification yet: a maintainer records it by hand, and hardware identity is not checked.
       </p>
       <section aria-labelledby="cli" className="space-y-3">
         <h2 id="cli" className="text-xl font-semibold">What the CLI does on your machine</h2>

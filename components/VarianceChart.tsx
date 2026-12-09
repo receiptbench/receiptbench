@@ -10,22 +10,31 @@ export function VarianceChart({ series }: { series: Series[] }) {
     const mean = s.values.reduce((a, b) => a + b, 0) / s.values.length;
     return { ...s, dev: s.values.map((v) => (mean ? ((v - mean) / mean) * 100 : 0)) };
   });
-  const limit = Math.max(6, Math.ceil(Math.max(...devs.flatMap((d) => d.dev.map(Math.abs)))) + 1);
+  const limit = Math.max(10, Math.ceil(Math.max(...devs.flatMap((d) => d.dev.map(Math.abs)))) + 2);
   const W = 360, H = 200, padL = 44, padR = 10, padT = 16, padB = 30;
   const y = (v: number) => padT + ((limit - v) / (2 * limit)) * (H - padT - padB);
   const colW = (W - padL - padR) / devs.length;
   const worst = Math.max(...usable.map((s) => spreadPct(s.values) ?? 0));
-  const inside = worst <= 0.05;
-  const summary = `Each dot is one repeat, shown as percent off the average. Largest spread ${(worst * 100).toFixed(1)} percent, ${inside ? "inside" : "outside"} the 5 percent band.`;
+  const tight = worst <= 0.05;
+  const withinLimit = worst <= 0.1;
+  const repeatCount = Math.max(...usable.map((u) => u.values.length));
+  const summary = `Each dot is one repeat, shown as percent off the average. Largest spread ${(worst * 100).toFixed(1)} percent, ${withinLimit ? "within" : "over"} the 10 percent repeat limit.`;
 
   return (
     <figure>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={summary}>
-        <rect x={padL} y={y(5)} width={W - padL - padR} height={y(-5) - y(5)} fill={inside ? "var(--good-tint)" : "var(--bad-tint)"} />
-        {[-5, 0, 5].map((t) => (
+        <rect x={padL} y={y(5)} width={W - padL - padR} height={y(-5) - y(5)} fill={withinLimit ? "var(--good-tint)" : "var(--bad-tint)"} />
+        {[-10, -5, 0, 5, 10].filter((t) => Math.abs(t) <= limit).map((t) => (
           <g key={t}>
-            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke={t === 0 ? "var(--muted)" : "var(--line-strong)"} strokeDasharray={t === 0 ? undefined : "4 4"} />
-            <text x={padL - 6} y={y(t) + 4} textAnchor="end" fontSize="12" fill="var(--muted)" className="font-mono">{(t > 0 ? "+" : "") + t + "%"}</text>
+            <line
+              x1={padL}
+              x2={W - padR}
+              y1={y(t)}
+              y2={y(t)}
+              stroke={t === 0 ? "var(--muted)" : Math.abs(t) === 10 ? "var(--line-strong)" : "var(--line)"}
+              strokeDasharray={t === 0 ? undefined : "4 4"}
+            />
+            <text x={padL - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)" className="font-mono">{(t > 0 ? "+" : "") + t + "%"}</text>
           </g>
         ))}
         {devs.map((s, i) => {
@@ -42,11 +51,15 @@ export function VarianceChart({ series }: { series: Series[] }) {
         })}
       </svg>
       <figcaption className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        <span className={"delta " + (inside ? "delta-good" : "delta-bad")}>
-          <Icon name={inside ? "check" : "triangle-alert"} size={12} />
-          {inside ? "All " + Math.max(...usable.map((u) => u.values.length)) + " repeats within ±5%" : "Repeats spread over ±5%, flagged"}
+        <span className={"delta " + (withinLimit ? "delta-good" : "delta-bad")}>
+          <Icon name={withinLimit ? "check" : "triangle-alert"} size={12} />
+          {tight
+            ? `All ${repeatCount} repeats tight (<= 5% spread)`
+            : withinLimit
+              ? `All ${repeatCount} repeats within 10% pass limit`
+              : "Repeat spread over 10% limit"}
         </span>
-        <span className="text-muted">Largest spread {(worst * 100).toFixed(1)}%</span>
+        <span className="text-muted">Max spread {(worst * 100).toFixed(1)}% (standard allows &lt;= 10%)</span>
       </figcaption>
       <details className="disclosure mt-3">
         <summary>Show repeat values as a table</summary>

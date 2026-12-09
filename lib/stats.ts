@@ -16,17 +16,16 @@ type Field = keyof Run["metrics"];
 const vals = (runs: Run[], f: Field) => runs.map((r) => r.metrics[f]).filter((v): v is number => typeof v === "number");
 
 /**
- * Reference for a delta: the median of other ranked runs on the same rig class when there are at least 3,
- * otherwise the median of all other ranked runs. The label always says which.
+ * Reference for a delta: strictly same-hardware median when at least 2 other ranked runs exist on that rig class
+ * (3+ total runs on that rig). Never fakes cross-hardware deltas across different GPU/Mac tiers.
  */
 export function reference(run: Run, pool: Run[], f: Field) {
-  const others = pool.filter((r) => r.run_id !== run.run_id);
-  const rig = others.filter((r) => r.hardware.hardware_class === run.hardware.hardware_class);
-  const rigVals = vals(rig, f);
-  if (rigVals.length >= 3) return { value: median(rigVals), label: "vs " + hardwareLabel(run.hardware.hardware_class) + " median" };
-  const all = vals(others, f);
-  if (all.length) return { value: median(all), label: "vs all runs" };
-  return { value: null, label: "no other runs yet" };
+  const hw = hardwareLabel(run.hardware.hardware_class);
+  const others = pool.filter((r) => r.run_id !== run.run_id && r.hardware.hardware_class === run.hardware.hardware_class);
+  const rigVals = vals(others, f);
+  if (rigVals.length >= 2) return { value: median(rigVals), label: "vs " + hw + " median" };
+  if (rigVals.length === 1) return { value: null, label: "2 runs on " + hw + " (median at 3+)" };
+  return { value: null, label: "First ranked run on " + hw };
 }
 
 /** Signed percent change, toned by direction. Under 3% is inside repeat noise and stays neutral. */
@@ -41,8 +40,10 @@ export function delta(v: number | null | undefined, ref: number | null | undefin
   return { pct, text, tone, icon: icon as "minus" | "trending-up" | "trending-down" };
 }
 
+/** Min/max range scoped strictly to the same hardware class so dots compare apples-to-apples. */
 export function range(run: Run, pool: Run[], f: Field) {
-  const all = vals([...pool.filter((r) => r.run_id !== run.run_id), run], f);
+  const sameRig = pool.filter((r) => r.run_id !== run.run_id && r.hardware.hardware_class === run.hardware.hardware_class);
+  const all = vals([...sameRig, run], f);
   if (all.length < 2) return null;
   return { min: Math.min(...all), max: Math.max(...all) };
 }
