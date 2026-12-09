@@ -637,7 +637,8 @@ kbd,
   .quickpick + .quickpick { border-left: 0; }
   .quickpick:first-child { border-radius: 10px 0 0 10px; }
   .quickpick:last-child { border-radius: 0 10px 10px 0; }
-  .quickpick[aria-pressed="true"] {
+  .quickpick[aria-pressed="true"],
+  .quickpick[data-active="true"] {
     border-color: var(--gold);
     background: var(--gold-soft);
     position: relative;
@@ -802,7 +803,8 @@ kbd,
   .opt-count { font-size: 12px; }
 
   /* Quick picks: second row, not sticky */
-  .quickpicks { margin-top: 8px; scroll-snap-type: x proximity; }
+  .quickpicks { margin-top: 8px; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .quickpicks::-webkit-scrollbar { display: none; }
   .quickpick { scroll-snap-align: start; font-weight: 600; }
   @media (max-width: 767px) {
     .quickpicks {
@@ -867,7 +869,17 @@ kbd,
     padding: 12px 16px;
     transition: transform 150ms ease;
   }
-  .place-1 .podium-card { height: 200px; border-top-color: var(--metal-gold); box-shadow: 0 0 28px -6px color-mix(in srgb, var(--metal-gold) 45%, transparent); }
+  .place-1 .podium-card { height: 200px; border-top-color: var(--metal-gold); background: color-mix(in srgb, var(--metal-gold) 5%, var(--panel)); }
+  .podium-partial {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .podium-partial .podium-slot { grid-column: auto; grid-row: auto; }
+  .podium-partial .place-1 .podium-card { height: 184px; }
   .place-3 .podium-card { border-top-color: var(--metal-bronze); }
   .podium-card.podium-empty-slot { align-items: flex-start; justify-content: center; gap: 4px; border: 1px dashed var(--line-strong); box-shadow: none; background: transparent; }
   .podium-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1016,7 +1028,139 @@ kbd,
   .rank-tile-plain { background: var(--panel2); color: var(--ink); }
   .social-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--muted); }
   .social-btn:hover { color: var(--ink); background: var(--panel2); }
-  @media (pointer: coarse) { .social-btn { width: 44px; height: 44px; } }
+  .social-pill {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--panel);
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .social-pill:hover { border-color: var(--gold); background: var(--panel2); }
+  @media (pointer: coarse) { .social-btn { width: 44px; height: 44px; } .social-pill { min-height: 44px; } }
+
+  /* Receipt Inspector slide-over drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    justify-content: flex-end;
+    background: rgb(0 0 0 / 0.65);
+  }
+  .drawer {
+    display: flex;
+    width: min(100%, 560px);
+    height: 100dvh;
+    flex-direction: column;
+    border-left: 1px solid var(--line-strong);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .drawer-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding: 16px 20px;
+  }
+  .drawer-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 16px 20px;
+  }
+  .drawer-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    border-top: 1px solid var(--line);
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    background: var(--panel);
+  }
+  .drawer-json {
+    max-height: 42dvh;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    padding: 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--ink);
+  }
+  .quant-chip {
+    display: inline-flex;
+    min-height: 30px;
+    min-width: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--panel2);
+    padding: 0 10px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .quant-chip:hover { border-color: var(--muted); }
+  .quant-chip[data-active="true"] {
+    border-color: var(--gold);
+    background: var(--gold-soft);
+    color: var(--gold-text);
+  }
+  .drawer-tab { min-height: 38px; }
+  @media (max-width: 1023px), (pointer: coarse) {
+    .quant-chip { min-height: 44px; min-width: 44px; padding: 0 12px; }
+    .drawer-tab { min-height: 44px; }
+    .social-pill { min-height: 44px; }
+    input, select { min-height: 44px; }
+  }
+  .agent-preview {
+    min-height: 240px;
+    max-height: 420px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    padding: 12px 14px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+  .text-good { color: var(--good); }
+  .cmd-flag { color: var(--muted); }
+  .cmd-val { color: var(--good); font-weight: 600; }
+  .req-pill {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--panel2);
+    padding: 2px 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .pin-chip {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    padding: 1px 8px;
+  }
   .printing { opacity: 0; animation: rb-show 0s linear 300ms forwards; }
   @keyframes rb-show { to { opacity: 1; } }
 }
@@ -1160,21 +1304,21 @@ kbd,
   .lb-table:not(.lb-dense) .c-metric { width: 9.4%; }
   .lb-table:not(.lb-dense) .c-compare { width: 9.2%; }
 }
-/* N2 (v7): at 1024-1234 the metric columns were too narrow, so the header info icons touched the next label. Give them 11% */
+/* N2 (v7): at 1024-1234 leave room for both metric info icons and Inspect + Compare actions */
 @media (min-width: 1024px) and (max-width: 1234px) {
-  .lb-table:not(.lb-dense) .c-model { width: 17%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 14.5%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 14.5%; }
-  .lb-table:not(.lb-dense) .c-metric { width: 11%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 9%; }
+  .lb-table:not(.lb-dense) .c-model { width: 16%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 13%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 13%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 10.5%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 14%; }
 }
 @media (min-width: 1235px) {
-  .lb-table:not(.lb-dense) .c-model { width: 20.1%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 12.1%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 13.4%; }
-  .lb-table:not(.lb-dense) .c-engine { width: 13.1%; }
+  .lb-table:not(.lb-dense) .c-model { width: 18.6%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 11.6%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 12.6%; }
+  .lb-table:not(.lb-dense) .c-engine { width: 12.6%; }
   .lb-table:not(.lb-dense) .c-metric { width: 7.7%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 7%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 11.8%; }
 }
 /* S3: phones and tablets. Harness pins flow inline with the other meta items; rows are 32px visually, the 44px tap area is a pseudo element */
 @media (max-width: 1023px) {
