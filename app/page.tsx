@@ -35,6 +35,14 @@ export default async function Home() {
           <Leaderboard runs={ranked} />
         </Suspense>
       )}
+
+      <section aria-labelledby="why" className="rounded-xl border border-line bg-panel p-5 sm:p-6">
+        <h2 id="why" className="text-lg font-semibold">why this exists</h2>
+        <p className="mt-2 max-w-prose text-muted">
+          there was no standard. i kept chasing benchmarks that were always changing, so i built one that doesn&apos;t. same tools, pinned, with receipts anyone can check.
+        </p>
+        <Link href="/about" className="prose-link mt-3 inline-flex min-h-11 items-center">More about ReceiptBench</Link>
+      </section>
     </div>
   );
 }

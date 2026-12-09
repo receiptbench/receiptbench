@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__, bundle, capture, harness, retok
+from . import __version__, bundle, capture, harness, hub, retok
 from .metrics import summarize, parse_csv
 from .pins import HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
 from .util import sha256_bytes
@@ -117,11 +117,17 @@ def cmd_run(args):
     files["result.json"] = json.dumps(result, indent=2).encode()
     for name, value in prov.items():
         files[f"provenance/{name}.json"] = json.dumps(value, indent=2).encode()
+    if args.submit and not args.dry_run and not result["submitter"]:
+        hub.sign_in()
+        result["submitter"] = hub.whoami()
+        files["result.json"] = json.dumps(result, indent=2).encode()
     out_path = Path(args.out or f"receiptbench-{result['run_id'][:8]}.rbz")
     bundle.write(files, out_path, key, started)
     print(out_path)
     rep, _ = validate_members(bundle.read(out_path))
     _print_report(rep)
+    if args.submit:
+        submit_bundle(out_path, args.dataset)
 
 
 def _print_report(rep, as_json=False):
@@ -172,25 +178,21 @@ def cmd_check_dataset(args):
     sys.exit(1 if problems else 0)
 
 
-def cmd_submit(args):
-    try:
-        from huggingface_hub import HfApi
-    except ImportError:
-        sys.exit("pip install 'receiptbench[hub]' first")
-    members = bundle.read(args.bundle)
+def submit_bundle(path, dataset=hub.DATASET):
+    members = bundle.read(path)
     rep, result = validate_members(members)
     if rep.level == "rejected":
         _print_report(rep)
-        sys.exit(1)
-    commit = HfApi().upload_file(
-        path_or_fileobj=args.bundle,
-        path_in_repo=f"submissions/{result['run_id']}.rbz",
-        repo_id=args.dataset,
-        repo_type="dataset",
-        create_pr=True,
-        commit_message=f"Submit {result['model_repo']} on {result['hardware']['hardware_class']}",
-    )
-    print(commit.pr_url)
+        sys.exit("The bundle failed integrity checks, so it was not submitted.")
+    if result.get("dry_run"):
+        sys.exit("Dry-run bundles are not submitted.")
+    hub.sign_in()
+    url = hub.open_submission_pr(path, result["run_id"], f"Submit {result['model_repo']} on {result['hardware']['hardware_class']}", dataset)
+    print(f"Submitted as a pull request: {url}")
+
+
+def cmd_submit(args):
+    submit_bundle(Path(args.bundle), args.dataset)
 
 
 def main(argv=None):
@@ -229,6 +231,8 @@ def main(argv=None):
     r.add_argument("--out")
     r.add_argument("--key")
     r.add_argument("--dry-run", action="store_true", help="fetch harnesses and capture provenance, skip the model")
+    r.add_argument("--submit", action="store_true", help="after the run, sign in to Hugging Face and open a pull request on the results dataset")
+    r.add_argument("--dataset", default=hub.DATASET)
     r.set_defaults(fn=cmd_run)
 
     v = sub.add_parser("validate", help="check a bundle")

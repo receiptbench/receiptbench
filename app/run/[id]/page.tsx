@@ -9,7 +9,7 @@ import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, shortSha, spreadPct } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
-import { INSTALL } from "@/lib/site";
+import { UVX } from "@/lib/site";
 import type { MetricKey, Run } from "@/lib/types";
 
 export const revalidate = 600;
@@ -43,7 +43,7 @@ function reproduce(run: Run) {
     '--cooling "describe your cooling"',
   ];
   if (/^spark-[234]x$/.test(hw.hardware_class)) parts.push('--cable "type and length"');
-  return `${INSTALL}\nreceiptbench keygen\n${parts.join(" \\\n  ")}`;
+  return `${UVX} receiptbench keygen\n${UVX} ${parts.join(" \\\n  ")}`;
 }
 
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {

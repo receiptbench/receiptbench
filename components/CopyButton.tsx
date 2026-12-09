@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export function CopyButton({ text, label = "Copy command" }: { text: string; label?: string }) {
+export function CopyButton({ text, label = "Copy command", primary = false }: { text: string; label?: string; primary?: boolean }) {
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
 
   useEffect(() => {
@@ -22,11 +22,11 @@ export function CopyButton({ text, label = "Copy command" }: { text: string; lab
 
   return (
     <>
-      <button type="button" onClick={copy} className="btn-secondary">
+      <button type="button" onClick={copy} className={primary ? "btn-primary" : "btn-secondary"}>
         <span aria-hidden="true">{state === "done" ? "✓" : "⧉"}</span>
         {state === "done" ? "Copied" : label}
       </button>
-      <span role="status" className="sr-only">
+      <span role="status" aria-live="polite" className="sr-only">
         {state === "done" ? "Copied to clipboard" : state === "failed" ? "Copy failed. Select the text and copy it by hand." : ""}
       </span>
     </>

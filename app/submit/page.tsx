@@ -1,22 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Command } from "@/components/Command";
+import { CopyButton } from "@/components/CopyButton";
 import { getSubmissions } from "@/lib/data";
 import { CHECKS } from "@/lib/checks";
 import { day } from "@/lib/format";
-import { INSTALL, SITE } from "@/lib/site";
+import { RUN_SUBMIT, SITE, UVX } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Submit a run" };
 export const revalidate = 300;
 
-const RUN = `${INSTALL}
-receiptbench keygen
-receiptbench run \\
-  --base-url http://localhost:8000 \\
-  --model-repo ORG/MODEL \\
-  --revision FULL_40_CHAR_SHA \\
-  --engine vllm --quant FP8 \\
-  --cooling "describe your cooling"`;
+const RUN = RUN_SUBMIT;
+
+const AGENT_PROMPT = `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
+Follow https://github.com/receiptbench/receiptbench/blob/main/AGENTS.md exactly.
+1. Ask me for: the server URL, the HF model repo and its 40-character revision, the engine, the quant, and my cooling (and cable if this is a multi-box rig).
+2. Run: uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench run --submit ...with those values.
+3. Show me the validation checklist. If anything fails, tell me how to fix it and do not submit.
+4. When the Hugging Face sign-in code appears, stop and let me approve it in my browser. Never ask for or print tokens.
+5. Send me the pull request link.`;
 
 export default async function Submit() {
   const open = await getSubmissions();
@@ -25,14 +27,14 @@ export default async function Submit() {
       <header>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Submit a run</h1>
         <p className="mt-2 text-lg text-muted">
-          Run one command. Upload one bundle. <Link href="/standard" className="prose-link">Read the standard (spec v0.1)</Link>
+          One command runs the benchmark and opens your submission. <Link href="/standard" className="prose-link">Read the standard (spec v0.1)</Link>
         </p>
       </header>
 
       <ol className="grid gap-6 lg:grid-cols-2">
         <li className="card space-y-3">
           <h2 className="text-lg font-semibold"><span aria-hidden="true" className="mr-2 text-amber">1</span>Run one command</h2>
-          <p className="text-muted">It fetches both harnesses at their pinned commits, runs every test 3 times, captures the provenance and writes one signed bundle.</p>
+          <p className="text-muted">It fetches both harnesses at their pinned commits, runs every test 3 times, writes one signed bundle, asks you to approve a Hugging Face sign-in in your browser, and opens a pull request on the results dataset. No manual upload.</p>
           <Command text={RUN} />
           <details className="disclosure">
             <summary>What you type by hand</summary>
@@ -42,12 +44,14 @@ export default async function Submit() {
           </details>
         </li>
         <li className="card space-y-3">
-          <h2 className="text-lg font-semibold"><span aria-hidden="true" className="mr-2 text-amber">2</span>Check it, then submit it</h2>
-          <p className="text-muted">The same checks the bot runs, on your machine first. Submitting opens a pull request on the results dataset, which is published under CC-BY-4.0.</p>
-          <Command text={"receiptbench validate receiptbench-XXXX.rbz\nreceiptbench submit receiptbench-XXXX.rbz"} label="Copy commands" />
-          <p className="text-sm text-muted">
-            Submitting needs a Hugging Face login: <code className="font-mono">pip install &quot;receiptbench[hub]&quot;</code> then <code className="font-mono">hf auth login</code>.
-          </p>
+          <h2 className="text-lg font-semibold"><span aria-hidden="true" className="mr-2 text-amber">2</span>Or let your agent do it</h2>
+          <p className="text-muted">Copy this prompt into Claude Code, Codex or Hermes. Agents follow the same steps in <a href="https://github.com/receiptbench/receiptbench/blob/main/AGENTS.md" className="prose-link">AGENTS.md</a> and get no special path: the validator still checks the signed bundle.</p>
+          <CopyButton text={AGENT_PROMPT} label="Have your agent do it" primary />
+          <details className="disclosure">
+            <summary>Prefer to submit a bundle by hand?</summary>
+            <p className="mt-2 text-muted">Check a bundle you already made, then open the pull request yourself. The results dataset is published under CC-BY-4.0.</p>
+            <div className="mt-3"><Command text={UVX + " receiptbench validate receiptbench-XXXX.rbz\n" + UVX + " receiptbench submit receiptbench-XXXX.rbz"} label="Copy commands" /></div>
+          </details>
         </li>
       </ol>
 

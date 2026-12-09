@@ -44,6 +44,7 @@ const NAV = [
   { href: "/", label: "Leaderboard" },
   { href: "/standard", label: "Standard" },
   { href: "/credits", label: "Credits" },
+  { href: "/about", label: "About" },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
