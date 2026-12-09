@@ -4,9 +4,9 @@ export function Metric({ label, value, unit, note }: { label: string; value: str
       <dt className="text-sm text-muted">{label}</dt>
       <dd className="mt-1">
         {value === null ? (
-          <span className="text-2xl font-semibold text-muted">n/a</span>
+          <span className="text-[28px] font-semibold text-muted">n/a</span>
         ) : (
-          <span className="font-mono text-2xl font-semibold text-ink">
+          <span className="font-mono text-[28px] font-semibold text-ink">
             {value}
             {unit ? <span className="ml-1 text-sm font-normal text-muted">{unit}</span> : null}
           </span>

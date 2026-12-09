@@ -7,7 +7,7 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 Nothing to install ahead of time. `uvx` fetches the CLI from git:
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench --version
+uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli" receiptbench --version
 ```
 
 ## 2. Collect the inputs
@@ -24,7 +24,7 @@ Never ask for, read or print tokens or keys.
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench run --submit \
+uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --revision FULL_40_CHAR_SHA \
@@ -47,5 +47,5 @@ If the checklist shows a failed check, report it with its fix. Do not submit a b
 To submit a bundle made earlier:
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.1.0#subdirectory=cli" receiptbench submit receiptbench-XXXX.rbz
 ```

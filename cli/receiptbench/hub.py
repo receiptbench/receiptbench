@@ -1,7 +1,17 @@
+import json
 import sys
 
-DATASET = "receiptbench/results"
-GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench#subdirectory=cli"
+PROD = "receiptbench/results"
+TEST = "receiptbench/results-test"
+DATASET = PROD
+RUNS = "runs.jsonl"
+# The one place to bump the CLI version people install. Must be a tag or a full commit SHA, never a branch.
+CLI_REF = "cli-v0.1.0"
+GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli"
+
+
+def is_test_dataset(dataset):
+    return dataset == TEST or dataset.endswith("-test")
 
 
 def _hub():
@@ -15,6 +25,8 @@ def _hub():
 def sign_in():
     hub = _hub()
     if hub.get_token():
+        name = whoami()
+        print(f"Using your saved Hugging Face sign-in: {name or 'unknown account'}. Run 'hf auth logout' first to use another account.", file=sys.stderr)
         return
     print("Sign in to Hugging Face to submit. Your browser will show a short code to approve.", file=sys.stderr)
     hub.login()
@@ -41,3 +53,23 @@ def open_submission_pr(path, run_id, message, dataset=DATASET):
         commit_message=message,
     )
     return getattr(commit, "pr_url", None) or str(commit)
+
+
+def load_rows(api, dataset, revision="main"):
+    if not api.file_exists(dataset, RUNS, repo_type="dataset", revision=revision):
+        return []
+    path = api.hf_hub_download(dataset, RUNS, repo_type="dataset", revision=revision)
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+    return rows
+
+
+def dump_rows(rows):
+    return "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows).encode()

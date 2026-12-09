@@ -39,7 +39,7 @@ function slug(s: string) {
 function SimpleTable({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-line bg-panel" tabIndex={0} role="region" aria-label={caption + " table"}>
-      <table className="w-full border-collapse text-[15px]">
+      <table className="w-full border-collapse text-base">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>{head.map((h) => <th key={h} scope="col" className="th">{h}</th>)}</tr>
@@ -61,8 +61,8 @@ export default function Standard() {
   return (
     <div className="space-y-12">
       <header>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">The standard <span className="text-muted">v0.1</span></h1>
-        <p className="mt-2 max-w-prose text-lg text-muted">A rulebook plus a harness. A run that did not pass the rulebook cannot be ranked or compared. No certified run, no rank.</p>
+        <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">The standard <span className="text-muted">v0.1</span></h1>
+        <p className="mt-2 max-w-prose text-xl text-muted">A rulebook plus a harness. A run that did not pass the rulebook cannot be ranked or compared. No certified run, no rank.</p>
       </header>
 
       <section aria-labelledby="ladder" className="space-y-4">

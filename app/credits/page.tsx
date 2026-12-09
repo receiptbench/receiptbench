@@ -17,10 +17,10 @@ function visible(row: [string, string, string, string]) {
 export default function Credits() {
   const groups = Object.entries(CREDITS).map(([name, rows]) => [name, rows.filter(visible)] as const).filter(([, rows]) => rows.length);
   return (
-    <div className="space-y-10">
+    <div className="space-y-12">
       <header>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Credits</h1>
-        <p className="mt-2 max-w-prose text-lg text-muted">ReceiptBench stands on other people&apos;s work. Both harnesses run unmodified from their own repos, pinned by commit.</p>
+        <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">Credits</h1>
+        <p className="mt-2 max-w-prose text-xl text-muted">ReceiptBench stands on other people&apos;s work. Both harnesses run unmodified from their own repos, pinned by commit.</p>
       </header>
 
       {groups.map(([name, rows]) => (
@@ -37,7 +37,7 @@ export default function Credits() {
             ))}
           </ul>
           <div className="hidden overflow-x-auto rounded-xl border border-line bg-panel md:block">
-            <table className="w-full border-collapse text-[15px]">
+            <table className="w-full border-collapse text-base">
               <caption className="sr-only">{name}</caption>
               <thead>
                 <tr>

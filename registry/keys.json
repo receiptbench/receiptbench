@@ -1,0 +1,4 @@
+{
+  "_doc": "Maintainer-pinned signing keys, by Hugging Face username (lowercase). Format: {\"users\": {\"username\": [\"signer_key_id\", ...]}}. A username listed here may only submit bundles signed by one of its listed keys. A username not listed here is trust on first use: the bot records the first key it accepts for that user in keys.json on the results dataset and then requires that key. To rotate a key, add the new key id here in a reviewed pull request.",
+  "users": {}
+}

@@ -8,11 +8,12 @@ from urllib.parse import urlparse
 
 from . import __version__, bundle, capture, harness, hub, retok
 from .metrics import summarize, parse_csv
+from .redact import redact_args
 from .pins import HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
 from .util import sha256_bytes
 from .validate import check_dataset_rows, compare, validate_members
 
-DATASET = "receiptbench/results"
+DATASET = hub.PROD
 
 
 def cmd_keygen(args):
@@ -32,6 +33,16 @@ def _tool_eval_score(path):
 
 
 def cmd_run(args):
+    submit_user = None
+    if args.submit and not args.dry_run:
+        hub.sign_in()
+        submit_user = hub.whoami()
+        if not submit_user:
+            sys.exit("Could not read your Hugging Face username, so nothing was run or uploaded.")
+        if args.submitter and args.submitter.strip().lower() != submit_user.lower():
+            sys.exit(f"--submitter {args.submitter} does not match your Hugging Face sign-in ({submit_user}). The bot only accepts bundles whose submitter is the pull request author.")
+        args.submitter = submit_user
+    args.launch_args = redact_args(args.launch_args)
     key = bundle.keygen(args.key)
     signer = bundle.key_id(bundle.raw_public(key))
     hw_class = args.hardware_class or capture.detect_hardware_class(args.nodes)
@@ -117,17 +128,13 @@ def cmd_run(args):
     files["result.json"] = json.dumps(result, indent=2).encode()
     for name, value in prov.items():
         files[f"provenance/{name}.json"] = json.dumps(value, indent=2).encode()
-    if args.submit and not args.dry_run and not result["submitter"]:
-        hub.sign_in()
-        result["submitter"] = hub.whoami()
-        files["result.json"] = json.dumps(result, indent=2).encode()
     out_path = Path(args.out or f"receiptbench-{result['run_id'][:8]}.rbz")
     bundle.write(files, out_path, key, started)
     print(out_path)
     rep, _ = validate_members(bundle.read(out_path))
     _print_report(rep)
     if args.submit:
-        submit_bundle(out_path, args.dataset)
+        submit_bundle(out_path, args.dataset, yes=args.yes)
 
 
 def _print_report(rep, as_json=False):
@@ -178,7 +185,32 @@ def cmd_check_dataset(args):
     sys.exit(1 if problems else 0)
 
 
-def submit_bundle(path, dataset=hub.DATASET, check_only=False):
+def describe_upload(members):
+    """Every file in the bundle with its size, then the full text of result.json and every provenance file."""
+    lines = ["Files in the bundle:"]
+    for name in sorted(members):
+        lines.append(f"  {name}  ({len(members[name])} bytes)")
+    for name in ["result.json"] + sorted(n for n in members if n.startswith("provenance/")):
+        if name in members:
+            lines.append("")
+            lines.append(f"----- {name} -----")
+            lines.append(members[name].decode("utf-8", errors="replace"))
+    return "\n".join(lines)
+
+
+def confirm_upload(members, dataset, yes=False, ask=input, interactive=None):
+    print("This is exactly what will be uploaded, publicly, under CC-BY-4.0:")
+    print(describe_upload(members))
+    if yes:
+        return
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    if not interactive:
+        sys.exit("Not uploaded: there is no terminal to confirm. Read the preview above, then re-run with --yes.")
+    if ask(f"Upload this bundle as a pull request on {dataset}? [y/N] ").strip().lower() not in ("y", "yes"):
+        sys.exit("Not uploaded.")
+
+
+def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
     members = bundle.read(path)
     rep, result = validate_members(members)
     if rep.level == "rejected":
@@ -192,12 +224,60 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False):
         print(f"Would open a pull request on dataset {dataset}, adding submissions/{result['run_id']}.rbz")
         return
     hub.sign_in()
+    user = hub.whoami()
+    claimed = (result.get("submitter") or "").strip()
+    if not user or claimed.lower() != user.lower():
+        sys.exit(f"This bundle names submitter {claimed or '(none)'!r} but you are signed in to Hugging Face as {user or '(unknown)'!r}. "
+                 "The bot only accepts a bundle whose submitter is the pull request author. Re-run with --submitter set to your Hugging Face username.")
+    confirm_upload(members, dataset, yes)
     url = hub.open_submission_pr(path, result["run_id"], f"Submit {result['model_repo']} on {result['hardware']['hardware_class']}", dataset)
     print(f"Submitted as a pull request: {url}")
 
 
 def cmd_submit(args):
-    submit_bundle(Path(args.bundle), args.dataset, check_only=args.check)
+    submit_bundle(Path(args.bundle), args.dataset, check_only=args.check, yes=args.yes)
+
+
+
+def delete_run(run_id, dataset, yes_prod=False, test_only=False, api=None):
+    if test_only and not hub.is_test_dataset(dataset):
+        sys.exit(f"delete-test only works on a test dataset (for example {hub.TEST}), not {dataset}.")
+    if dataset == hub.PROD and not yes_prod:
+        sys.exit(f"Refusing to delete from the production dataset {hub.PROD}. Add --yes-prod if you really mean it.")
+    api = api or hub._hub().HfApi()
+    ops_mod = hub._hub()
+    rows = hub.load_rows(api, dataset)
+    keep = [r for r in rows if r.get("run_id") != run_id]
+    path = f"submissions/{run_id}.rbz"
+    files = set(api.list_repo_files(dataset, repo_type="dataset"))
+    ops = []
+    if len(keep) != len(rows):
+        ops.append(ops_mod.CommitOperationAdd(path_in_repo=hub.RUNS, path_or_fileobj=hub.dump_rows(keep)))
+    if path in files:
+        ops.append(ops_mod.CommitOperationDelete(path_in_repo=path))
+    closed = []
+    for pr in api.get_repo_discussions(dataset, repo_type="dataset", discussion_type="pull_request", discussion_status="open"):
+        if path in api.list_repo_files(dataset, repo_type="dataset", revision=f"refs/pr/{pr.num}"):
+            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset", comment=f"Closed: run {run_id} was deleted.")
+            closed.append(pr.num)
+    if ops:
+        api.create_commit(dataset, repo_type="dataset", operations=ops, commit_message=f"Delete run {run_id}")
+    if not ops and not closed:
+        print(f"Nothing to delete: {run_id} is not in {dataset}.")
+        return False
+    print(f"Deleted {run_id} from {dataset}" + (f" and closed PR {', '.join('#' + str(n) for n in closed)}" if closed else "") + ".")
+    return True
+
+
+def cmd_admin_delete(args):
+    delete_run(args.run_id, args.dataset, yes_prod=getattr(args, "yes_prod", False), test_only=args.test_only)
+
+
+def cmd_admin_fixture(args):
+    from .fixture import make_fixture
+    result = make_fixture(Path(args.out), run_id=args.run_id, key=bundle.keygen(args.key), submitter=args.submitter)
+    print(args.out)
+    print(f"run_id {result['run_id']}")
 
 
 def main(argv=None):
@@ -231,13 +311,14 @@ def main(argv=None):
     r.add_argument("--launch-args", nargs="*", default=[])
     r.add_argument("--clock-cap-mhz", type=int)
     r.add_argument("--ambient-c", type=float)
-    r.add_argument("--submitter", default="", help="your HF username")
+    r.add_argument("--submitter", default="", help="your HF username; with --submit it must match your Hugging Face sign-in")
     r.add_argument("--notes", default="")
     r.add_argument("--out")
     r.add_argument("--key")
     r.add_argument("--dry-run", action="store_true", help="fetch harnesses and capture provenance, skip the model")
     r.add_argument("--submit", action="store_true", help="after the run, sign in to Hugging Face and open a pull request on the results dataset")
     r.add_argument("--dataset", default=hub.DATASET)
+    r.add_argument("--yes", action="store_true", help="skip the upload confirmation (the preview still prints)")
     r.set_defaults(fn=cmd_run)
 
     v = sub.add_parser("validate", help="check a bundle")
@@ -261,7 +342,26 @@ def main(argv=None):
     s.add_argument("bundle")
     s.add_argument("--dataset", default=DATASET)
     s.add_argument("--check", action="store_true", help="validate the bundle and show where it would go, without signing in or uploading")
+    s.add_argument("--yes", action="store_true", help="skip the upload confirmation (the preview still prints)")
     s.set_defaults(fn=cmd_submit)
+
+    a = sub.add_parser("admin", help="maintainer tools for the results datasets")
+    asub = a.add_subparsers(dest="admin_cmd", required=True)
+    dt = asub.add_parser("delete-test", help="remove a run row and its bundle from a test dataset")
+    dt.add_argument("run_id")
+    dt.add_argument("--dataset", default=hub.TEST)
+    dt.set_defaults(fn=cmd_admin_delete, test_only=True)
+    dr = asub.add_parser("delete-run", help="remove a run row and its bundle; refuses the production dataset without --yes-prod")
+    dr.add_argument("run_id")
+    dr.add_argument("--dataset", required=True)
+    dr.add_argument("--yes-prod", action="store_true")
+    dr.set_defaults(fn=cmd_admin_delete, test_only=False)
+    mf = asub.add_parser("make-fixture", help="write a signed test fixture bundle (test dataset only)")
+    mf.add_argument("--out", default="receiptbench-test-fixture.rbz")
+    mf.add_argument("--run-id")
+    mf.add_argument("--submitter", required=True, help="your Hugging Face username; the bot only accepts it from that account's pull request")
+    mf.add_argument("--key", help="signing key (default: your receiptbench key, created if missing)")
+    mf.set_defaults(fn=cmd_admin_fixture)
 
     args = p.parse_args(argv)
     args.fn(args)

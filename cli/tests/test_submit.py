@@ -63,7 +63,7 @@ class SubmitTests(unittest.TestCase):
         make_bundle(path, Ed25519PrivateKey.generate())
         fake = FakeHub(logged_in=True)
         with mock.patch.object(hub, "_hub", return_value=fake):
-            code, out = self.run_cli("submit", str(path))
+            code, out = self.run_cli("submit", str(path), "--yes")
         self.assertEqual(code, 0)
         self.assertEqual(fake.logins, 0)
         self.assertEqual(len(FakeApi.calls), 1)
@@ -80,7 +80,7 @@ class SubmitTests(unittest.TestCase):
         make_bundle(path, Ed25519PrivateKey.generate())
         fake = FakeHub(logged_in=False)
         with mock.patch.object(hub, "_hub", return_value=fake):
-            code, _ = self.run_cli("submit", str(path))
+            code, _ = self.run_cli("submit", str(path), "--yes")
         self.assertEqual(code, 0)
         self.assertEqual(fake.logins, 1)
         self.assertEqual(len(FakeApi.calls), 1)
@@ -101,7 +101,7 @@ class SubmitTests(unittest.TestCase):
                 t.addfile(info, io.BytesIO(data))
         fake = FakeHub(logged_in=True)
         with mock.patch.object(hub, "_hub", return_value=fake):
-            code, _ = self.run_cli("submit", str(path))
+            code, _ = self.run_cli("submit", str(path), "--yes")
         self.assertNotEqual(code, 0)
         self.assertEqual(FakeApi.calls, [])
 
@@ -111,7 +111,7 @@ class SubmitTests(unittest.TestCase):
         make_bundle(path, Ed25519PrivateKey.generate(), dry_run=True)
         fake = FakeHub(logged_in=True)
         with mock.patch.object(hub, "_hub", return_value=fake):
-            code, _ = self.run_cli("submit", str(path))
+            code, _ = self.run_cli("submit", str(path), "--yes")
         self.assertNotEqual(code, 0)
         self.assertEqual(FakeApi.calls, [])
 
@@ -126,6 +126,59 @@ class SubmitTests(unittest.TestCase):
         self.assertIn("Check only", out)
         self.assertEqual(FakeApi.calls, [])
         self.assertEqual(fake.logins, 0)
+
+
+    def _bundle(self, submitter=None):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        path = self.tmp / "b.rbz"
+        make_bundle(path, Ed25519PrivateKey.generate())
+        if submitter is not None:
+            members = bundle.read(path)
+            r = json.loads(members["result.json"])
+            r["submitter"] = submitter
+            members["result.json"] = json.dumps(r).encode()
+            path = self.tmp / "c.rbz"
+            import tarfile
+            with tarfile.open(path, "w:gz") as tar:
+                for k, v in members.items():
+                    info = tarfile.TarInfo(k)
+                    info.size = len(v)
+                    tar.addfile(info, io.BytesIO(v))
+        return path
+
+    def test_no_terminal_and_no_yes_uploads_nothing(self):
+        path = self._bundle()
+        with mock.patch.object(hub, "_hub", return_value=FakeHub(logged_in=True)), mock.patch.object(sys.stdin, "isatty", return_value=False):
+            code, out = self.run_cli("submit", str(path))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(FakeApi.calls, [])
+        self.assertIn("result.json", out)
+
+    def test_preview_shows_exact_upload_and_no_declines(self):
+        path = self._bundle()
+        members = bundle.read(path)
+        with self.assertRaises(SystemExit):
+            with redirect_stdout(io.StringIO()) as out:
+                cli.confirm_upload(members, hub.TEST, ask=lambda q: "n", interactive=True)
+        text = out.getvalue()
+        for name in members:
+            self.assertIn(name, text)
+        self.assertIn(members["result.json"].decode(), text)
+        with redirect_stdout(io.StringIO()):
+            cli.confirm_upload(members, hub.TEST, ask=lambda q: "y", interactive=True)
+
+    def test_submitter_must_match_signed_in_user(self):
+        path = self._bundle(submitter="mallory")
+        with mock.patch.object(hub, "_hub", return_value=FakeHub(logged_in=True)):
+            code, _ = self.run_cli("submit", str(path), "--yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(FakeApi.calls, [])
+
+    def test_run_submit_refuses_free_text_submitter(self):
+        with mock.patch.object(hub, "_hub", return_value=FakeHub(logged_in=True)):
+            code, _ = self.run_cli("run", "--base-url", "http://127.0.0.1:9", "--model-repo", "x/y", "--revision", "0" * 40, "--engine", "vllm", "--quant", "fp8", "--submit", "--submitter", "mallory", "--yes")
+        self.assertIn("does not match", str(code))
+        self.assertEqual(FakeApi.calls, [])
 
 
 if __name__ == "__main__":

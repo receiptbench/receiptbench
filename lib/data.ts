@@ -1,6 +1,6 @@
 import { EXAMPLE_RUNS } from "./examples";
 import { effectiveLevel } from "./levels";
-import { SITE } from "./site";
+import { datasetId, datasetUrl } from "./site";
 import type { Run, Submission } from "./types";
 
 const HF = "https://huggingface.co";
@@ -24,9 +24,8 @@ function isRun(x: unknown): x is Run {
   return !!r && typeof r.run_id === "string" && typeof r.model_repo === "string" && typeof r.submitter === "string" && !!r.hardware && !!r.software && !!r.metrics;
 }
 
-export async function getRuns(): Promise<Run[]> {
-  if (examplesEnabled()) return EXAMPLE_RUNS;
-  const res = await get(`${HF}/datasets/${SITE.dataset}/resolve/main/runs.jsonl`);
+async function getDatasetRuns(): Promise<Run[]> {
+  const res = await get(`${HF}/datasets/${datasetId()}/resolve/main/runs.jsonl`);
   if (!res) return [];
   const rows: Run[] = [];
   for (const line of (await res.text()).split("\n")) {
@@ -39,19 +38,33 @@ export async function getRuns(): Promise<Run[]> {
   return rows;
 }
 
+/** Real rows from the dataset. On Preview with examples on, the example runs are added after them. */
+export async function getRuns(): Promise<Run[]> {
+  const rows = await getDatasetRuns();
+  if (!examplesEnabled()) return rows;
+  const ids = new Set(rows.map((r) => r.run_id));
+  return [...rows, ...EXAMPLE_RUNS.filter((r) => !ids.has(r.run_id))];
+}
+
 export async function getRun(id: string) {
   return (await getRuns()).find((r) => r.run_id === id) ?? null;
 }
 
+/** Untrusted text from the Hub: no control characters, one line, capped. React escapes it on render. */
+function clip(s: unknown, max: number): string {
+  const t = String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 3).trimEnd() + "..." : t || "untitled";
+}
+
 export async function getSubmissions(): Promise<Submission[]> {
-  if (examplesEnabled()) return [];
-  const res = await get(`${HF}/api/datasets/${SITE.dataset}/discussions`);
+  const res = await get(`${HF}/api/datasets/${datasetId()}/discussions`);
   if (!res) return [];
   try {
     const data = (await res.json()) as { discussions?: { num: number; title: string; isPullRequest: boolean; status: string; createdAt: string; author?: { name?: string } }[] };
     return (data.discussions ?? [])
       .filter((d) => d.isPullRequest && d.status === "open")
-      .map((d) => ({ num: d.num, title: d.title, author: d.author?.name ?? "unknown", createdAt: d.createdAt, url: `${SITE.datasetUrl}/discussions/${d.num}` }));
+      .filter((d) => Number.isInteger(d.num) && d.num > 0)
+      .map((d) => ({ num: d.num, title: clip(d.title, 120), author: clip(d.author?.name ?? "unknown", 40), createdAt: d.createdAt, url: datasetUrl() + "/discussions/" + d.num }));
   } catch {
     return [];
   }

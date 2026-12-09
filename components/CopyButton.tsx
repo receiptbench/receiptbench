@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
 
-export function CopyButton({ text, label = "Copy command", primary = false, disabled = false, disabledHint }: { text: string; label?: string; primary?: boolean; disabled?: boolean; disabledHint?: string }) {
+/**
+ * Copy with a fixed width: the label swaps to "Copied" and the icon to a check inside the same box,
+ * and the result is announced through a polite status region.
+ */
+export function CopyButton({ text, label = "Copy command", primary = false }: { text: string; label?: string; primary?: boolean }) {
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
 
   useEffect(() => {
@@ -13,7 +17,6 @@ export function CopyButton({ text, label = "Copy command", primary = false, disa
   }, [state]);
 
   async function copy() {
-    if (disabled) return;
     try {
       await navigator.clipboard.writeText(text);
       setState("done");
@@ -22,16 +25,19 @@ export function CopyButton({ text, label = "Copy command", primary = false, disa
     }
   }
 
+  const width = Math.max(label.length, 6) + 5 + "ch";
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <button type="button" onClick={copy} aria-disabled={disabled || undefined} className={(primary ? "btn-primary" : "btn-secondary") + (disabled ? " cursor-not-allowed opacity-50" : "")}>
+    <>
+      <button type="button" onClick={copy} className={(primary ? "btn-primary" : "btn-secondary") + " copy-btn"} style={{ minWidth: width }}>
         <Icon name={state === "done" ? "check" : "copy"} />
-        {state === "done" ? "Copied" : label}
+        <span className="grid">
+          <span className="col-start-1 row-start-1" style={{ visibility: state === "done" ? "hidden" : "visible" }}>{label}</span>
+          <span className="col-start-1 row-start-1" aria-hidden="true" style={{ visibility: state === "done" ? "visible" : "hidden" }}>Copied</span>
+        </span>
       </button>
-      {disabled && disabledHint ? <span className="text-sm text-muted">{disabledHint}</span> : null}
       <span role="status" aria-live="polite" className="sr-only">
         {state === "done" ? "Copied to clipboard" : state === "failed" ? "Copy failed. Select the text and copy it by hand." : ""}
       </span>
-    </div>
+    </>
   );
 }

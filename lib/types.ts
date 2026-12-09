@@ -57,6 +57,11 @@ export type Run = {
   };
   repeat_values?: Partial<Record<MetricKey, number[]>>;
   verifications?: Verification[];
+  notes?: string;
+  bundle_path?: string;
+  bundle_sha256?: string;
+  pr?: number;
+  accepted_at?: string;
 };
 
 export type Submission = {

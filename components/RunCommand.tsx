@@ -40,7 +40,7 @@ export function RunCommand({ submit = true, initial, extra = [], keygen = false 
       <div className="grid gap-3 sm:grid-cols-2">
         {FIELDS.map((f) => (
           <div key={f.key} className="min-w-0">
-            <label htmlFor={id + f.key} className="block text-sm font-medium text-muted">
+            <label htmlFor={id + f.key} className="block text-sm font-semibold text-muted">
               {f.label}
               {f.hint ? <span className="font-normal"> ({f.hint})</span> : null}
             </label>
@@ -63,11 +63,7 @@ export function RunCommand({ submit = true, initial, extra = [], keygen = false 
           </div>
         ))}
       </div>
-      <Command
-        text={text}
-        copyable={missing.length === 0}
-        disabledHint={missing.length ? "Fill in " + missing.map((f) => f.label.toLowerCase()).join(", ") + " to copy a command that runs as is." : undefined}
-      />
+      <Command text={text} missing={missing.map((f) => f.label.toLowerCase())} />
     </div>
   );
 }

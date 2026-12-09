@@ -1,7 +1,7 @@
 import type { Level } from "./types";
 
 export const LEVELS: Record<Level, { label: string; icon: string; tier: number; meaning: string; you: string }> = {
-  submitted: { label: "Submitted", icon: "○", tier: 0, meaning: "Bundle uploaded, waiting for the bot.", you: "Upload one bundle." },
+  submitted: { label: "Submitted", icon: "○", tier: 0, meaning: "Signed bundle passed the bot checks and is public. Not ranked yet.", you: "Upload one bundle." },
   valid: { label: "Harness-valid", icon: "✓", tier: 1, meaning: "Every automated check passed. Ranked.", you: "Nothing. The bot does it." },
   verified: { label: "Verified", icon: "✓✓", tier: 2, meaning: "Someone else re-ran it and matched within tolerance.", you: "Nothing. A verifier does it." },
   reference: { label: "Reference", icon: "★", tier: 3, meaning: "Maintainers ran it on reference hardware, checked by an outside verifier.", you: "Nothing. Maintainers do it." },
