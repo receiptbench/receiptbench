@@ -38,7 +38,7 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
       </button>
       {open ? (
         <div ref={ref} id="mobile-menu" className="absolute inset-x-0 top-full border-b border-line bg-bg shadow-[var(--shadow)]">
-          <ul className="mx-auto max-w-6xl px-2 py-2">
+          <ul className="mx-auto max-w-[1392px] px-2 py-2">
             {items.map((n) => (
               <li key={n.href}>
                 <Link href={n.href} aria-current={pathname === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-medium text-ink hover:bg-panel2 aria-[current=page]:text-gold">

@@ -23,21 +23,17 @@ function fmt(v: number | null | undefined, d = 0) {
   return num(v, d) ?? "not recorded";
 }
 
-function RunPicker({ name, runs, value, other }: { name: string; runs: Run[]; value: string; other: string }) {
+function RunSelect({ name, runs, value }: { name: "a" | "b"; runs: Run[]; value: string }) {
   return (
-    <form method="get" action="/compare" className="flex flex-wrap items-end gap-2">
-      {other ? <input type="hidden" name={name === "a" ? "b" : "a"} value={other} /> : null}
-      <label className="text-sm text-muted">
-        {name === "a" ? "Run A" : "Run B"}
-        <select name={name} defaultValue={value} className="theme-select mt-1 block min-h-11">
-          <option value="">Choose a run</option>
-          {runs.map((r) => (
-            <option key={r.run_id} value={r.run_id}>{modelName(r) + " on " + hardwareLabel(r.hardware.hardware_class)}</option>
-          ))}
-        </select>
-      </label>
-      <button type="submit" className="btn-secondary">Show</button>
-    </form>
+    <label className="block min-w-0 flex-1 text-sm text-muted sm:max-w-sm">
+      {name === "a" ? "Run A" : "Run B"}
+      <select name={name} defaultValue={value} className="theme-select mt-1 block min-h-11 w-full">
+        <option value="">Choose a run</option>
+        {runs.map((r) => (
+          <option key={r.run_id} value={r.run_id}>{modelName(r) + " on " + hardwareLabel(r.hardware.hardware_class)}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -62,10 +58,11 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
       {runs.length === 0 ? (
         <p className="text-muted">No certified runs yet, so there is nothing to compare.</p>
       ) : (
-        <div className="flex flex-wrap gap-6">
-          <RunPicker name="a" runs={runs} value={a?.run_id ?? ""} other={b?.run_id ?? ""} />
-          <RunPicker name="b" runs={runs} value={b?.run_id ?? ""} other={a?.run_id ?? ""} />
-        </div>
+        <form method="get" action="/compare" className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <RunSelect name="a" runs={runs} value={a?.run_id ?? ""} />
+          <RunSelect name="b" runs={runs} value={b?.run_id ?? ""} />
+          <button type="submit" className="btn-secondary self-start sm:self-auto">Compare</button>
+        </form>
       )}
 
       {a && b ? (

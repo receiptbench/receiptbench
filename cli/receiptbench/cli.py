@@ -178,7 +178,7 @@ def cmd_check_dataset(args):
     sys.exit(1 if problems else 0)
 
 
-def submit_bundle(path, dataset=hub.DATASET):
+def submit_bundle(path, dataset=hub.DATASET, check_only=False):
     members = bundle.read(path)
     rep, result = validate_members(members)
     if rep.level == "rejected":
@@ -186,13 +186,18 @@ def submit_bundle(path, dataset=hub.DATASET):
         sys.exit("The bundle failed integrity checks, so it was not submitted.")
     if result.get("dry_run"):
         sys.exit("Dry-run bundles are not submitted.")
+    if check_only:
+        _print_report(rep)
+        print(f"Check only: nothing was uploaded and no sign-in was requested.")
+        print(f"Would open a pull request on dataset {dataset}, adding submissions/{result['run_id']}.rbz")
+        return
     hub.sign_in()
     url = hub.open_submission_pr(path, result["run_id"], f"Submit {result['model_repo']} on {result['hardware']['hardware_class']}", dataset)
     print(f"Submitted as a pull request: {url}")
 
 
 def cmd_submit(args):
-    submit_bundle(Path(args.bundle), args.dataset)
+    submit_bundle(Path(args.bundle), args.dataset, check_only=args.check)
 
 
 def main(argv=None):
@@ -255,6 +260,7 @@ def main(argv=None):
     s = sub.add_parser("submit", help="open a pull request on the results dataset")
     s.add_argument("bundle")
     s.add_argument("--dataset", default=DATASET)
+    s.add_argument("--check", action="store_true", help="validate the bundle and show where it would go, without signing in or uploading")
     s.set_defaults(fn=cmd_submit)
 
     args = p.parse_args(argv)

@@ -647,7 +647,10 @@ kbd,
 }
 
 .logo-mark { height: 40px; width: 40px; }
-.logo-word { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.logo-word { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+@media (min-width: 360px) {
+  .logo-word { font-size: 22px; }
+}
 @media (min-width: 768px) {
   .logo-mark { height: 52px; width: 52px; }
   .logo-word { font-size: 22px; }
@@ -674,3 +677,45 @@ kbd,
     color: var(--ink);
     pointer-events: none;
   }
+
+  /* Footer: stacked groups on mobile, two columns from 768 */
+  .site-footer {
+    display: grid;
+    gap: 16px 32px;
+  }
+  .footer-brand, .footer-links {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
+  }
+  @media (min-width: 768px) {
+    .site-footer { grid-template-columns: 1fr auto; align-items: start; }
+    .footer-links { align-items: flex-end; text-align: right; }
+  }
+
+  .theme-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink);
+  }
+  .theme-btn:hover { background: var(--panel2); }
+  .theme-btn-icon { display: inline-flex; animation: theme-fade 150ms ease-out; }
+  @keyframes theme-fade { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .theme-btn-icon { animation: none; }
+  }
+  @media (min-width: 768px) {
+    .theme-btn { width: 40px; height: 40px; }
+  }
+
+@media (max-width: 420px) {
+  .logo-mark { height: 32px; width: 32px; }
+  .site-header .logo-word + * { }
+}

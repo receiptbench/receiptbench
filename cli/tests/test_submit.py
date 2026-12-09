@@ -115,6 +115,18 @@ class SubmitTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(FakeApi.calls, [])
 
+    def test_check_never_signs_in_or_uploads(self):
+        key = bundle.keygen(self.tmp / "k")
+        b = self.tmp / "b.rbz"
+        make_bundle(b, key)
+        fake = FakeHub(logged_in=False)
+        with mock.patch.object(hub, "_hub", return_value=fake):
+            code, out = self.run_cli("submit", str(b), "--check")
+        self.assertEqual(code, 0)
+        self.assertIn("Check only", out)
+        self.assertEqual(FakeApi.calls, [])
+        self.assertEqual(fake.logins, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

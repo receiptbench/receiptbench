@@ -319,6 +319,28 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
   const headRef = useRef<HTMLDivElement>(null);
   const headInnerRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
+  const podiumSlotRef = useRef<HTMLDivElement>(null);
+  const tableSlotRef = useRef<HTMLDivElement>(null);
+
+  // Reserve the tallest height each slot has had, so filtering never shrinks the page.
+  useEffect(() => {
+    const slots = [podiumSlotRef.current, tableSlotRef.current].filter((e): e is HTMLDivElement => !!e);
+    const lock = () => {
+      for (const el of slots) {
+        const prev = parseFloat(el.style.minHeight) || 0;
+        el.style.minHeight = "0px";
+        const h = el.getBoundingClientRect().height;
+        el.style.minHeight = Math.max(prev, h) + "px";
+      }
+    };
+    lock();
+    const onResize = () => {
+      for (const el of slots) el.style.minHeight = "";
+      lock();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  });
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const touchY = useRef<number | null>(null);
@@ -524,6 +546,18 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
 
   return (
     <div>
+      <div ref={podiumSlotRef} className="stable-slot">
+      <Podium
+        top={rows.slice(0, 3)}
+        metricLabel={sortDef.label}
+        metricField={sortDef.field}
+        digits={state.sort === "quality" ? 1 : 0}
+        newest={newest}
+        empty={rows.length === 0 ? (activeCount ? "No runs on the podium match these filters." : "No certified runs yet.") : null}
+        countUp
+      />
+      </div>
+
       <div ref={filterRef} className="filterbar">
         <div className="hidden flex-wrap items-center gap-2 lg:flex">
           <div className="search w-[260px] shrink-0">
@@ -635,16 +669,8 @@ export function Leaderboard({ runs }: { runs: Run[] }) {
         </div>
       ) : null}
 
-      <Podium
-        top={rows.slice(0, 3)}
-        metricLabel={sortDef.label}
-        metricField={sortDef.field}
-        digits={state.sort === "quality" ? 1 : 0}
-        newest={newest}
-        empty={rows.length === 0 ? (activeCount ? "No runs on the podium match these filters." : "No certified runs yet.") : null}
-        countUp
-      />
-      <div className="mt-4 min-h-[320px]">
+
+      <div ref={tableSlotRef} className="stable-slot mt-4 min-h-[320px]">
         {rows.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line p-8 text-center">
             <p role="status" className="text-lg font-semibold text-ink">No ranked runs match these filters.</p>

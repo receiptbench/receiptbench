@@ -74,8 +74,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Example data. Numbers are invented.
             </div>
           ) : null}
-          <div className="mx-auto flex h-[60px] md:h-[72px] max-w-6xl items-center justify-between gap-3 px-4">
-            <Link href="/" className="inline-flex min-h-11 items-center" aria-label={`${SITE.name} home`}>
+          <div className="mx-auto flex h-[60px] max-[349px]:h-auto max-[349px]:flex-wrap md:h-[72px] max-w-[1392px] items-center justify-between gap-1.5 px-2 min-[421px]:gap-3 min-[421px]:px-4">
+            <Link href="/" className="inline-flex min-h-11 shrink-0 items-center" aria-label={`${SITE.name} home`}>
               <Logo />
             </Link>
             <nav aria-label="Main" className="hidden md:block">
@@ -90,26 +90,30 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </ul>
             </nav>
             <div className="flex items-center gap-1">
-              <Link href="/submit" className="inline-flex h-10 items-center rounded-[10px] bg-amber px-4 text-[15px] font-semibold text-on-amber hover:bg-[#ffc457] md:border md:border-line-strong md:bg-transparent md:text-ink md:hover:border-muted md:hover:bg-transparent">
+              <Link href="/submit" className="inline-flex h-10 items-center rounded-[10px] bg-amber px-2 min-[421px]:px-4 text-[15px] font-semibold text-on-amber hover:bg-[#ffc457] md:border md:border-line-strong md:bg-transparent md:text-ink md:hover:border-muted md:hover:bg-transparent">
                 Submit
               </Link>
+              <ThemeToggle />
               <MobileMenu items={NAV} />
             </div>
           </div>
         </header>
-        <main id="main" className="mx-auto max-w-6xl px-4 py-5 sm:py-10">
+        <main id="main" className="mx-auto max-w-[1392px] px-4 py-5 sm:py-10">
           {children}
         </main>
         <footer className="border-t border-line">
-          <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-sm text-muted md:flex-row md:items-center md:justify-between">
-            <p>{SITE.tagline} Results are CC-BY-4.0. Code is Apache-2.0.</p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="site-footer mx-auto max-w-[1392px] px-4 py-6 text-sm text-muted">
+            <div className="footer-brand">
+              <p>{SITE.tagline}</p>
+              <p>Results are CC-BY-4.0. Code is Apache-2.0.</p>
+              <p className="min-[360px]:whitespace-nowrap">Site created and managed by <a className="prose-link whitespace-nowrap" href="https://randomllama.dev">RandomLlama.dev</a></p>
+            </div>
+            <div className="footer-links">
               <p>Themes based on <a className="prose-link" href="https://github.com/MiaAI-Lab/sparkDash">SparkDash by Mia</a></p>
               <p>
                 Models and results hosted on <a className="prose-link" href="https://huggingface.co">Hugging Face</a>.{" "}
-                <a className="prose-link" href={SITE.repo}>Source on GitHub</a>
+                <a className="prose-link whitespace-nowrap" href={SITE.repo}>Source on GitHub</a>
               </p>
-              <ThemeToggle />
             </div>
           </div>
         </footer>

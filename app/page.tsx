@@ -38,7 +38,7 @@ export default async function Home() {
         <h1 className="text-[32px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-5xl">Comparable numbers.<br className="hidden md:block" /><span className="md:hidden"> </span>Actual receipts.</h1>
         <p className="mt-2 text-lg text-muted md:mt-3">Open standard for local AI. Pinned tools, signed receipts, independent re-runs.</p>
         <div className="mt-4">
-          <WhyThisExists />
+          <WhyThisExists variant="home" />
         </div>
       </div>
 
