@@ -46,13 +46,13 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]):not([data-theme="oled"]):not([data-theme="white"]) {
   color-scheme: light;
-  --bg: #dce0e7;
-  --panel: #ffffff;
-  --panel2: #eceff4;
-  --line: #cfd5de;
-  --line-strong: #b9c1ce;
-  --ink: #12161c;
-  --muted: #5a6370;
+  --bg: #f4efe4;
+  --panel: #fbf8f1;
+  --panel2: #efe9dc;
+  --line: #e3dccd;
+  --line-strong: #cfc6b3;
+  --ink: #2a2622;
+  --muted: #5f594f;
   --gold: #d4b06a;
   --gold-text: #6b5018;
   --gold-soft: rgb(212 176 106 / 0.22);
@@ -69,13 +69,13 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #dce0e7;
-  --panel: #ffffff;
-  --panel2: #eceff4;
-  --line: #cfd5de;
-  --line-strong: #b9c1ce;
-  --ink: #12161c;
-  --muted: #5a6370;
+  --bg: #f4efe4;
+  --panel: #fbf8f1;
+  --panel2: #efe9dc;
+  --line: #e3dccd;
+  --line-strong: #cfc6b3;
+  --ink: #2a2622;
+  --muted: #5f594f;
   --gold: #d4b06a;
   --gold-text: #6b5018;
   --gold-soft: rgb(212 176 106 / 0.22);
@@ -508,9 +508,9 @@ kbd,
     position: sticky;
     left: var(--pin-3-left, 280px);
     z-index: 2;
-    background: var(--bg);
+    background: var(--panel);
   }
-  .pin-1, .pin-2 { background: var(--bg); }
+  .pin-1, .pin-2 { background: var(--panel); }
   .clone-pin { position: relative; left: auto; z-index: 3; background: var(--panel); }
   th.pin-3 { z-index: 6; }
   .pin-3::after {
@@ -594,9 +594,9 @@ kbd,
   .place-row-1 > td, .place-row-1 > th { background: color-mix(in srgb, #d4b06a 4%, var(--panel)); }
   .place-row-2 > td, .place-row-2 > th { background: color-mix(in srgb, #c0c4cc 4%, var(--panel)); }
   .place-row-3 > td, .place-row-3 > th { background: color-mix(in srgb, #b07a45 4%, var(--panel)); }
-  .place-row-1 > .pin-1, .place-row-1 > .pin-2, .place-row-1 > .pin-3 { background: color-mix(in srgb, #d4b06a 4%, var(--bg)); }
-  .place-row-2 > .pin-1, .place-row-2 > .pin-2, .place-row-2 > .pin-3 { background: color-mix(in srgb, #c0c4cc 4%, var(--bg)); }
-  .place-row-3 > .pin-1, .place-row-3 > .pin-2, .place-row-3 > .pin-3 { background: color-mix(in srgb, #b07a45 4%, var(--bg)); }
+  .place-row-1 > .pin-1, .place-row-1 > .pin-2, .place-row-1 > .pin-3 { background: color-mix(in srgb, #d4b06a 4%, var(--panel)); }
+  .place-row-2 > .pin-1, .place-row-2 > .pin-2, .place-row-2 > .pin-3 { background: color-mix(in srgb, #c0c4cc 4%, var(--panel)); }
+  .place-row-3 > .pin-1, .place-row-3 > .pin-2, .place-row-3 > .pin-3 { background: color-mix(in srgb, #b07a45 4%, var(--panel)); }
   .place-card-1 { background: color-mix(in srgb, #d4b06a 4%, var(--panel)); }
   .place-card-2 { background: color-mix(in srgb, #c0c4cc 4%, var(--panel)); }
   .place-card-3 { background: color-mix(in srgb, #b07a45 4%, var(--panel)); }
@@ -647,7 +647,7 @@ kbd,
 }
 
 .logo-mark { height: 40px; width: 40px; }
-.logo-word { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.logo-word { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
 @media (min-width: 768px) {
   .logo-mark { height: 52px; width: 52px; }
   .logo-word { font-size: 22px; }
