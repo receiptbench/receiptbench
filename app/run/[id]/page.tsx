@@ -6,6 +6,9 @@ import { Icon, type IconName } from "@/components/Icon";
 import { RunCommand } from "@/components/RunCommand";
 import { Metric } from "@/components/Metric";
 import { VarianceChart } from "@/components/VarianceChart";
+import { Receipt } from "@/components/Receipt";
+import { CopyButton } from "@/components/CopyButton";
+import { postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, shortSha, spreadPct } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
@@ -89,6 +92,13 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </p>
         <p className="text-sm text-muted">{LEVELS[run.cert_level].meaning}</p>
       </header>
+
+      <Receipt run={run} />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <CopyButton text={postText(run)} label="Copy post text" />
+        <Link href={"/compare?a=" + encodeURIComponent(run.run_id)} className="btn-secondary">Compare</Link>
+      </div>
 
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Metrics</h2>

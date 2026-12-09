@@ -8,7 +8,7 @@ export function CommandText({ text }: { text: string }) {
           <span key={i} className="ph">{part}</span>
         ) : (
           <span key={i}>
-            {part.split(/(?<=[\/#=])/).map((seg, j) => (
+            {part.split(/(?<=\\)/).map((seg, j) => (
               <span key={j}>
                 {j ? <wbr /> : null}
                 {seg}

@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Submit a run" };
 export const revalidate = 300;
 
 const AGENT_PROMPT = `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
-Follow https://github.com/receiptbench/receiptbench/blob/main/AGENTS.md exactly.
+Follow https://receiptbench.dev/agents.md exactly.
 1. Ask me for: the server URL, the HF model repo and its 40-character revision, the engine, the quant, and my cooling (and cable if this is a multi-box rig).
 2. Run: uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench#subdirectory=cli" receiptbench run --submit ...with those values.
 3. Show me the validation checklist. If anything fails, tell me how to fix it and do not submit.
@@ -45,7 +45,7 @@ export default async function Submit() {
         </li>
         <li className="card space-y-3">
           <h2 className="text-lg font-semibold"><span aria-hidden="true" className="mr-2 text-gold">2</span>Or let your agent do it</h2>
-          <p className="text-muted">Copy this prompt into Claude Code, Codex or Hermes. Agents follow the same steps in <a href="https://github.com/receiptbench/receiptbench/blob/main/AGENTS.md" className="prose-link">AGENTS.md</a> and get no special path: the validator still checks the signed bundle.</p>
+          <p className="text-muted">Copy this prompt into Claude Code, Codex or Hermes. Agents follow the same steps in <a href="https://receiptbench.dev/agents.md" className="prose-link">AGENTS.md</a> and get no special path: the validator still checks the signed bundle.</p>
           <CopyButton text={AGENT_PROMPT} label="Have your agent do it" primary />
           <details className="disclosure">
             <summary>Prefer to submit a bundle by hand?</summary>

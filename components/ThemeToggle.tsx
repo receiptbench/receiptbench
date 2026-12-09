@@ -1,19 +1,21 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { Icon, type IconName } from "./Icon";
+import { useId, useSyncExternalStore } from "react";
 
-type Theme = "system" | "dark" | "light";
+type Theme = "system" | "dark" | "oled" | "light" | "white";
 const KEY = "rb-theme";
-const OPTIONS: { value: Theme; label: string; icon: IconName }[] = [
-  { value: "system", label: "System", icon: "monitor" },
-  { value: "dark", label: "Dark", icon: "moon" },
-  { value: "light", label: "Light", icon: "sun" },
+const THEMES: Theme[] = ["dark", "oled", "light", "white"];
+const OPTIONS: { value: Theme; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "dark", label: "Dark" },
+  { value: "oled", label: "OLED" },
+  { value: "light", label: "Light" },
+  { value: "white", label: "White" },
 ];
 
 function read(): Theme {
-  const t = document.documentElement.getAttribute("data-theme");
-  return t === "dark" || t === "light" ? t : "system";
+  const t = document.documentElement.getAttribute("data-theme") as Theme | null;
+  return t && THEMES.includes(t) ? t : "system";
 }
 
 function subscribe(cb: () => void) {
@@ -34,22 +36,20 @@ export function applyTheme(t: Theme) {
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, read, () => "system" as Theme);
+  const id = useId();
   return (
-    <div role="radiogroup" aria-label="Theme" className="inline-flex overflow-hidden rounded-[6px] border border-line-strong">
-      {OPTIONS.map((o, i) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={theme === o.value}
-          onClick={() => applyTheme(o.value)}
-          className={"inline-flex min-h-8 items-center gap-1.5 px-2.5 text-[13px] font-medium " + (i ? "border-l border-line-strong " : "") + (theme === o.value ? "bg-panel2 text-ink" : "text-muted hover:text-ink")}
-        >
-          <Icon name={o.icon} size={14} />
-          {o.label}
-          {theme === o.value ? <Icon name="check" size={14} /> : null}
-        </button>
-      ))}
+    <div className="inline-flex items-center gap-2">
+      <label htmlFor={id} className="text-sm text-muted">Theme</label>
+      <select
+        id={id}
+        className="theme-select"
+        value={theme}
+        onChange={(e) => applyTheme(e.target.value as Theme)}
+      >
+        {OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
     </div>
   );
 }

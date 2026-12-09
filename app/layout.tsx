@@ -48,7 +48,7 @@ export const viewport: Viewport = {
   ],
 };
 
-const THEME_SCRIPT = `try{var t=localStorage.getItem("rb-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}`;
+const THEME_SCRIPT = `try{var t=localStorage.getItem("rb-theme");if(t==="dark"||t==="light"||t==="oled"||t==="white")document.documentElement.setAttribute("data-theme",t)}catch(e){}`;
 
 const NAV = [
   { href: "/", label: "Leaderboard" },
@@ -74,7 +74,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Example data. Numbers are invented.
             </div>
           ) : null}
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <div className="mx-auto flex h-[60px] md:h-[72px] max-w-6xl items-center justify-between gap-3 px-4">
             <Link href="/" className="inline-flex min-h-11 items-center" aria-label={`${SITE.name} home`}>
               <Logo />
             </Link>
@@ -104,6 +104,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-sm text-muted md:flex-row md:items-center md:justify-between">
             <p>{SITE.tagline} Results are CC-BY-4.0. Code is Apache-2.0.</p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p>Themes inspired by <a className="prose-link" href="https://github.com/MiaAI-Lab/sparkDash">SparkDash by Mia</a></p>
               <p>
                 Models and results hosted on <a className="prose-link" href="https://huggingface.co">Hugging Face</a>.{" "}
                 <a className="prose-link" href={SITE.repo}>Source on GitHub</a>

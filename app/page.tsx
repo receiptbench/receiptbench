@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Leaderboard } from "@/components/Leaderboard";
+import { WhyThisExists } from "@/components/WhyThisExists";
+import { Podium } from "@/components/Podium";
+import { TrustStrip } from "@/components/TrustStrip";
 import { getRuns } from "@/lib/data";
 import { isRanked } from "@/lib/levels";
 
@@ -10,7 +13,7 @@ function GhostTable() {
   return (
     <div aria-hidden="true" className="overflow-hidden rounded-xl border border-line bg-panel">
       <div className="grid grid-cols-[56px_2fr_1fr_1fr_1fr] gap-4 border-b border-line px-4 py-3 text-[13px] font-semibold text-muted">
-        <span>Rank</span><span>Model</span><span>Cert</span><span className="text-right">C4 tok/s</span><span className="text-right">C1 tok/s</span>
+        <span>Rank</span><span>Model</span><span>Cert</span><span className="text-right">C1 tok/s</span><span className="text-right">C4 tok/s</span>
       </div>
       {[0, 1, 2].map((i) => (
         <div key={i} className="grid grid-cols-[56px_2fr_1fr_1fr_1fr] items-center gap-4 border-b border-line px-4 py-5 last:border-b-0">
@@ -32,17 +35,18 @@ export default async function Home() {
   return (
     <div className="space-y-4 md:space-y-6">
       <div className="max-w-3xl">
-        <h1 className="md:max-w-[14ch] text-[32px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-5xl">Comparable numbers. Actual receipts.</h1>
-        <p className="mt-2 text-lg text-muted md:mt-3">Open standard for local AI. Every result is re-run by someone else.</p>
-        <p className="mt-2 max-w-prose text-muted md:mt-3">
-          <span className="font-semibold text-ink">why this exists</span>{" "}
-          there was no standard. i kept chasing benchmarks that were always changing, so i built one that doesn&apos;t. same tools, pinned, with receipts anyone can check.{" "}
-          <Link href="/about" className="prose-link whitespace-nowrap">About</Link>
-        </p>
+        <h1 className="text-[32px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-5xl">Comparable numbers.<br className="hidden md:block" /><span className="md:hidden"> </span>Actual receipts.</h1>
+        <p className="mt-2 text-lg text-muted md:mt-3">Open standard for local AI. Pinned tools, signed receipts, independent re-runs.</p>
+        <div className="mt-4">
+          <WhyThisExists />
+        </div>
       </div>
+
+      <TrustStrip runs={runs} />
 
       {ranked.length === 0 ? (
         <section aria-labelledby="empty" className="space-y-6">
+          <Podium top={[]} metricLabel="" digits={0} newest={null} empty="No certified runs yet. The podium fills in when runs pass the harness checks." countUp={false} />
           <GhostTable />
           <div className="text-center">
             <h2 id="empty" className="text-xl font-semibold">No certified runs yet</h2>
