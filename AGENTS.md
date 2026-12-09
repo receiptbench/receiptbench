@@ -4,10 +4,10 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 
 ## 1. Install
 
-Nothing to install ahead of time. `uvx` fetches the CLI from git:
+Nothing to install ahead of time. `uvx` downloads the released CLI from PyPI:
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli" receiptbench --version
+uvx --from "receiptbench[hub]" receiptbench --version
 ```
 
 ## 2. Collect the inputs
@@ -24,7 +24,7 @@ Never ask for, read or print tokens or keys.
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli" receiptbench run --submit \
+uvx --from "receiptbench[hub]" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
@@ -46,7 +46,7 @@ If the checklist shows a failed check, report it with its fix. Do not submit a b
 To submit a bundle made earlier:
 
 ```
-uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.1#subdirectory=cli" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub]" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent
