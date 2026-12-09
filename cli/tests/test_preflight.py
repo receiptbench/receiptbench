@@ -126,6 +126,36 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("88.4", md)
         self.assertIn("https://receiptbench.dev/run/test-123", md)
 
+    def test_detect_hardware_class_multigpu_amd_and_custom(self):
+        with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 3090"}, {"name": "NVIDIA GeForce RTX 3090"}]):
+            self.assertEqual(capture.detect_hardware_class(1), "rtx-3090-2x")
+        with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 5090"}] * 4):
+            self.assertEqual(capture.detect_hardware_class(1), "rtx-5090-4x")
+        with patch.object(capture, "gpus", return_value=[]), \
+             patch.object(capture, "system", return_value={"cpu": "AMD Ryzen AI Max+ 395"}):
+            self.assertEqual(capture.detect_hardware_class(1), "amd-strix-halo")
+        with patch.object(capture, "gpus", return_value=[]), \
+             patch.object(capture, "system", return_value={"cpu": "Generic x86_64"}), \
+             patch.object(capture, "sh", return_value="GPU[0] : Card series: Radeon RX 7900 XTX\nGPU[1] : Card series: Radeon RX 7900 XTX"):
+            self.assertEqual(capture.detect_hardware_class(1), "amd-7900-xtx-2x")
+        with patch.object(capture, "gpus", return_value=[]), \
+             patch.object(capture, "system", return_value={"cpu": "Generic x86_64"}), \
+             patch.object(capture, "sh", return_value=None):
+            self.assertEqual(capture.detect_hardware_class(1), "custom")
+
+    def test_listening_ports_falls_back_to_windows_netstat(self):
+        sample = "  TCP    0.0.0.0:8000           0.0.0.0:0              LISTENING       1234\n  TCP    127.0.0.1:11434        0.0.0.0:0              LISTENING       5678\n"
+        def fake_sh(cmd):
+            if cmd[0] == "netstat":
+                return sample
+            return None
+
+        with patch.object(capture, "sh", side_effect=fake_sh):
+            res = capture.listening_ports()
+        self.assertTrue(res["available"])
+        self.assertEqual(res["source"], "netstat")
+        self.assertEqual(res["ports"], [8000, 11434])
+
 
 if __name__ == "__main__":
     unittest.main()

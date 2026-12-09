@@ -22,12 +22,12 @@ type HwNode = { value: string; children?: string[] };
 type MetricField = "c4_agg_toks" | "c1_draftable_toks" | "quality_score" | "c1_adversarial_toks" | "c8_agg_toks" | "ttft_ms_p50";
 
 const HW_TREE: HwNode[] = [
+  { value: "rtx", children: ["rtx-3090", "rtx-3090-2x", "rtx-3090-4x", "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x", "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x"] },
+  { value: "mac", children: ["mac-m1-ultra", "mac-m2-ultra", "mac-m3-max", "mac-m3-ultra", "mac-m4-pro", "mac-m4-max", "mac-m4-ultra"] },
+  { value: "amd", children: ["amd-strix-halo", "amd-7900-xtx", "amd-7900-xtx-2x", "amd-mi300x"] },
   { value: "spark", children: ["spark-1x", "spark-2x", "spark-3x", "spark-4x"] },
-  { value: "rtx-3090" },
-  { value: "rtx-4090" },
-  { value: "rtx-5090" },
-  { value: "rtx-pro-blackwell" },
-  { value: "mac", children: ["mac-m3-max", "mac-m4-max", "mac-m3-ultra", "mac-m4-pro"] },
+  { value: "workstation", children: ["rtx-pro-blackwell", "rtx-pro-blackwell-2x", "rtx-a6000", "rtx-6000-ada", "l40s", "h100"] },
+  { value: "custom" },
 ];
 
 /** One display name for every hardware value: families from FAMILIES, rigs from HARDWARE. */

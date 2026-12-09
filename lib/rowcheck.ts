@@ -8,11 +8,19 @@ const EXAMPLE_ID = /^example-[a-z0-9-]{1,40}$/;
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9._-]{1,96}$/;
 export const SHA40_RE = /^[0-9a-f]{40}$/;
 export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
-export const ENGINES = ["vllm", "sglang", "llamacpp", "mlx", "other"];
+export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other"];
 export const HW_CLASSES = [
   "spark-1x", "spark-2x", "spark-3x", "spark-4x",
-  "rtx-3090", "rtx-4090", "rtx-5090", "rtx-pro-blackwell",
-  "mac-m3-max", "mac-m4-max", "mac-m3-ultra", "mac-m4-pro",
+  "rtx-3090", "rtx-3090-2x", "rtx-3090-4x",
+  "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x",
+  "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x",
+  "rtx-pro-blackwell", "rtx-pro-blackwell-2x",
+  "rtx-a6000", "rtx-6000-ada", "l40s", "h100",
+  "mac-m1-ultra", "mac-m2-ultra",
+  "mac-m3-max", "mac-m3-ultra",
+  "mac-m4-pro", "mac-m4-max", "mac-m4-ultra",
+  "amd-strix-halo", "amd-7900-xtx", "amd-7900-xtx-2x", "amd-mi300x",
+  "custom",
 ];
 const LEVELS_OK = ["submitted", "valid", "verified", "reference"];
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from . import __version__, bundle, capture, harness, hub, retok
 from .metrics import summarize, parse_csv
 from .redact import image_digest, redact_args
-from .pins import HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
+from .pins import ENGINES, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
 from .util import sha256_bytes
 from .validate import check_dataset_rows, compare, validate_members
 
@@ -32,9 +32,6 @@ def _tool_eval_score(path):
         if isinstance(data.get(k), (int, float)):
             return float(data[k])
     return None
-
-
-ENGINES = ("vllm", "sglang", "llamacpp", "mlx", "other")
 
 
 def _prompt_value(label, default="", choices=None, ask=input):
@@ -95,7 +92,7 @@ def _fill_run_args(args, ask=input, interactive=None):
         if is_tty:
             args.engine = _prompt_value("Engine", default="vllm", choices=ENGINES, ask=ask)
         else:
-            sys.exit("Missing --engine (vllm, sglang, llamacpp, mlx, other).")
+            sys.exit("Missing --engine (" + ", ".join(ENGINES) + ").")
 
     if not args.quant:
         if is_tty:
@@ -434,7 +431,7 @@ def main(argv=None):
     r.add_argument("--model-repo", default="", help="HF repo id (optional: prompted interactively if omitted)")
     r.add_argument("--revision", default="", help="40-char HF commit sha (optional: auto-resolved from HF HEAD when omitted)")
     r.add_argument("--served-model", help="model name the server expects, if not the repo id (auto-detected from /v1/models)")
-    r.add_argument("--engine", default="", choices=["", "vllm", "sglang", "llamacpp", "mlx", "other"])
+    r.add_argument("--engine", default="", choices=["", *ENGINES])
     r.add_argument("--engine-version", default="")
     r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
     r.add_argument("--cooling", default="", help="the one field you type by hand")

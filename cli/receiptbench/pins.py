@@ -18,9 +18,19 @@ HARNESSES = {
 
 HARDWARE_CLASSES = [
     "spark-1x", "spark-2x", "spark-3x", "spark-4x",
-    "rtx-3090", "rtx-4090", "rtx-5090", "rtx-pro-blackwell",
-    "mac-m3-max", "mac-m4-max", "mac-m3-ultra", "mac-m4-pro",
+    "rtx-3090", "rtx-3090-2x", "rtx-3090-4x",
+    "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x",
+    "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x",
+    "rtx-pro-blackwell", "rtx-pro-blackwell-2x",
+    "rtx-a6000", "rtx-6000-ada", "l40s", "h100",
+    "mac-m1-ultra", "mac-m2-ultra",
+    "mac-m3-max", "mac-m3-ultra",
+    "mac-m4-pro", "mac-m4-max", "mac-m4-ultra",
+    "amd-strix-halo", "amd-7900-xtx", "amd-7900-xtx-2x", "amd-mi300x",
+    "custom",
 ]
+
+ENGINES = ("vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other")
 
 CONCURRENCY = [1, 4, 8]
 REPEATS = 3

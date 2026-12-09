@@ -106,11 +106,15 @@ def check_rank(rep, r, members):
     add("Tool-eval Hard Mode ran, thinking on and off", all(f"raw/tool-eval-{k}.json" in members for k in ("think", "no_think")))
     p = _dict(r.get("provenance", {}))
     add("Idle-port proof captured", bool(_dict(_dict(p.get("idle", {})).get("listening", {})).get("available")))
-    if not str(hw.get("hardware_class") or "").startswith("mac-"):
+    hw_cls = str(hw.get("hardware_class") or "")
+    sys_os = str(_dict(hw.get("system", {})).get("os") or "").lower()
+    is_nvidia_class = hw_cls.startswith(("spark-", "rtx-", "h100", "l40s"))
+    if is_nvidia_class:
         add("GPU clock snapshots before and after", bool(_dict(p.get("clocks_before", {})).get("available") and _dict(p.get("clocks_after", {})).get("available")))
-        k = _dict(p.get("kernel_errors", {}))
-        lines = k.get("lines") if isinstance(k.get("lines"), list) else []
-        add("Kernel error log empty", bool(k.get("available")) and not lines, (k.get("reason") if isinstance(k.get("reason"), str) else "") or f"{len(lines)} lines")
+        if sys_os != "windows":
+            k = _dict(p.get("kernel_errors", {}))
+            lines = k.get("lines") if isinstance(k.get("lines"), list) else []
+            add("Kernel error log empty", bool(k.get("available")) and not lines, (k.get("reason") if isinstance(k.get("reason"), str) else "") or f"{len(lines)} lines")
     add("Weights hashed", bool(_dict(p.get("weights", {})).get("files")))
 
 

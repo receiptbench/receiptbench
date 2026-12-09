@@ -4,6 +4,16 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES = [
   {
+    id: "v0-2-1",
+    date: "2026-12-09",
+    title: "Multi-GPU, AMD, Windows & Engine Coverage (CLI v0.2.1)",
+    items: [
+      "Expanded hardware coverage from 12 to 33 classes: multi-GPU RTX 3090/4090/5090 (2x, 4x), RTX 4080/5080, A6000/6000 Ada/L40S/H100, Apple Silicon M1–M4 Ultra, AMD Strix Halo / RX 7900 XTX (1x, 2x) / MI300X, plus a custom rig fallback so no local rig is rejected.",
+      "Added first-class ExLlama and Ollama engine support across the CLI, validator, and leaderboard.",
+      "Cross-platform telemetry: Windows netstat idle-port proof, ROCm clock capture, and OS-aware validation so Windows RTX and AMD rigs pass cleanly without POSIX-only tools.",
+    ],
+  },
+  {
     id: "v0-2-0",
     date: "2026-12-09",
     title: "Workbench, zero-form CLI, and CLI v0.2.0",
