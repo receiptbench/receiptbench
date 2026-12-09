@@ -1161,6 +1161,65 @@ kbd,
     background: var(--panel);
     padding: 1px 8px;
   }
+
+  /* About page purposeful motion & interactive instrument controls */
+  @keyframes about-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  .about-rise { animation: about-in 260ms cubic-bezier(.16, 1, .3, 1) both; }
+  .about-delay-1 { animation-delay: 80ms; }
+  .about-delay-2 { animation-delay: 140ms; }
+  .about-panel-fade { animation: rb-fade 160ms ease-out; }
+  .about-feature-card {
+    animation: about-in 280ms cubic-bezier(.16, 1, .3, 1) both;
+    transition: border-color 160ms ease, transform 160ms cubic-bezier(.16, 1, .3, 1);
+  }
+  @media (hover: hover) {
+    .about-feature-card:hover {
+      border-color: var(--line-strong);
+      transform: translateY(-2px);
+    }
+  }
+  .ladder-node {
+    display: flex;
+    min-height: 108px;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    padding: 14px;
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease, transform 140ms ease;
+  }
+  .ladder-node[data-passed="true"] { border-color: var(--line-strong); }
+  .ladder-node[data-active="true"] {
+    border-color: var(--gold);
+    background: color-mix(in srgb, var(--gold) 6%, var(--panel));
+  }
+  @media (hover: hover) {
+    .ladder-node:hover { border-color: var(--muted); transform: translateY(-2px); }
+    .ladder-node[data-active="true"]:hover { border-color: var(--gold); }
+  }
+  .ladder-progress {
+    height: 4px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--panel2);
+  }
+  .ladder-progress-fill {
+    height: 100%;
+    width: 100%;
+    transform-origin: left;
+    background: var(--gold);
+    transition: transform 240ms cubic-bezier(.16, 1, .3, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .about-rise, .about-feature-card, .about-panel-fade { animation: none !important; }
+    .about-feature-card:hover, .ladder-node:hover { transform: none; }
+    .ladder-progress-fill { transition: none; }
+  }
   .printing { opacity: 0; animation: rb-show 0s linear 300ms forwards; }
   @keyframes rb-show { to { opacity: 1; } }
 }

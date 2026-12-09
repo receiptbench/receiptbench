@@ -1,43 +1,197 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PrivacyInspector, TrustLadderInteractive } from "@/components/AboutInteractive";
 import { Icon, type IconName } from "@/components/Icon";
-import { WhyThisExists } from "@/components/WhyThisExists";
+import { HARNESSES } from "@/lib/harnesses";
+import { HARDWARE } from "@/lib/hardware";
+import { SITE } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Why this exists" };
+export const metadata: Metadata = { title: "About" };
 
-const CLI: { icon: IconName; title: string; text: React.ReactNode }[] = [
-  { icon: "download", title: "Pinned harnesses", text: "Downloads sparklab and tool-eval-bench at fixed commits and runs them against your model server." },
-  { icon: "cpu", title: "Records your rig", text: "GPU model, driver, power limit, clocks and temperatures; CPU model; kernel and OS version; the engine, quant and settings you pass; model file hashes from the Hugging Face API to confirm the revision; the container image digest when you pass --container." },
-  { icon: "eye-off", title: "Leaves out what identifies your machine", text: <>Listening port numbers only, with no addresses. GPU process names as basenames, with no paths or PIDs. Kernel error lines without your hostname. Network link state with MAC addresses and GUIDs removed. <span className="font-mono">--launch-args</span> with API keys, tokens and home folder paths replaced by <span className="font-mono">&lt;redacted&gt;</span> or <span className="font-mono">~</span>.</> },
-  { icon: "file-signature", title: "One signed bundle", text: "Written on your machine: result.json, the provenance files above, the raw harness CSVs and the tool-eval JSON. Open it and read everything inside before you share it." },
-  { icon: "upload-cloud", title: "Uploads only with --submit", text: <>Only <span className="font-mono">run --submit</span> or <span className="font-mono">submit</span> upload. First they print every file in the bundle and the full text of result.json and the provenance files, then ask before uploading. <span className="font-mono">--yes</span> skips the question, not the preview. The upload is a pull request with that one bundle on the public results dataset, under your Hugging Face account.</> },
-  { icon: "shield-check", title: "Cookieless website analytics, and every CLI network call listed", text: "The website uses Vercel Web Analytics (cookieless page views). The CLI has no usage tracking. The CLI talks to GitHub (to clone the two pinned harnesses), PyPI (tool-eval-bench dependencies), Hugging Face (weight hashes, the tokenizer, and your upload if you choose to submit) and your own model server. Nothing else." },
+const MAKER_LINKS = [
+  { href: "https://x.com/Beast_Llama_", label: "X @Beast_Llama_", icon: "x-logo" as const },
+  { href: "https://github.com/beastllama", label: "GitHub", icon: "github" as const },
+  { href: "https://randomllama.dev", label: "randomllama.dev", icon: "globe" as const },
+  { href: SITE.repo, label: "Source repo", icon: "folder-git-2" as const },
 ];
 
-export default function About() {
+const CLI_CAPABILITIES: { icon: IconName; tag: string; title: string; text: string }[] = [
+  {
+    icon: "download",
+    tag: "01 · PINNED",
+    title: "Unmodified harnesses by commit",
+    text: "Fetches sparklab and tool-eval-bench at exact commits, verifies clean git trees, and hashes every file.",
+  },
+  {
+    icon: "cpu",
+    tag: "02 · AUTO-DETECT",
+    title: "Reads your rig and server automatically",
+    text: "Probes local OpenAI-compatible ports, extracts engine, quant, context window, spec decoding, and safe flags across Linux, macOS, and Windows.",
+  },
+  {
+    icon: "eye-off",
+    tag: "03 · SCRUBBED",
+    title: "Leaves out host-identifying data",
+    text: "Drops file paths, API keys, hostnames, MACs, GUIDs, and IPs before signing. Only listening port numbers and allowlisted flags remain.",
+  },
+  {
+    icon: "file-signature",
+    tag: "04 · SIGNED",
+    title: "One tamper-evident .rbz bundle",
+    text: "Packs result.json, raw harness CSVs, tool-eval JSON, and provenance into one archive signed with your local ed25519 key.",
+  },
+  {
+    icon: "upload-cloud",
+    tag: "05 · CONSENT",
+    title: "Uploads only when you approve",
+    text: "Only --submit uploads. Prints the full bundle preview, requires explicit confirmation, and opens a least-privilege Hugging Face PR.",
+  },
+  {
+    icon: "shield-check",
+    tag: "06 · ZERO TRACKING",
+    title: "No CLI telemetry, cookieless web stats",
+    text: "The CLI never phones home. Only GitHub, PyPI, Hugging Face, and your own inference server are ever contacted.",
+  },
+];
+
+function ReceiptRow({ k, v }: { k: string; v: string }) {
   return (
-    <article className="mx-auto max-w-2xl space-y-8">
-      <WhyThisExists headingLevel="h1" />
-      <p className="text-muted">
-        The ladder is Submitted, Harness-valid, Verified, Reference. Runs rank from Harness-valid and up (a full Tier 2 harness run). Verified means a different account re-ran it within tolerance (5% throughput, 10% time to first token, 1.5 Tool-Eval points). There is no automated verification yet: a maintainer records it by hand, and hardware identity is not checked.
-      </p>
-      <section aria-labelledby="cli" className="space-y-3">
-        <h2 id="cli" className="text-xl font-semibold">What the CLI does on your machine</h2>
-        <ul className="space-y-3">
-          {CLI.map((c) => (
-            <li key={c.title} className="flex gap-3">
-              <span aria-hidden="true" className="mt-1 text-gold"><Icon name={c.icon} size={20} /></span>
-              <span>
-                <span className="font-semibold text-ink">{c.title}</span>
-                <span className="block text-sm text-muted">{c.text}</span>
-              </span>
+    <div className="leader">
+      <dt>{k}</dt>
+      <dd>{v}</dd>
+    </div>
+  );
+}
+
+export default function About() {
+  const hwCount = Object.keys(HARDWARE).length;
+
+  return (
+    <article className="space-y-12 pb-6">
+      {/* Asymmetric Split Hero: Manifesto + Jagged Maker Receipt */}
+      <header className="grid items-start gap-8 lg:grid-cols-12">
+        <div className="about-rise space-y-5 lg:col-span-7">
+          <p className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-gold">
+            <Icon name="receipt" size={14} />
+            About ReceiptBench · Spec v0.1
+          </p>
+          <h1 className="text-[30px] font-bold leading-[1.1] tracking-[-0.025em] text-ink sm:text-[42px]">
+            Built so local AI benchmarks stop moving the goalposts.
+          </h1>
+          <p className="max-w-prose text-lg leading-relaxed text-muted">
+            Every week a new screenshot claimed 200 tok/s with no harness version, no quant, and no raw output. ReceiptBench pins the exact tools by commit, bundles the raw CSVs, and signs every run so anyone can recompute or reproduce it.
+          </p>
+
+          <div className="rounded-xl border border-line bg-panel p-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex items-start gap-2.5">
+                <Icon name="check" size={16} className="mt-0.5 text-good" />
+                <p className="text-sm text-ink">
+                  <strong className="font-semibold">What validates a run:</strong> reproducible raw logs, 14 automated bot checks, maintainer review to <span className="font-mono text-xs">Harness-valid</span>, and independent re-runs.
+                </p>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Icon name="info" size={16} className="mt-0.5 text-gold" />
+                <p className="text-sm text-muted">
+                  <strong className="font-semibold text-ink">Candid limit:</strong> the ed25519 signature proves zero edits after signing, not that a self-reported server could not be spoofed.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link href="/submit" className="btn-primary">
+              <Icon name="upload" size={16} />
+              Submit a run
+            </Link>
+            <Link href="/standard" className="btn-secondary">
+              Read the standard
+            </Link>
+            <Link href="/credits" className="btn-ghost">
+              Credits &amp; licenses
+              <Icon name="arrow-right" size={14} />
+            </Link>
+          </div>
+        </div>
+
+        {/* Signature Thermal Receipt: Maker & Project Spec Plate */}
+        <aside aria-label="Project and maker receipt" className="about-rise about-delay-1 lg:col-span-5">
+          <div className="paper">
+            <p className="paper-head">MAKER RECEIPT · RECEIPTBENCH</p>
+            <hr className="paper-rule" />
+            <dl className="space-y-1">
+              <ReceiptRow k="Builder" v="Robert Hattala" />
+              <ReceiptRow k="Studio" v="Random Llama Software" />
+              <ReceiptRow k="Code license" v="Apache-2.0" />
+              <ReceiptRow k="Results license" v="CC-BY-4.0" />
+            </dl>
+            <hr className="paper-rule" />
+            <dl className="space-y-1">
+              {HARNESSES.map((h) => (
+                <ReceiptRow key={h.name} k={h.name} v={h.commit.slice(0, 7)} />
+              ))}
+              <ReceiptRow k="Hardware tiers" v={`${hwCount - 1} classes + custom`} />
+              <ReceiptRow k="CLI telemetry" v="None (0 trackers)" />
+            </dl>
+            <hr className="paper-rule" />
+            <ul className="mt-3 flex flex-wrap justify-center gap-2">
+              {MAKER_LINKS.map((l) => (
+                <li key={l.href}>
+                  <a href={l.href} className="social-pill">
+                    <Icon name={l.icon} size={14} />
+                    <span>{l.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+      </header>
+
+      {/* Interactive 4-Stage Certification Pipeline */}
+      <section aria-labelledby="ladder-h" className="about-rise about-delay-2 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="ladder-h" className="text-2xl font-bold tracking-tight text-ink">How trust is earned</h2>
+            <p className="mt-1 text-sm text-muted">Click any stage to inspect what it proves and where its boundary stops.</p>
+          </div>
+          <Link href="/standard" className="prose-link inline-flex min-h-[44px] items-center text-sm sm:min-h-0">Full verification tolerances &rarr;</Link>
+        </div>
+        <TrustLadderInteractive />
+      </section>
+
+      {/* Staggered 6-Card Bento Grid: What the CLI Does */}
+      <section aria-labelledby="cli" className="space-y-4">
+        <div>
+          <h2 id="cli" className="text-2xl font-bold tracking-tight text-ink">What the CLI does on your machine</h2>
+          <p className="mt-1 text-sm text-muted">
+            Open-source Python, runs via <code className="font-mono text-ink">uvx</code>, inspects locally, and never uploads without your sign-off.
+          </p>
+        </div>
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {CLI_CAPABILITIES.map((c, idx) => (
+            <li
+              key={c.title}
+              className="about-feature-card card space-y-2.5"
+              style={{ animationDelay: `${idx * 65}ms` }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs font-semibold text-gold">{c.tag}</span>
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-ink">
+                  <Icon name={c.icon} size={16} />
+                </span>
+              </div>
+              <h3 className="text-base font-semibold text-ink">{c.title}</h3>
+              <p className="text-sm leading-relaxed text-muted">{c.text}</p>
             </li>
           ))}
         </ul>
       </section>
-      <p>
-        <Link href="/standard" className="prose-link">Read the standard</Link>
-      </p>
+
+      {/* Interactive Live Redaction & Network Audit */}
+      <section aria-label="Privacy and network audit">
+        <PrivacyInspector />
+      </section>
     </article>
   );
 }
