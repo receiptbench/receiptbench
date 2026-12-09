@@ -93,7 +93,7 @@ flowchart LR
 
 - The scheduled workflow [Check submissions](.github/workflows/submissions.yml) runs every 30 minutes.
 - The bot never merges contributor pull requests. It verifies the bundle, commits the verified bytes and an allowlisted row to the dataset itself, and closes the pull request.
-- Transient Hub errors (network, timeout, HTTP 429 or 5xx) stop the bot run without adding a strike or closing the pull request, so a hiccup never rejects a legitimate submission.
+- A pull request that hits a transient Hub error (network, timeout, HTTP 429 or 5xx) is deferred: no strike, no close, and it stays open for the next run. The pass continues with the other pull requests, including the second dataset. The run exits 1 at the end if anything was transient, and it only stops early if every pull request that dataset tried was transient.
 - Datasets: [receiptbench/results](https://huggingface.co/datasets/receiptbench/results) (production) and [receiptbench/results-test](https://huggingface.co/datasets/receiptbench/results-test) (test fixtures).
 
 ## What gets collected, and privacy
