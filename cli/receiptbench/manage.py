@@ -46,10 +46,10 @@ def check_actor(actor, allowed="beastllama"):
     return actor
 
 
-def _load_audit(api, dataset):
-    if not api.file_exists(dataset, AUDIT, repo_type="dataset"):
+def _load_audit(api, dataset, revision="main"):
+    if not api.file_exists(dataset, AUDIT, repo_type="dataset", revision=revision):
         return b""
-    with open(api.hf_hub_download(dataset, AUDIT, repo_type="dataset"), "rb") as f:
+    with open(api.hf_hub_download(dataset, AUDIT, repo_type="dataset", revision=revision), "rb") as f:
         return f.read()
 
 
@@ -69,7 +69,10 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
         raise ManageError("test-* run ids only exist on the test dataset")
     api = api or hub._hub().HfApi()
     hubmod = hub._hub()
-    all_rows = hub.load_rows(api, dataset)
+    # Read main at one commit and commit against that same commit, so a concurrent change makes this fail
+    # instead of silently overwriting it.
+    parent = api.repo_info(dataset, repo_type="dataset", revision="main").sha
+    all_rows = hub.load_rows(api, dataset, revision=parent)
     target = [r for r in all_rows if r.get("run_id") == run_id]
     if not target:
         raise ManageError("run " + run_id + " is not in " + dataset)
@@ -104,10 +107,10 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
         "before": before,
         "after": None if action == "delete" else {"cert_level": row.get("cert_level"), "hidden": bool(row.get("hidden"))},
     }
-    audit = _load_audit(api, dataset)
+    audit = _load_audit(api, dataset, revision=parent)
     if audit and not audit.endswith(b"\n"):
         audit += b"\n"
     ops.append(hubmod.CommitOperationAdd(path_in_repo=AUDIT, path_or_fileobj=audit + (json.dumps(entry, sort_keys=True) + "\n").encode()))
     if not dry_run:
-        api.create_commit(dataset, repo_type="dataset", operations=ops, commit_message=action + " run " + run_id)
+        api.create_commit(dataset, repo_type="dataset", operations=ops, parent_commit=parent, commit_message=action + " run " + run_id)
     return entry

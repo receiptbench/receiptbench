@@ -113,3 +113,16 @@ class WorkflowTests(unittest.TestCase):
     def test_bot_dependencies_installed_with_hashes(self):
         for name in ("submissions.yml", "manage-listings.yml"):
             self.assertIn("--require-hashes", text(name))
+
+    def test_release_fails_if_tagged_commit_is_not_on_main(self):
+        j = jobs(text("release.yml"))["build"]
+        self.assertIn("git merge-base --is-ancestor", j)
+        self.assertIn("origin/main", j)
+        self.assertLess(j.index("Tagged commit must be on main"), j.index("python -m build"))
+
+    def test_ci_runs_clean_hub_install_smoke_test_and_hostile_e2e(self):
+        j = jobs(text("ci.yml"))
+        self.assertIn('pip install --quiet "./cli[hub]"', j["cli"])
+        self.assertIn("smoke_device_login.py", j["cli"])
+        self.assertIn("node tests/e2e-hostile.mjs", j["site"])
+        self.assertIn("rsync", j["site"])

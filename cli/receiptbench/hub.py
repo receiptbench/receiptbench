@@ -2,6 +2,7 @@ import json
 import re
 import os
 import sys
+import urllib.parse
 
 PROD = "receiptbench/results"
 TEST = "receiptbench/results-test"
@@ -29,10 +30,17 @@ def _hub():
 # whose consent screen asks for broad account access. Set RECEIPTBENCH_HF_OAUTH_CLIENT_ID to use another app.
 DEFAULT_OAUTH_CLIENT_ID = "10aed10b-f177-43a4-a814-510db8882133"
 OAUTH_CLIENT_ID_ENV = "RECEIPTBENCH_HF_OAUTH_CLIENT_ID"
+# Prefills a fine-grained token limited to the two results datasets, with only "discussion.write" (open pull requests).
 FINE_GRAINED_TOKEN_URL = (
     "https://huggingface.co/settings/tokens/new?tokenType=fineGrained&displayName=receiptbench-submit"
-    "&globalPermissions=discussion.write"
+    "&repos=dataset:receiptbench/results&repos=dataset:receiptbench/results-test&repoPermissions=discussion.write"
 )
+OAUTH_SCOPES = "openid profile write-discussions"
+ALLOWED_SCOPES = frozenset(OAUTH_SCOPES.split())
+
+# The token obtained in this process. It is kept in memory only and passed explicitly to every Hub call;
+# nothing is written to disk or to the git credential store.
+_SESSION_TOKEN = None
 
 
 def oauth_client_id():
@@ -44,34 +52,105 @@ def oauth_client_id():
     return cid if re.fullmatch(r"[A-Za-z0-9-]{8,64}", cid) else ""
 
 
+OAUTH_BASE = "https://huggingface.co"
+
+
+class SignInError(Exception):
+    """A device-flow sign-in failed for a reason worth telling the user. The message never contains a token or code."""
+
+
+def _post_form(url, fields, timeout=30):
+    """POST a form with the standard library. Returns (status, json_or_None). Network errors raise OSError."""
+    import urllib.error
+    import urllib.request
+    if not url.startswith(OAUTH_BASE + "/"):
+        raise ValueError("unexpected OAuth URL")
+    req = urllib.request.Request(
+        url,
+        data=urllib.parse.urlencode(fields).encode("ascii"),
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, body = resp.status, resp.read(64 * 1024)
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read(64 * 1024)
+        except OSError:
+            body = b""
+        status = e.code
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        data = None
+    return status, data if isinstance(data, dict) else None
+
+
+def _extra_scopes(scope):
+    """Scopes in the token response that are not in ALLOWED_SCOPES. A missing scope field means the request was granted as asked."""
+    if not isinstance(scope, str):
+        return []
+    return sorted({s for s in scope.split() if s not in ALLOWED_SCOPES and re.fullmatch(r"[A-Za-z0-9_.:-]{1,60}", s)})
+
+
+def current_token():
+    """The in-memory token from this process's sign-in, else a token the user already saved with the Hugging Face CLI (read only)."""
+    if _SESSION_TOKEN:
+        return _SESSION_TOKEN
+    try:
+        return _hub().get_token()
+    except Exception:
+        return None
+
+
+def api():
+    """An HfApi that uses the in-memory token when there is one."""
+    hub = _hub()
+    return hub.HfApi(token=_SESSION_TOKEN) if _SESSION_TOKEN else hub.HfApi()
+
+
 def _device_login(client_id, out=None):
-    """OAuth device-code flow (RFC 8628) with the ReceiptBench OAuth app. Returns an access token or None."""
+    """OAuth device-code flow (RFC 8628) with the ReceiptBench OAuth app, using only the standard library.
+
+    Returns an access token, or None if the user declined or the code expired. Raises SignInError when the
+    request itself fails (network, HTTP error, unexpected response).
+    """
     import time
-    import httpx
     out = out or sys.stderr
-    base = "https://huggingface.co"
-    r = httpx.post(base + "/oauth/device", data={"client_id": client_id}, timeout=30)
-    r.raise_for_status()
-    info = r.json()
+    try:
+        status, info = _post_form(OAUTH_BASE + "/oauth/device", {"client_id": client_id, "scope": OAUTH_SCOPES})
+    except OSError as e:
+        reason = getattr(e, "reason", None)
+        raise SignInError("could not reach huggingface.co to start sign-in (" + type(reason or e).__name__ + ")") from None
+    if status != 200 or not info or not info.get("device_code") or not info.get("user_code"):
+        detail = ""
+        if info and isinstance(info.get("error"), str) and re.fullmatch(r"[a-z_]{1,40}", info["error"]):
+            detail = ", " + info["error"]
+        raise SignInError(f"Hugging Face did not start the device sign-in (HTTP {status}{detail})")
     interval = int(info.get("interval") or 5)
     deadline = time.monotonic() + int(info.get("expires_in") or 900)
     print("To sign in to Hugging Face, open " + str(info.get("verification_uri_complete") or info.get("verification_uri"))
           + " and enter the code " + str(info.get("user_code")), file=out)
     print("ReceiptBench asks only for: openid, profile, write-discussions (open a pull request on the results dataset).", file=out)
+    time.sleep(interval)
     while time.monotonic() < deadline:
         data = None
         try:
-            resp = httpx.post(base + "/oauth/token", data={
+            status, data = _post_form(OAUTH_BASE + "/oauth/token", {
                 "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                 "device_code": info["device_code"],
                 "client_id": client_id,
-            }, timeout=30)
-            if resp.status_code < 500:
-                data = resp.json()
-        except (httpx.HTTPError, ValueError):
-            pass
+            })
+            if status >= 500:
+                data = None
+        except OSError:
+            data = None
         if isinstance(data, dict):
-            if data.get("access_token"):
+            if isinstance(data.get("access_token"), str) and data["access_token"]:
+                extra = _extra_scopes(data.get("scope"))
+                if extra:
+                    raise SignInError("Hugging Face returned a token with scopes ReceiptBench did not ask for (" + ", ".join(extra) + "), so it was not used")
                 return data["access_token"]
             err = data.get("error")
             if err == "slow_down":
@@ -91,8 +170,8 @@ def sign_in(interactive=None, ask_token=None):
     The generic Hugging Face CLI OAuth client (broad scopes) is never used.
     """
     import getpass
-    hub = _hub()
-    if hub.get_token():
+    global _SESSION_TOKEN
+    if current_token():
         name = whoami()
         print(f"Using your saved Hugging Face sign-in: {name or 'unknown account'}. Run 'hf auth logout' first to use another account.", file=sys.stderr)
         return
@@ -102,8 +181,10 @@ def sign_in(interactive=None, ask_token=None):
     if client_id:
         try:
             token = _device_login(client_id)
+        except SignInError as e:
+            print("Hugging Face browser sign-in failed: " + str(e) + ". You can paste a token instead.", file=sys.stderr)
         except Exception as e:
-            print(f"Hugging Face sign-in failed ({type(e).__name__}).", file=sys.stderr)
+            print("Hugging Face browser sign-in failed (" + type(e).__name__ + "). You can paste a token instead.", file=sys.stderr)
     if not token:
         if not interactive:
             sys.exit("Not signed in to Hugging Face and there is no terminal to sign in. Nothing was uploaded.")
@@ -113,22 +194,18 @@ def sign_in(interactive=None, ask_token=None):
         token = (ask_token or (lambda: getpass.getpass("Hugging Face fine-grained token (hidden): ")))().strip()
     if not token:
         sys.exit("Hugging Face sign-in did not finish. Nothing was uploaded.")
-    hub.login(token=token, add_to_git_credential=False)
-    if not hub.get_token():
-        sys.exit("Hugging Face sign-in did not finish. Nothing was uploaded.")
+    _SESSION_TOKEN = token
 
 
 def whoami():
-    hub = _hub()
     try:
-        return hub.HfApi().whoami().get("name", "")
+        return api().whoami().get("name", "")
     except Exception:
         return ""
 
 
 def open_submission_pr(path, run_id, message, dataset=DATASET):
-    hub = _hub()
-    commit = hub.HfApi().upload_file(
+    commit = api().upload_file(
         path_or_fileobj=str(path),
         path_in_repo=f"submissions/{run_id}.rbz",
         repo_id=dataset,

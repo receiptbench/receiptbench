@@ -195,10 +195,20 @@ def _future(iso):
 
 
 def _csv_hashes(h):
-    return {v for k, v in (h or {}).items() if isinstance(k, str) and k.endswith(".csv")}
+    """Byte hashes and parsed-row hashes of the raw CSV files (keys ending in .csv, including "parsed:...csv")."""
+    return {v for k, v in (h or {}).items() if isinstance(k, str) and k.endswith(".csv") and isinstance(v, str)}
 
 
 def _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists):
+    """Validate the candidate bundles of one pull request. Any unexpected exception rejects and closes the pull request."""
+    try:
+        return _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
+    except Exception as e:
+        outcome = "not accepted, the bundle could not be checked (" + type(e).__name__ + ")"
+        return False, [(("", head), comment(None, "pull request #" + str(pr.num), outcome, "", head, "rejected"))], []
+
+
+def _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists):
     """Validate the candidate bundles of one pull request. Returns (ok, comments, accepted list)."""
     test_ds = hub.is_test_dataset(dataset)
     known_ids = {r.get("run_id") for r in rows_main}
@@ -305,25 +315,42 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
             continue
         kept.append(pr)
     actions = []
-    for pr in kept[:MAX_PRS_PER_RUN]:
+    evaluated = 0
+    deferred = 0
+    for pr in kept:
+        if evaluated >= MAX_PRS_PER_RUN:
+            deferred += 1
+            continue
         try:
-            actions.append(_process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists))
+            action = _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists)
+            actions.append(action)
+            if action.get("evaluated"):
+                evaluated += 1
         except Exception as e:
             stats["errors"] += 1
             log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__ + ": " + str(e)[:200]}))
             if not dry_run:
-                try:
-                    head = api.repo_info(dataset, repo_type="dataset", revision="refs/pr/" + str(pr.num)).sha
-                    details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
-                    n = error_count(details, bot, head) + 1
-                    api.comment_discussion(dataset, pr.num, state_comment(n, head), repo_type="dataset")
-                except Exception:
-                    pass
-    if len(kept) > MAX_PRS_PER_RUN:
-        log(json.dumps({"dataset": dataset, "deferred": len(kept) - MAX_PRS_PER_RUN}))
+                _record_error(api, dataset, pr, bot, log)
+    if deferred:
+        log(json.dumps({"dataset": dataset, "deferred": deferred}))
     if stats["errors"]:
         actions.append({"dataset": dataset, "errors": stats["errors"]})
     return actions
+
+
+def _record_error(api, dataset, pr, bot, log):
+    """Count one more error for this pull request head; close it once it reaches MAX_ERRORS."""
+    try:
+        head = api.repo_info(dataset, repo_type="dataset", revision="refs/pr/" + str(pr.num)).sha
+        details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
+        n = error_count(details, bot, head) + 1
+        api.comment_discussion(dataset, pr.num, state_comment(n, head), repo_type="dataset")
+        if n >= MAX_ERRORS:
+            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                         comment="Closed by the ReceiptBench bot: it failed " + str(n) + " times in a row. Open a new pull request with a fixed bundle.")
+            log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "errored " + str(n) + " times"}))
+    except Exception:
+        pass
 
 
 def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists):
@@ -333,8 +360,11 @@ def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model
     author = _name(getattr(pr, "author", None))
     errs = error_count(details, bot, head)
     if errs >= MAX_ERRORS:
-        log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "errored " + str(errs) + " times on this head"}))
-        return {"dataset": dataset, "pr": pr.num, "skipped": "too many errors"}
+        log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "errored " + str(errs) + " times on this head"}))
+        if not dry_run:
+            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                         comment="Closed by the ReceiptBench bot: it failed " + str(errs) + " times in a row on this version. Open a new pull request with a fixed bundle.")
+        return {"dataset": dataset, "pr": pr.num, "skipped": "too many errors", "evaluated": False}
     seen = trusted_markers(details, bot)
     m_sha = main_sha(api, dataset)
     main_tree = tree(api, dataset, m_sha)
@@ -346,14 +376,14 @@ def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model
         if already and not dry_run:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
                                          comment="Closed by the ReceiptBench bot: this bundle is already on the dataset.")
-        return {"dataset": dataset, "pr": pr.num, "skipped": "no new bundles"}
+        return {"dataset": dataset, "pr": pr.num, "skipped": "no new bundles", "evaluated": False}
     decided = [(blob_of(pr_tree[n]), head) for n in names]
     if all((b, h, "rejected") in seen for b, h in decided):
         log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "already rejected at this head"}))
         if not dry_run:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
                                          comment="Closed by the ReceiptBench bot: already rejected. Open a new pull request with a fixed bundle.")
-        return {"dataset": dataset, "pr": pr.num, "skipped": "already rejected"}
+        return {"dataset": dataset, "pr": pr.num, "skipped": "already rejected", "evaluated": False}
     problems = []
     if len(names) > MAX_FILES:
         problems.append("one bundle per pull request")
@@ -364,7 +394,7 @@ def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model
         comments = [(("", head), comment(None, "pull request #" + str(pr.num), "not accepted, " + "; ".join(problems), "", head, "rejected"))]
     else:
         ok, comments, accepted = _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
-    action = {"dataset": dataset, "pr": pr.num, "files": names, "accepted": ok, "new_rows": [a["row"]["run_id"] for a in accepted]}
+    action = {"dataset": dataset, "pr": pr.num, "files": names, "accepted": ok, "evaluated": True, "new_rows": [a["row"]["run_id"] for a in accepted]}
     log(json.dumps(action))
     if dry_run:
         return action

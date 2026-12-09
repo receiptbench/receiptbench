@@ -54,7 +54,7 @@ export default async function Home() {
           <div className="text-center">
             <h2 id="empty" className="text-xl font-semibold">No ranked runs yet</h2>
             <p className="mx-auto mt-2 max-w-prose text-muted">
-              The leaderboard fills in as submitted runs are reviewed and promoted to Harness-valid. Nothing here is estimated or made up: when a run shows up, its raw data and signed bundle come with it.
+              The leaderboard fills in as submitted runs are reviewed and promoted to Harness-valid. Every listed run links its raw data and signed bundle.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link href="/submit" className="btn-primary">Submit the first run</Link>

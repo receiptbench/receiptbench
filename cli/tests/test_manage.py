@@ -77,3 +77,28 @@ class ManageTests(Base):
         self.seed(self.test)
         manage.manage("hide", UUID, "results-test", "beastllama", "r", api=self.api, dry_run=True)
         self.assertEqual(self.test.commits, [])
+
+    def test_manage_commit_uses_parent_commit_and_fails_on_concurrent_change(self):
+        self.seed(self.test)
+        seen = []
+        orig = self.api.create_commit
+
+        def spy(repo, **kw):
+            seen.append(kw.get("parent_commit"))
+            return orig(repo, **kw)
+        self.api.create_commit = spy
+        manage.manage("hide", UUID, "results-test", "beastllama", "spam", api=self.api)
+        self.assertEqual(seen, ["main@0"])
+
+        # someone else commits between our read and our write: the commit must fail, not overwrite
+        def racing_load(api, dataset, revision="main"):
+            rows = orig_load(api, dataset, revision=revision)
+            self.test.history.append(dict(self.test.main))
+            return rows
+        orig_load = hub.load_rows
+        hub.load_rows = racing_load
+        try:
+            with self.assertRaises(RuntimeError):
+                manage.manage("unhide", UUID, "results-test", "beastllama", "ok", api=self.api)
+        finally:
+            hub.load_rows = orig_load

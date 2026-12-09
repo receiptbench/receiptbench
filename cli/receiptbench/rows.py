@@ -3,6 +3,7 @@
 A submitter signs their own bundle, so every field in result.json is attacker-controlled. The row the
 bot publishes must only contain known fields of the right type, and never verification claims.
 """
+import json
 import math
 import re
 from datetime import datetime
@@ -74,9 +75,30 @@ def run_id_ok(run_id, test_dataset):
 
 
 def raw_hashes(members):
-    """sha256 of every raw data file, so copied data can be recognised (B1)."""
+    """sha256 of every raw data file, so copied data can be recognised (B1).
+
+    For CSV files a second entry "parsed:<name>" holds the hash of the parsed rows (columns sorted, line endings
+    and quoting ignored), so the same data saved with different formatting is still recognised as a copy.
+    """
+    import csv
+    import io
     from .util import sha256_bytes
-    return {n: sha256_bytes(v) for n, v in sorted(members.items()) if n.startswith("raw/")}
+    out = {n: sha256_bytes(v) for n, v in sorted(members.items()) if n.startswith("raw/")}
+    for n, v in sorted(members.items()):
+        if n.startswith("raw/") and n.endswith(".csv"):
+            try:
+                text = v.decode("utf-8-sig")
+                table = list(csv.reader(io.StringIO(text, newline="")))
+            except (UnicodeDecodeError, csv.Error):
+                continue
+            table = [row for row in table if any(c.strip() for c in row)]
+            if not table:
+                continue
+            header = table[0]
+            order = sorted(range(len(header)), key=lambda i: header[i])
+            canon = [[row[i] if i < len(row) else "" for i in order] for row in table]
+            out["parsed:" + n] = sha256_bytes(json.dumps(canon, ensure_ascii=False, separators=(",", ":")).encode())
+    return out
 
 
 def _num(v, field, lo=0.0, hi=1e9, integer=False, required=False):

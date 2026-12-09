@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `hf-bot` | `submissions.yml` (cron bot, runs unattended) | `HF_TOKEN`: the bot account's write token for the results datasets | No required reviewer, because the bot must run on a schedule. Deployment branches: `main` only. |
 | `listings` | `manage-listings.yml` (manual) | `HF_TOKEN`: an environment secret holding a separate, listings-scoped Hugging Face token (not the bot's) | Required reviewer: Robert. Deployment branches: `main` only. |
-| `pypi` | `release.yml` (publish job) | none (PyPI trusted publishing, OIDC) | Required reviewer: Robert. Deployment branches or tags: `cli-v*` only. |
+| `pypi` | `release.yml` (publish job) | none (PyPI trusted publishing, OIDC) | Required reviewer: beastllama. Deployment branches: `main`, and tags: `cli-v*`. |
 
 Every job that can see a Hugging Face token is behind an environment, so a pull request branch can never read it.
 
@@ -32,7 +32,7 @@ GitHub disables scheduled workflows in public repositories after 60 days without
 
 `.github/workflows/release.yml` runs only when a tag `cli-v*` is pushed. The build job fails if the tag version does not match `cli/pyproject.toml`. The publish job uses PyPI trusted publishing (OIDC), with no API token.
 
-Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with Robert as a required reviewer, and PyPI must have a trusted publisher for this repository, workflow `release.yml`, environment `pypi`. Pushing `cli-v0.1.0` starts a publish that waits for Robert's approval. The name `receiptbench` on PyPI already exists as a 0.0.1 placeholder.
+Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with beastllama as a required reviewer (it allows the `main` branch and `cli-v*` tags), and PyPI must have a trusted publisher for this repository, workflow `release.yml`, environment `pypi`. Pushing `cli-v0.1.0` starts a publish that waits for beastllama's approval. The name `receiptbench` on PyPI already exists as a 0.0.1 placeholder.
 
 ## Actions allowed by the organization
 

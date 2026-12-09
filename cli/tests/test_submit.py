@@ -49,6 +49,10 @@ class SubmitTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         FakeApi.calls = []
+        hub._SESSION_TOKEN = None
+
+    def tearDown(self):
+        hub._SESSION_TOKEN = None
 
     def run_cli(self, *argv):
         out = io.StringIO()
@@ -97,9 +101,11 @@ class SubmitTests(unittest.TestCase):
         with mock.patch.object(hub, "_hub", return_value=fake), mock.patch.object(hub, "_device_login", return_value=None), \
                 mock.patch.dict(os.environ, env, clear=True), redirect_stderr(io.StringIO()) as err:
             hub.sign_in(interactive=True, ask_token=lambda: "hf_fine_grained_example")
-        self.assertEqual(fake.login_kwargs, [{"token": "hf_fine_grained_example", "add_to_git_credential": False}])
+        self.assertEqual(fake.logins, 0, "the token must not be saved with hub.login()")
+        self.assertEqual(hub._SESSION_TOKEN, "hf_fine_grained_example")
         self.assertIn("tokenType=fineGrained", err.getvalue())
-        self.assertIn("globalPermissions=discussion.write", err.getvalue())
+        self.assertIn("repos=dataset:receiptbench/results&", err.getvalue())
+        self.assertIn("repoPermissions=discussion.write", err.getvalue())
         self.assertNotIn("repo.write", err.getvalue())
 
     def test_oauth_device_flow_uses_receiptbench_client_only(self):
@@ -109,7 +115,8 @@ class SubmitTests(unittest.TestCase):
                 mock.patch.object(hub, "_device_login", side_effect=lambda cid, out=None: seen.append(cid) or "oauth-token"):
             hub.sign_in(interactive=False)
         self.assertEqual(seen, ["abcd1234-5678"])
-        self.assertEqual(fake.login_kwargs[0]["token"], "oauth-token")
+        self.assertEqual(fake.logins, 0, "the token must not be saved with hub.login()")
+        self.assertEqual(hub._SESSION_TOKEN, "oauth-token")
         self.assertEqual(hub.oauth_client_id.__name__, "oauth_client_id")
         with mock.patch.dict(os.environ, {hub.OAUTH_CLIENT_ID_ENV: "bad id; rm -rf"}):
             self.assertEqual(hub.oauth_client_id(), "")
@@ -129,32 +136,97 @@ class SubmitTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {hub.OAUTH_CLIENT_ID_ENV: "my-own-app-1234"}):
             self.assertEqual(hub.oauth_client_id(), "my-own-app-1234")
 
-    def test_device_flow_polls_until_token_and_never_prints_it(self):
-        import types
+    def _fake_hub_http(self, answers):
+        """Replaces urllib.request.urlopen with canned (status, json) answers and records the posts."""
+        import io
+        import urllib.error
+        import urllib.request
         posts = []
-        class R:
-            def __init__(self, code, data): self.status_code, self._d = code, data
-            def json(self): return self._d
-            def raise_for_status(self): pass
-        answers = iter([
-            R(200, {"device_code": "DEVCODE", "user_code": "ABCD-EFGH", "verification_uri": "https://hf.co/oauth/device", "expires_in": 300}),
-            R(400, {"error": "authorization_pending"}),
-            R(200, {"access_token": "SECRET-TOKEN", "token_type": "bearer"}),
-        ])
-        def fake_post(url, data=None, timeout=None):
-            posts.append((url, dict(data or {})))
-            return next(answers)
+        it = iter(answers)
+
+        class Resp(io.BytesIO):
+            def __init__(self, status, data):
+                super().__init__(json.dumps(data).encode())
+                self.status = status
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_urlopen(req, timeout=None):
+            status, data = next(it)
+            posts.append((req.full_url, dict(urllib.parse.parse_qsl(req.data.decode()))))
+            if status >= 400:
+                raise urllib.error.HTTPError(req.full_url, status, "err", {}, io.BytesIO(json.dumps(data).encode()))
+            return Resp(status, data)
+        return posts, mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen)
+
+    def test_device_flow_polls_until_token_and_never_prints_it(self):
+        answers = [
+            (200, {"device_code": "DEVCODE", "user_code": "ABCD-EFGH", "verification_uri": "https://hf.co/oauth/device", "expires_in": 300}),
+            (400, {"error": "authorization_pending"}),
+            (200, {"access_token": "SECRET-TOKEN", "token_type": "bearer"}),
+        ]
+        posts, patch = self._fake_hub_http(answers)
         buf = io.StringIO()
-        fake_httpx = types.SimpleNamespace(post=fake_post, HTTPError=OSError)
-        with mock.patch.dict(sys.modules, {"httpx": fake_httpx}), mock.patch("time.sleep"):
+        with patch, mock.patch("time.sleep"):
             tok = hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=buf)
         self.assertEqual(tok, "SECRET-TOKEN")
         self.assertEqual(posts[0][0], "https://huggingface.co/oauth/device")
-        self.assertEqual(posts[0][1], {"client_id": hub.DEFAULT_OAUTH_CLIENT_ID})
+        self.assertEqual(posts[0][1], {"client_id": hub.DEFAULT_OAUTH_CLIENT_ID, "scope": "openid profile write-discussions"})
         self.assertEqual(posts[1][1]["grant_type"], "urn:ietf:params:oauth:grant-type:device_code")
         self.assertIn("ABCD-EFGH", buf.getvalue())
         self.assertNotIn("SECRET-TOKEN", buf.getvalue())
         self.assertNotIn("DEVCODE", buf.getvalue())
+
+    def test_device_flow_declined_or_expired_returns_none(self):
+        for err in ("access_denied", "expired_token"):
+            posts, patch = self._fake_hub_http([
+                (200, {"device_code": "D", "user_code": "U", "verification_uri": "https://hf.co/oauth/device"}),
+                (400, {"error": err}),
+            ])
+            with patch, mock.patch("time.sleep"):
+                self.assertIsNone(hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=io.StringIO()))
+
+    def test_device_flow_start_failure_says_what_failed_and_hides_codes(self):
+        posts, patch = self._fake_hub_http([(400, {"error": "invalid_client", "device_code": "LEAKME"})])
+        with patch:
+            with self.assertRaises(hub.SignInError) as cm:
+                hub._device_login("some-client-id", out=io.StringIO())
+        msg = str(cm.exception)
+        self.assertIn("HTTP 400", msg)
+        self.assertIn("invalid_client", msg)
+        self.assertNotIn("LEAKME", msg)
+
+    def test_signin_reports_device_failure_reason_then_falls_back_to_paste(self):
+        fake = FakeHub(logged_in=False)
+        with mock.patch.object(hub, "_hub", return_value=fake), \
+                mock.patch.object(hub, "_device_login", side_effect=hub.SignInError("Hugging Face did not start the device sign-in (HTTP 400, invalid_client)")), \
+                redirect_stderr(io.StringIO()) as err:
+            hub.sign_in(interactive=True, ask_token=lambda: "hf_fine_grained_example")
+        self.assertIn("invalid_client", err.getvalue())
+        self.assertIn("paste a token instead", err.getvalue())
+        self.assertEqual(hub._SESSION_TOKEN, "hf_fine_grained_example")
+        self.assertEqual(fake.logins, 0)
+
+    def test_device_flow_does_not_import_httpx(self):
+        import receiptbench.hub as h
+        from pathlib import Path
+        src = Path(h.__file__).read_text()
+        self.assertNotIn("httpx", src)
+
+    def test_token_with_extra_scopes_is_refused(self):
+        for scope, refused in (("openid profile write-discussions", False), ("openid profile write-discussions write-repos", True),
+                               ("profile manage-repos", True)):
+            posts, patch = self._fake_hub_http([
+                (200, {"device_code": "D", "user_code": "U", "verification_uri": "https://hf.co/oauth/device"}),
+                (200, {"access_token": "TOK", "scope": scope}),
+            ])
+            with patch, mock.patch("time.sleep"):
+                if refused:
+                    with self.assertRaises(hub.SignInError) as cm:
+                        hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=io.StringIO())
+                    self.assertNotIn("TOK", str(cm.exception))
+                else:
+                    self.assertEqual(hub._device_login(hub.DEFAULT_OAUTH_CLIENT_ID, out=io.StringIO()), "TOK")
 
     def test_tampered_bundle_is_not_uploaded(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

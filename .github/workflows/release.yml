@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
@@ -25,6 +26,14 @@ jobs:
           echo "tag $TAG -> $tag_version, pyproject $pkg_version"
           if [ "$tag_version" != "$pkg_version" ]; then
             echo "Tag version does not match cli/pyproject.toml. Not building."
+            exit 1
+          fi
+      - name: Tagged commit must be on main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit $GITHUB_SHA is not on main. Not building."
             exit 1
           fi
       - name: Install pinned, hash-checked build dependencies

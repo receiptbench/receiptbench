@@ -4,6 +4,7 @@ import io
 import json
 import tarfile
 import unittest
+from unittest import mock
 import uuid
 from pathlib import Path
 
@@ -268,3 +269,103 @@ class AdversarialBotTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SentinelReauditTests(Base):
+    put_pr = AdversarialBotTests.put_pr
+    fixture_members = AdversarialBotTests.fixture_members
+
+    def signed_with_result(self, run_id, result_bytes=None, edit=None):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        import tempfile
+        m = self.fixture_members(run_id)
+        files = {k: v for k, v in m.items() if k not in (bundle.MANIFEST, bundle.SIGNATURE)}
+        if result_bytes is not None:
+            files["result.json"] = result_bytes
+        if edit:
+            edit(files)
+        p = Path(tempfile.mkdtemp()) / "r.rbz"
+        bundle.write(files, p, Ed25519PrivateKey.generate(), "2026-12-09T00:00:00+00:00")
+        return p.read_bytes()
+
+    def test_result_json_that_is_a_list_is_rejected_and_pr_closed(self):
+        self.put_pr(self.test, 1, "submissions/test-list.rbz", self.signed_with_result("test-list", b"[]"))
+        self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+        self.assertTrue(any("not accepted" in c for c in self.bodies(self.test)))
+
+    def test_list_valued_sections_do_not_crash(self):
+        from receiptbench.validate import validate_members
+        for field in ("hardware", "harnesses", "metrics", "provenance", "retokenized"):
+            def edit(f, field=field):
+                r = json.loads(f["result.json"])
+                r[field] = ["x"]
+                f["result.json"] = json.dumps(r).encode()
+            data = self.signed_with_result("test-lv", edit=edit)
+            p = self.tmp / (field + ".rbz")
+            p.write_bytes(data)
+            rep, result = validate_members(bundle.read(p))  # must not raise
+            self.assertIsInstance(result, dict)
+
+    def test_unexpected_exception_in_evaluate_rejects_and_closes(self):
+        self.add_pr(self.test, 1)
+        with mock.patch.object(hfbot, "_evaluate_bundles", side_effect=RuntimeError("boom")):
+            self.run_bot(self.test)
+        self.assertEqual(rows_of(self.test), [])
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+        self.assertTrue(any("could not be checked" in c and "RuntimeError" in c for c in self.bodies(self.test)), self.bodies(self.test))
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+
+    def test_pr_is_closed_after_three_errors(self):
+        self.add_pr(self.test, 1)
+        orig = self.api.create_commit
+
+        def boom(repo, **kw):
+            raise RuntimeError("429")
+        self.api.create_commit = boom
+        for _ in range(3):
+            self.run_bot(self.test)
+        self.api.create_commit = orig
+        self.assertEqual(self.test.prs[1]["status"], "closed")
+        self.assertEqual(rows_of(self.test), [])
+
+    def test_twenty_erroring_prs_do_not_block_a_legit_one(self):
+        for i in range(20):
+            self.add_pr(self.test, i + 1, run_id="test-bad%d" % i, author="bad%d" % i)
+        self.add_pr(self.test, 21, run_id="test-good", author="alice")
+        orig = self.api.repo_info
+
+        def flaky(repo, repo_type=None, revision=None):
+            if isinstance(revision, str) and revision.startswith("refs/pr/") and int(revision.split("/")[-1]) <= 20:
+                raise RuntimeError("boom")
+            return orig(repo, repo_type=repo_type, revision=revision)
+        self.api.repo_info = flaky
+        self.run_bot(self.test)
+        self.api.repo_info = orig
+        self.assertEqual([r["run_id"] for r in rows_of(self.test)], ["test-good"])
+        self.assertEqual(self.test.prs[21]["status"], "closed")
+
+    def test_twenty_malformed_prs_plus_one_legit_publishes_the_legit_one(self):
+        for i in range(20):
+            self.put_pr(self.test, i + 1, "submissions/test-bad%d.rbz" % i, b"not a bundle", author="bad%d" % i)
+        self.add_pr(self.test, 21, run_id="test-good", author="alice")
+        self.run_bot(self.test)
+        # malformed bundles are evaluated (and rejected), so they use up the per-run budget of 20
+        for i in range(20):
+            self.assertEqual(self.test.prs[i + 1]["status"], "closed")
+        self.run_bot(self.test)
+        self.assertEqual([r["run_id"] for r in rows_of(self.test)], ["test-good"])
+
+    def test_dedupe_uses_parsed_csv_rows_not_raw_bytes(self):
+        from receiptbench import rows
+        base = b"workload,concurrency,repeat,aggregate_tok_s\r\ndraftable,1,1,100\r\n"
+        reformatted = b"concurrency,workload,repeat,aggregate_tok_s\n1,draftable,1,100\n\n"
+        changed = b"workload,concurrency,repeat,aggregate_tok_s\ndraftable,1,1,101\n"
+        h1 = rows.raw_hashes({"raw/a.csv": base})
+        h2 = rows.raw_hashes({"raw/a.csv": reformatted})
+        h3 = rows.raw_hashes({"raw/a.csv": changed})
+        self.assertNotEqual(h1["raw/a.csv"], h2["raw/a.csv"])
+        self.assertEqual(h1["parsed:raw/a.csv"], h2["parsed:raw/a.csv"])
+        self.assertNotEqual(h1["parsed:raw/a.csv"], h3["parsed:raw/a.csv"])
+        self.assertTrue(hfbot._csv_hashes(h1) & hfbot._csv_hashes(h2))
