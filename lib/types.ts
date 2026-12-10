@@ -29,6 +29,7 @@ export type Run = {
   submitted_at: string;
   spec_version: string;
   harness_version: string;
+  cli_version?: string;
   signer_key_id?: string;
   cert_level: Level;
   example?: boolean;
@@ -62,10 +63,15 @@ export type Run = {
   };
   metrics: Partial<Record<MetricKey, number | null>> & {
     quality_score?: number | null;
+    tool_eval_hard_score?: {
+      think?: number | null;
+      no_think?: number | null;
+    } | null;
     repeats?: number;
     error_count?: number;
   };
   repeat_values?: Partial<Record<MetricKey, number[]>>;
+  raw_sha256?: Record<string, string>;
   verifications?: Verification[];
   notes?: string;
   bundle_path?: string;

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Badge, ExampleTag } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
+import { ModelLabel } from "@/components/ModelLabel";
 import { RunCommand } from "@/components/RunCommand";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
@@ -33,12 +34,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class), robots: run.example || !isRanked(run.cert_level) ? { index: false, follow: true } : undefined };
 }
 
-type Field = keyof Run["metrics"];
+type Field = "c1_draftable_toks" | "c1_adversarial_toks" | "c4_agg_toks" | "c8_agg_toks" | "ttft_ms_p50" | "quality_score";
 const HERO: { field: Field; label: string; unit: string; better: Better; digits: number; primary?: boolean }[] = [
-  { field: "c1_draftable_toks", label: "C1", unit: "tok/s", better: "desc", digits: 0, primary: true },
-  { field: "c4_agg_toks", label: "C4", unit: "tok/s", better: "desc", digits: 0 },
-  { field: "ttft_ms_p50", label: "TTFT", unit: "ms", better: "asc", digits: 0 },
-  { field: "quality_score", label: "Tool-Eval (self-reported)", unit: "/100", better: "desc", digits: 1 },
+  { field: "c1_draftable_toks", label: "C1 draftable", unit: "tok/s", better: "desc", digits: 1, primary: true },
+  { field: "c1_adversarial_toks", label: "C1 adversarial", unit: "tok/s", better: "desc", digits: 1 },
+  { field: "c4_agg_toks", label: "C4 aggregate", unit: "tok/s", better: "desc", digits: 1 },
+  { field: "c8_agg_toks", label: "C8 aggregate", unit: "tok/s", better: "desc", digits: 1 },
+  { field: "ttft_ms_p50", label: "TTFT p50", unit: "ms", better: "asc", digits: 0 },
+  { field: "quality_score", label: "Tool-Eval Hard", unit: "/100", better: "desc", digits: 1 },
 ];
 
 function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[number] }) {
@@ -48,6 +51,7 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
   const d = delta(value, ref.value, t.better);
   const r = range(run, pool, t.field);
   const rr = repeatRange(run, t.field);
+  const te = t.field === "quality_score" ? run.metrics.tool_eval_hard_score : null;
   const pos = (x: number) => {
     if (!r || r.max === r.min) return 50;
     const p = ((x - r.min) / (r.max - r.min)) * 100;
@@ -61,6 +65,13 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
           {value === null ? <span className="text-muted">not recorded</span> : num(value, t.digits)}
           {value === null ? null : <span className="ml-1 text-sm font-normal text-muted">{t.unit}</span>}
         </span>
+        {te && (typeof te.think === "number" || typeof te.no_think === "number") ? (
+          <span className="font-mono text-xs text-muted">
+            {typeof te.think === "number" ? `Think ${num(te.think, 1)}` : null}
+            {typeof te.think === "number" && typeof te.no_think === "number" ? " · " : null}
+            {typeof te.no_think === "number" ? `No-think ${num(te.no_think, 1)}` : null}
+          </span>
+        ) : null}
         <Delta d={d} label={ref.label} />
         {rr && value !== null ? <span className="text-xs text-muted">Repeats {num(rr.min, t.digits)} to {num(rr.max, t.digits)}</span> : null}
         {r && value !== null ? (
@@ -122,8 +133,10 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       submitted_at: run.submitted_at,
       spec_version: run.spec_version,
       harness_version: run.harness_version,
+      cli_version: run.cli_version ?? null,
       signer_key_id: run.signer_key_id ?? null,
       bundle_sha256: run.bundle_sha256 ?? null,
+      raw_sha256: run.raw_sha256 ?? null,
       harnesses: run.harnesses ?? null,
       model_repo: run.model_repo,
       model_revision: run.model_revision,
@@ -149,9 +162,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const oneLinePost = postText(run);
 
   const repeats = [
-    { name: "C1 draft", values: run.repeat_values?.c1_draftable_toks ?? [] },
-    { name: "C1 adv", values: run.repeat_values?.c1_adversarial_toks ?? [] },
-    { name: "C4 agg", values: run.repeat_values?.c4_agg_toks ?? [] },
+    { name: "C1 draft", values: run.repeat_values?.c1_draftable_toks ?? [], unit: "tok/s" },
+    { name: "C1 adv", values: run.repeat_values?.c1_adversarial_toks ?? [], unit: "tok/s" },
+    { name: "C4 agg", values: run.repeat_values?.c4_agg_toks ?? [], unit: "tok/s" },
+    { name: "C8 agg", values: run.repeat_values?.c8_agg_toks ?? [], unit: "tok/s" },
+    { name: "TTFT", values: run.repeat_values?.ttft_ms_p50 ?? [], unit: "ms" },
   ];
 
   const history: { who: string; when: string; what: string; icon: IconName; tone: string }[] = [
@@ -164,12 +179,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     { who: run.submitter, when: run.submitted_at, what: "Uploaded one signed bundle.", icon: "upload" as IconName, tone: "text-muted" },
   ];
 
+  const te = m.tool_eval_hard_score;
+  const draftRatio =
+    typeof m.c1_draftable_toks === "number" && typeof m.c1_adversarial_toks === "number" && m.c1_adversarial_toks > 0
+      ? num(m.c1_draftable_toks / m.c1_adversarial_toks, 2)
+      : null;
   const extra: [string, string | null, string][] = [
-    ["C1 adversarial", num(m.c1_adversarial_toks), "tok/s"],
-    ["C8 aggregate", num(m.c8_agg_toks), "tok/s"],
+    ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
+    ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
+    ["Draftable / adversarial ratio", draftRatio, "x"],
     ["Repeats", num(m.repeats), ""],
     ["Request errors", num(m.error_count), ""],
   ];
+  const rawHashes = Object.entries(run.raw_sha256 ?? {}).filter(([k]) => !k.startsWith("parsed:"));
   const declared: [string, string | null | undefined][] = [
     ["Parallelism", hw.parallelism],
     ["Interconnect", hw.interconnect],
@@ -181,6 +203,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Stack hash", sw.stack_hash ? "sha256:" + shortSha(sw.stack_hash, 12) : undefined],
     ["Launch args", sw.launch_args?.join(" ")],
     ["Draft model", run.draft_model_repo ? run.draft_model_repo + "@" + shortSha(run.draft_model_revision) : undefined],
+    ["CLI version", run.cli_version],
     ["Spec version", run.spec_version],
     ["Harness version", run.harness_version],
   ];
@@ -194,7 +217,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]">{modelName(run)}</h1>
+            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]"><ModelLabel repo={run.model_repo} stacked /></h1>
             {run.example ? <ExampleTag /> : null}
           </div>
           <p className="text-sm text-muted">
@@ -230,7 +253,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {HERO.map((t) => <HeroTile key={t.field} run={run} pool={pool} t={t} />)}
         </dl>
       </section>
@@ -290,6 +313,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
               ))}
             </dl>
           </details>
+          {rawHashes.length ? (
+            <details className="disclosure mt-3">
+              <summary>Raw artifact SHA-256 hashes ({rawHashes.length})</summary>
+              <dl className="mt-2 space-y-2">
+                {rawHashes.map(([file, sha]) => (
+                  <div key={file} className="min-w-0">
+                    <dt className="break-all font-mono text-xs text-muted">{file}</dt>
+                    <dd className="break-all font-mono text-xs text-ink">{sha}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          ) : null}
         </section>
       </div>
 

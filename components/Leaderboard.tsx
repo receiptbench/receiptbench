@@ -11,6 +11,7 @@ import type { HardwareClass, Level, Run } from "@/lib/types";
 import { Badge } from "./Badge";
 import { FrontierChart } from "./FrontierChart";
 import { Icon } from "./Icon";
+import { ModelLabel } from "./ModelLabel";
 import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
 
@@ -743,7 +744,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
         <p className="newest mt-2">
           <Icon name="receipt" className="shrink-0 text-muted" />
           <span className="shrink-0 font-semibold text-ink">Newest:</span>
-          <Link href={"/run/" + encodeURIComponent(newest.run_id)} className="prose-link min-w-0 truncate">{modelName(newest)}</Link>
+          <Link href={"/run/" + encodeURIComponent(newest.run_id)} title={newest.model_repo} className="prose-link min-w-0 truncate"><ModelLabel repo={newest.model_repo} /></Link>
           <span aria-hidden="true">·</span>
           <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
           <span aria-hidden="true">·</span>
@@ -819,7 +820,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                         </span>
                         <Badge level={r.cert_level} />
                       </div>
-                      <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link mt-2 block text-base font-semibold text-ink">{modelName(r)}</Link>
+                      <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link mt-2 block text-base font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
                       <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine)} · {r.quant}</p>
                       <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
                         {SORTS.map((s) => (
@@ -878,7 +879,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                             {rk ? <RankMark rank={rk.rank} tied={rk.tied} /> : <span aria-label="Unranked">—</span>}
                           </td>
                           <th scope="row" className="td pin-2 min-w-56 whitespace-normal text-left font-normal">
-                            <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link font-semibold text-ink">{modelName(r)}</Link>
+                            <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link block font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
                             <span className="fold-sub">{engineLabel(r.software.engine)} · {r.quant}</span>
                           </th>
                           <td className="td pin-3"><Badge level={r.cert_level} /></td>
