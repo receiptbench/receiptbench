@@ -101,13 +101,28 @@ def idle_proof(server_port):
     return {"at": now(), "server_port": server_port, "listening": listening_ports(), "gpu_processes": gpu_processes()}
 
 
-def kernel_errors():
-    out = sh(["journalctl", "-k", "-p", "err", "-b", "--no-pager", "-q", "-o", "short-iso"], timeout=20)
+def kernel_errors(since=None):
+    cmd = ["journalctl", "-k", "-p", "err", "-b"]
+    since_iso = None
+    if since:
+        try:
+            dt = datetime.fromisoformat(str(since).replace("Z", "+00:00"))
+            cmd.append(f"--since=@{int(dt.timestamp())}")
+            since_iso = str(since)
+        except ValueError:
+            pass
+    cmd.extend(["--no-pager", "-q", "-o", "short-iso"])
+    out = sh(cmd, timeout=20)
     if out is not None:
-        return {"available": True, "source": "journalctl -k -p err", "lines": [kernel_line(x) for x in out.strip().splitlines()[-200:]]}
+        raw_lines = [x for x in out.strip().splitlines()[-200:] if x.strip() and not x.strip().startswith("-- No entries")]
+        res = {"available": True, "source": "journalctl -k -p err", "lines": [kernel_line(x) for x in raw_lines]}
+        if since_iso:
+            res["since"] = since_iso
+        return res
     out = sh(["dmesg", "--level=emerg,alert,crit,err"], timeout=20)
     if out is not None:
-        return {"available": True, "source": "dmesg", "lines": [scrub_text(x) for x in out.strip().splitlines()[-200:]]}
+        raw_lines = [x for x in out.strip().splitlines()[-200:] if x.strip()]
+        return {"available": True, "source": "dmesg", "lines": [scrub_text(x) for x in raw_lines]}
     return unavailable("kernel log not readable on this system")
 
 
