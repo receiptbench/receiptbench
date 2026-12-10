@@ -43,7 +43,7 @@ function fmt(v: number | null | undefined, d = 0, unit = "") {
 
 function fmtContext(ctx: number | null | undefined) {
   if (!ctx) return "not recorded";
-  return ctx >= 1024 ? `${Math.round(ctx / 1024)}k (${ctx.toLocaleString()})` : ctx.toLocaleString();
+  return ctx >= 1024 ? `${Math.round(ctx / 1024)}k (${ctx.toLocaleString("en-US")})` : ctx.toLocaleString("en-US");
 }
 
 function buildMarkdownDiff(a: Run, b: Run) {

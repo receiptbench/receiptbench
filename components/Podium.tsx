@@ -2,11 +2,11 @@
 
 import { tiedWith } from "@/lib/stats";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Badge } from "./Badge";
 import { Icon } from "./Icon";
 import { hardwareLabel } from "@/lib/hardware";
-import { modelName, num } from "@/lib/format";
+import { day, modelName, num } from "@/lib/format";
 import type { Run } from "@/lib/types";
 
 const PLACE = ["1st", "2nd", "3rd"];
@@ -73,6 +73,38 @@ export function shortAgo(iso: string, now = Date.now()) {
   const d = Math.floor(h / 24);
   if (d < 30) return d + "d";
   return Math.floor(d / 30) + "mo";
+}
+
+let clientNow: number | null = null;
+
+function subscribeNow(cb: () => void) {
+  clientNow = Date.now();
+  const id = window.setInterval(() => {
+    clientNow = Date.now();
+    cb();
+  }, 60_000);
+  return () => window.clearInterval(id);
+}
+
+function getClientNow() {
+  if (clientNow === null) clientNow = Date.now();
+  return clientNow;
+}
+
+/**
+ * Renders deterministic UTC dates during SSR/hydration (preventing #418 on ISR-cached pages)
+ * and upgrades to live relative age on the client.
+ */
+export function RelativeTime({ iso }: { iso: string }) {
+  const now = useSyncExternalStore(subscribeNow, getClientNow, () => null);
+  const full = now === null ? day(iso) : timeAgo(iso, now);
+  const short = now === null ? day(iso).replace(/, \d{4}$/, "") : shortAgo(iso, now);
+  return (
+    <time dateTime={iso} title={full} className="whitespace-nowrap">
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{full}</span>
+    </time>
+  );
 }
 
 function gapText(i: number, vals: (number | null)[], unit: string, better: "asc" | "desc", digits: number, tie = false) {
@@ -153,10 +185,7 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
             <span aria-hidden="true">·</span>
-            <time dateTime={newest.submitted_at} title={timeAgo(newest.submitted_at)} className="whitespace-nowrap">
-              <span aria-hidden="true">{shortAgo(newest.submitted_at)}</span>
-              <span className="sr-only">{timeAgo(newest.submitted_at)}</span>
-            </time>
+            <RelativeTime iso={newest.submitted_at} />
           </>
         ) : null}
       </p>
