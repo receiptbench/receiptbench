@@ -60,6 +60,8 @@ def _fill_run_args(args, ask=input, interactive=None):
     is_tty = sys.stdin.isatty() if interactive is None else interactive
     is_quick = bool(getattr(args, "quick", False))
     detected_models = []
+    detected_model_repo = None
+    detected_revision = None
     detected_engine = None
     detected_version = None
     detected_quant = None
@@ -88,6 +90,8 @@ def _fill_run_args(args, ask=input, interactive=None):
             info = capture.inspect_openai_endpoint(args.base_url)
             if info["model_ids"]:
                 detected_models = info["model_ids"]
+            detected_model_repo = info.get("model_repo")
+            detected_revision = info.get("model_revision")
             detected_engine = info.get("engine")
             detected_version = info.get("engine_version")
             detected_quant = info.get("quant")
@@ -97,7 +101,17 @@ def _fill_run_args(args, ask=input, interactive=None):
         except RuntimeError as e:
             sys.exit(str(e))
 
+        if _is_loopback(args.base_url):
+            resolved_port = urlparse(args.base_url).port
+            ports_found = proc.get("ports") or ()
+            if resolved_port is not None and (len(ports_found) > 1 or resolved_port not in ports_found):
+                try:
+                    proc = capture.inspect_local_processes(port=resolved_port) or proc
+                except TypeError:
+                    pass
         if _is_loopback(args.base_url) and proc:
+            detected_model_repo = detected_model_repo or proc.get("model_repo")
+            detected_revision = detected_revision or proc.get("model_revision")
             detected_engine = detected_engine or proc.get("engine")
             detected_quant = detected_quant or proc.get("quant")
             detected_ctx = detected_ctx or proc.get("context_window")
@@ -121,7 +135,8 @@ def _fill_run_args(args, ask=input, interactive=None):
         args.launch_args = detected_launch
         print(f"Auto-detected redacted --launch-args ({len(detected_launch)} tokens)", file=sys.stderr)
 
-    default_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
+    served_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
+    default_repo = served_repo or detected_model_repo or ""
     if not args.model_repo:
         if is_quick:
             args.model_repo = default_repo or (detected_models[0] if detected_models else "local-model")
@@ -141,7 +156,8 @@ def _fill_run_args(args, ask=input, interactive=None):
                 args.model_repo = picked
         elif default_repo:
             args.model_repo = default_repo
-            print(f"Auto-selected --model-repo {default_repo} from /v1/models", file=sys.stderr)
+            src_label = "/v1/models" if served_repo else "local HF cache path"
+            print(f"Auto-selected --model-repo {default_repo} from {src_label}", file=sys.stderr)
         else:
             sys.exit("Missing --model-repo (e.g. Qwen/Qwen3-32B).")
 
@@ -180,6 +196,9 @@ def _fill_run_args(args, ask=input, interactive=None):
     if not (args.revision or "").strip():
         if is_quick:
             args.revision = "0" * 40
+        elif detected_revision and detected_model_repo and args.model_repo == detected_model_repo:
+            args.revision = detected_revision
+            print(f"Auto-detected --revision {args.revision} from local HF snapshot", file=sys.stderr)
         else:
             try:
                 args.revision = capture.resolve_hf_revision(args.model_repo)
