@@ -55,8 +55,25 @@ def _is_loopback(url):
     return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
+def _sanitize_run_args(args):
+    """Strip stray whitespace and CR/LF from CLI string flags so CRLF pipes never fail bot row checks."""
+    for attr in (
+        "base_url", "model_repo", "served_model", "revision", "quant", "engine", "engine_version",
+        "cooling", "cable", "interconnect", "parallelism", "hardware_class", "container",
+        "draft_model_repo", "draft_model_revision", "tokenizer_repo", "submitter",
+    ):
+        val = getattr(args, attr, None)
+        if isinstance(val, str):
+            cleaned = val.replace("\r", "").replace("\n", " ").strip()
+            setattr(args, attr, cleaned)
+    notes = getattr(args, "notes", None)
+    if isinstance(notes, str):
+        args.notes = notes.replace("\r\n", "\n").replace("\r", "").strip()
+
+
 def _fill_run_args(args, ask=input, interactive=None):
     """Auto-discover local server, engine, quant, context, spec decoding, launch args, and HF suggestions."""
+    _sanitize_run_args(args)
     is_tty = sys.stdin.isatty() if interactive is None else interactive
     is_quick = bool(getattr(args, "quick", False))
     detected_models = []
