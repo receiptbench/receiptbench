@@ -5,7 +5,7 @@ on:
       action:
         description: "What to do with the run"
         type: choice
-        options: [promote, hide, unhide, delete]
+        options: [promote, hide, unhide, delete, set-recipe]
         required: true
       run_id:
         description: "Run id (uuid4, or test-* on results-test)"
@@ -23,6 +23,11 @@ on:
         required: true
       confirm:
         description: "For delete on results: type the run_id again"
+        type: string
+        required: false
+        default: ""
+      recipe_url:
+        description: "For set-recipe: https:// URL to the deployment recipe/playbook (blank clears)"
         type: string
         required: false
         default: ""
@@ -64,15 +69,17 @@ jobs:
           IN_DATASET: ${{ inputs.dataset }}
           IN_REASON: ${{ inputs.reason }}
           IN_CONFIRM: ${{ inputs.confirm }}
+          IN_RECIPE_URL: ${{ inputs.recipe_url }}
           IN_ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
           uuid='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
           testid='^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$'
-          case "$IN_ACTION" in promote|hide|unhide|delete) ;; *) echo "bad action"; exit 1;; esac
+          case "$IN_ACTION" in promote|hide|unhide|delete|set-recipe) ;; *) echo "bad action"; exit 1;; esac
           case "$IN_DATASET" in results-test|results) ;; *) echo "bad dataset"; exit 1;; esac
           if ! [[ "$IN_RUN_ID" =~ $uuid ]] && ! [[ "$IN_RUN_ID" =~ $testid ]]; then echo "bad run_id"; exit 1; fi
           if [ "${#IN_REASON}" -gt 200 ]; then echo "reason too long"; exit 1; fi
           args=(admin manage "$IN_ACTION" --run-id "$IN_RUN_ID" --dataset "$IN_DATASET" --reason "$IN_REASON" --actor "$IN_ACTOR")
           if [ -n "$IN_CONFIRM" ]; then args+=(--confirm "$IN_CONFIRM"); fi
+          if [ -n "$IN_RECIPE_URL" ]; then args+=(--recipe-url "$IN_RECIPE_URL"); fi
           python -m receiptbench "${args[@]}"

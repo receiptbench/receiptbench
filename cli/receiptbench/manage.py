@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from . import hub, rows
 
 AUDIT = "audit.jsonl"
-ACTIONS = ("promote", "hide", "unhide", "delete")
+ACTIONS = ("promote", "hide", "unhide", "delete", "set-recipe")
 DATASETS = {"results-test": hub.TEST, "results": hub.PROD}
 MAX_REASON = 200
 ACTOR_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -53,7 +53,7 @@ def _load_audit(api, dataset, revision="main"):
         return f.read()
 
 
-def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_run=False):
+def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_run=False, recipe_url=None):
     """Apply one action. Returns the audit entry dict."""
     if action not in ACTIONS:
         raise ManageError("action must be one of: " + ", ".join(ACTIONS))
@@ -77,7 +77,7 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
     if not target:
         raise ManageError("run " + run_id + " is not in " + dataset)
     row = target[0]
-    before = {"cert_level": row.get("cert_level"), "hidden": bool(row.get("hidden"))}
+    before = {"cert_level": row.get("cert_level"), "hidden": bool(row.get("hidden")), "recipe_url": row.get("recipe_url")}
     ops = []
     if action == "promote":
         if row.get("cert_level") in ("verified", "reference"):
@@ -88,6 +88,14 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
         row["hidden"] = True
     elif action == "unhide":
         row["hidden"] = False
+    elif action == "set-recipe":
+        url = (recipe_url or "").strip()
+        if url:
+            if len(url) > 300 or not rows.RECIPE_URL.match(url):
+                raise ManageError("recipe_url must be a valid https:// URL (max 300 chars)")
+            row["recipe_url"] = url
+        else:
+            row.pop("recipe_url", None)
     elif action == "delete":
         all_rows = [r for r in all_rows if r.get("run_id") != run_id]
         path = "submissions/" + run_id + ".rbz"
@@ -105,7 +113,7 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
         "reason": reason,
         "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "before": before,
-        "after": None if action == "delete" else {"cert_level": row.get("cert_level"), "hidden": bool(row.get("hidden"))},
+        "after": None if action == "delete" else {"cert_level": row.get("cert_level"), "hidden": bool(row.get("hidden")), "recipe_url": row.get("recipe_url")},
     }
     audit = _load_audit(api, dataset, revision=parent)
     if audit and not audit.endswith(b"\n"):

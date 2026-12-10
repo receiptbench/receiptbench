@@ -25,6 +25,7 @@ SHA40 = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 KEY_ID = re.compile(r"^ed25519:[0-9a-f]{16}$")
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9._-]{1,96}$")
+RECIPE_URL = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]{0,120}(?:/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?$")
 QUANT = re.compile(r"^[A-Za-z0-9._+-]{1,32}$")
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 TEST_RUN_ID = re.compile(r"^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$")
@@ -176,6 +177,8 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
             row[k] = _str(r.get(k), k, 193, REPO)
     if r.get("draft_model_revision"):
         row["draft_model_revision"] = _str(r.get("draft_model_revision"), "draft_model_revision", 40, SHA40)
+    if r.get("recipe_url"):
+        row["recipe_url"] = _str(r.get("recipe_url"), "recipe_url", 300, RECIPE_URL)
 
     hw_in = _obj(r.get("hardware"), "hardware")
     hw = {"hardware_class": _enum(hw_in.get("hardware_class"), "hardware.hardware_class", tuple(HARDWARE_CLASSES))}

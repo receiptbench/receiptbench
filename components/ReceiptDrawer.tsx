@@ -203,12 +203,20 @@ export function ReceiptDrawer({
                   {LEVELS[run.cert_level].meaning}
                 </p>
               </div>
-              {dlUrl ? (
-                <div className="flex justify-center">
-                  <a href={dlUrl} className="btn-primary text-sm">
-                    <Icon name="download" size={16} />
-                    Download signed .rbz bundle
-                  </a>
+              {(run.recipe_url || dlUrl) ? (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {run.recipe_url ? (
+                    <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm">
+                      <Icon name="external-link" size={16} />
+                      Get Recipe / How to Run
+                    </a>
+                  ) : null}
+                  {dlUrl ? (
+                    <a href={dlUrl} className={run.recipe_url ? "btn-secondary text-sm" : "btn-primary text-sm"}>
+                      <Icon name="download" size={16} />
+                      Download signed .rbz bundle
+                    </a>
+                  ) : null}
                 </div>
               ) : null}
             </div>
