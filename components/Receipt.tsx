@@ -1,6 +1,6 @@
 import { Icon } from "./Icon";
 import { Tip } from "./Tip";
-import { hardwareLabel, engineLabel } from "@/lib/hardware";
+import { hardwareLabel, engineFullLabel } from "@/lib/hardware";
 import { day, shortSha } from "@/lib/format";
 import type { MetricKey, Run } from "@/lib/types";
 
@@ -39,7 +39,7 @@ export function Receipt({ run }: { run: Run }) {
   const groups: Row[][] = [
     [
       ["Rig", hardwareLabel(hw.hardware_class, hw.gpus)],
-      ["Engine", [engineLabel(sw.engine), sw.engine_version].filter(Boolean).join(" ")],
+      ["Engine", engineFullLabel(sw.engine, sw.engine_version)],
       ["Quant", run.quant],
     ],
     [

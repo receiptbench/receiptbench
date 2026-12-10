@@ -16,7 +16,7 @@ function v(n: number | null | undefined, digits = 0, unit = "") {
 export function postText(run: Run) {
   const m = run.metrics;
   const line = [
-    `${modelName(run)} (${engineLabel(run.software.engine)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class)}`,
+    `${modelName(run)} (${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class)}`,
     `C1 ${v(m.c1_draftable_toks, 0, " tok/s")}`,
     `C4 ${v(m.c4_agg_toks, 0, " tok/s")}`,
     `TTFT ${v(m.ttft_ms_p50, 0, " ms")}`,
@@ -30,7 +30,7 @@ export function postText(run: Run) {
 export function markdownReceipt(run: Run) {
   const m = run.metrics;
   const hw = hardwareLabel(run.hardware.hardware_class);
-  const eng = `${engineLabel(run.software.engine)} ${run.quant}`;
+  const eng = `${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}`;
   return [
     `### ReceiptBench — ${modelName(run)} (${eng})`,
     "",
