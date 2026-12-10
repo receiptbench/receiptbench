@@ -13,7 +13,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
 import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
-import { day, modelName, num, shortSha } from "@/lib/format";
+import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { datasetUrl, UVX } from "@/lib/site";
@@ -224,7 +224,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
             at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine, sw.engine_version)} · {run.quant} · {day(run.submitted_at)}
             {run.recipe_url ? (
-              <> · <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="prose-link font-medium text-gold">Get Recipe / Playbook</a></>
+              <> · Recipe: <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="prose-link font-mono font-medium text-gold">{recipeLabel(run.recipe_url)}</a></>
             ) : null}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
@@ -242,9 +242,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </div>
         <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:justify-end">
           {run.recipe_url ? (
-            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm">
-              <Icon name="external-link" size={16} />
-              Get Recipe
+            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm" title={run.recipe_url}>
+              <Icon name="folder-git-2" size={16} />
+              Recipe: {recipeLabel(run.recipe_url)}
             </a>
           ) : null}
           {bundleUrl ? (

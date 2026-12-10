@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
-import { modelName, num } from "@/lib/format";
+import { modelName, num, recipeLabel } from "@/lib/format";
 import type { HardwareClass, Level, Run } from "@/lib/types";
 import { Badge } from "./Badge";
 import { FrontierChart } from "./FrontierChart";
@@ -95,7 +95,7 @@ function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant") {
   if (skip !== "quant" && s.quant.length && !s.quant.includes(r.quant)) return false;
   if (LEVELS[r.cert_level].tier < (LEVELS[s.cert as Level]?.tier ?? 1)) return false;
   if (s.q.trim()) {
-    const hay = [modelName(r), r.model_repo, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant].join(" ").toLowerCase();
+    const hay = [modelName(r), r.model_repo, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant, recipeLabel(r.recipe_url)].join(" ").toLowerCase();
     if (!hay.includes(s.q.trim().toLowerCase())) return false;
   }
   return true;
@@ -836,9 +836,9 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           Inspect<span className="sr-only">{" " + modelName(r)}</span>
                         </button>
                         {r.recipe_url ? (
-                          <a href={r.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 px-3 text-sm">
-                            <Icon name="external-link" size={14} />
-                            Recipe<span className="sr-only">{" for " + modelName(r)}</span>
+                          <a href={r.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 max-w-full px-3 text-sm text-gold" title={r.recipe_url}>
+                            <Icon name="folder-git-2" size={14} className="shrink-0" />
+                            <span className="truncate">{recipeLabel(r.recipe_url)}</span>
                           </a>
                         ) : null}
                         <Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link inline-flex min-h-11 items-center text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link>
@@ -884,13 +884,28 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           <td className="td pin-1 rank-cell font-mono font-semibold text-muted">
                             {rk ? <RankMark rank={rk.rank} tied={rk.tied} /> : <span aria-label="Unranked">—</span>}
                           </td>
-                          <th scope="row" className="td pin-2 min-w-56 whitespace-normal text-left font-normal">
+                          <th scope="row" className="td pin-2 whitespace-normal text-left font-normal">
                             <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link block font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
+                            {r.recipe_url ? (
+                              <a
+                                href={r.recipe_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={"Recipe: " + r.recipe_url}
+                                className="relative z-10 mt-1 inline-flex max-w-full items-center gap-1 rounded bg-gold/10 px-1.5 py-0.5 font-mono text-xs font-medium text-gold hover:underline"
+                              >
+                                <Icon name="folder-git-2" size={12} className="shrink-0" />
+                                <span className="truncate">{recipeLabel(r.recipe_url)}</span>
+                              </a>
+                            ) : null}
                             <span className="fold-sub">{engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</span>
                           </th>
                           <td className="td pin-3"><Badge level={r.cert_level} /></td>
                           <td className="td">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
-                          <td className="td col-wide">{engineLabel(r.software.engine, r.software.engine_version)} <span className="text-sm text-muted">{r.quant}</span></td>
+                          <td className="td col-wide whitespace-normal">
+                            <span className="block font-medium text-ink">{engineLabel(r.software.engine, r.software.engine_version)}</span>
+                            <span className="block font-mono text-xs text-muted">{r.quant}</span>
+                          </td>
                           {SORTS.map((s) => (
                             <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</td>
                           ))}
@@ -900,11 +915,6 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                               <button type="button" className="btn-ghost min-h-9 px-2 text-sm" onClick={() => setInspected(r)}>
                                 Inspect<span className="sr-only">{" receipt for " + modelName(r)}</span>
                               </button>
-                              {r.recipe_url ? (
-                                <a href={r.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-ghost min-h-9 px-2 text-sm text-gold">
-                                  Recipe<span className="sr-only">{" for " + modelName(r)}</span>
-                                </a>
-                              ) : null}
                               <Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link>
                             </div>
                           </td>
