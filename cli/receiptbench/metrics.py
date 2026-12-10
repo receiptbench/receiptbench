@@ -23,17 +23,28 @@ def summarize(rows):
         errors += int(_f(r.get("requests_err")) or 0)
         by.setdefault((r.get("workload"), int(_f(r.get("concurrency")) or 0)), []).append(r)
 
+    def _toks(r, c):
+        # Prefer usage-verified per_stream_wall_tok_s_median * concurrency so engines that pack
+        # multiple tokens per SSE chunk (MTP / speculative decoding / coalesced streaming) are not
+        # under-counted by sparklab's SSE-chunk-based aggregate_tok_s.
+        wall = _f(r.get("per_stream_wall_tok_s_median"))
+        if wall is not None and wall > 0:
+            return round(wall * max(1, c), 3)
+        return _f(r.get("aggregate_tok_s"))
+
     def series(workload, c, field):
         ordered = sorted(by.get((workload, c), []), key=lambda r: int(_f(r.get("repeat")) or 0))
+        if field == "tok_s":
+            return [v for v in (_toks(r, c) for r in ordered) if v is not None]
         return [v for v in (_f(r.get(field)) for r in ordered) if v is not None]
 
     def both(c):
-        d, a = series("draftable", c, "aggregate_tok_s"), series("adversarial", c, "aggregate_tok_s")
+        d, a = series("draftable", c, "tok_s"), series("adversarial", c, "tok_s")
         return [round((x + y) / 2, 3) for x, y in zip(d, a)]
 
     repeat_values = {
-        "c1_draftable_toks": series("draftable", 1, "aggregate_tok_s"),
-        "c1_adversarial_toks": series("adversarial", 1, "aggregate_tok_s"),
+        "c1_draftable_toks": series("draftable", 1, "tok_s"),
+        "c1_adversarial_toks": series("adversarial", 1, "tok_s"),
         "c4_agg_toks": both(4),
         "c8_agg_toks": both(8),
         "ttft_ms_p50": series("draftable", 1, "ttft_p50_ms"),
