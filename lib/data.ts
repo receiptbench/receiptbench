@@ -9,7 +9,7 @@ const HF = (() => {
   const v = process.env.RECEIPTBENCH_HF_BASE;
   return v && /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(v) && process.env.VERCEL_ENV !== "production" ? v : "https://huggingface.co";
 })();
-const REVALIDATE = 600;
+const REVALIDATE = 60;
 
 export function examplesEnabled() {
   return process.env.RECEIPTBENCH_EXAMPLES === "1" && process.env.VERCEL_ENV !== "production";

@@ -20,7 +20,7 @@ import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
-export const revalidate = 600;
+export const revalidate = 60;
 export const dynamicParams = true;
 
 export async function generateStaticParams() {

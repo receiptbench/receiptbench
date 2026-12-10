@@ -3,7 +3,7 @@ import { getRuns } from "@/lib/data";
 import { isRanked } from "@/lib/levels";
 import { SITE } from "@/lib/site";
 
-export const revalidate = 600;
+export const revalidate = 60;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE.url.replace(/\/$/, "");
