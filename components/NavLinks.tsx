@@ -3,8 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+function normalizePath(p: string | null) {
+  if (!p || p === "/index" || p === "/index/") return "/";
+  return p;
+}
+
 export function NavLinks({ items }: { items: { href: string; label: string }[] }) {
-  const pathname = usePathname() || "/";
+  const pathname = normalizePath(usePathname());
 
   function isActive(href: string) {
     if (href === "/") return pathname === "/" || pathname.startsWith("/run/");

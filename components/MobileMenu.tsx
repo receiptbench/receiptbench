@@ -10,7 +10,8 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
-  const pathname = usePathname();
+  const rawPath = usePathname();
+  const pathname = !rawPath || rawPath === "/index" || rawPath === "/index/" ? "/" : rawPath;
 
   useEffect(() => {
     if (!open) return;
@@ -42,7 +43,7 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
           <ul className="mx-auto max-w-[1360px] px-4 py-2">
             {items.map((n) => (
               <li key={n.href}>
-                <Link href={n.href} aria-current={pathname === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink hover:bg-panel2 aria-[current=page]:text-gold">
+                <Link href={n.href} aria-current={(n.href === "/" ? pathname === "/" || pathname.startsWith("/run/") : pathname === n.href || pathname.startsWith(n.href + "/")) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink hover:bg-panel2 aria-[current=page]:text-gold">
                   {n.label}
                 </Link>
               </li>

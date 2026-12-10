@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 type Theme = "system" | "dark" | "oled" | "light" | "white";
 type Fixed = Exclude<Theme, "system">;
@@ -8,17 +8,30 @@ const KEY = "rb-theme";
 const CYCLE: Fixed[] = ["dark", "oled", "light", "white"];
 const LABEL: Record<Fixed, string> = { dark: "Dark", oled: "OLED", light: "Light", white: "White" };
 
+function isFixed(v: string | null): v is Fixed {
+  return !!v && (CYCLE as string[]).includes(v);
+}
+
 function read(): Theme {
-  const t = document.documentElement.getAttribute("data-theme") as Theme | null;
-  return t && (CYCLE as string[]).includes(t) ? t : "system";
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (isFixed(saved)) return saved;
+  } catch {}
+  const t = document.documentElement.getAttribute("data-theme");
+  return isFixed(t) ? t : "system";
 }
 
 function subscribe(cb: () => void) {
   window.addEventListener("rb-theme", cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === KEY) cb();
+  };
+  window.addEventListener("storage", onStorage);
   const mq = window.matchMedia("(prefers-color-scheme: light)");
   mq.addEventListener("change", cb);
   return () => {
     window.removeEventListener("rb-theme", cb);
+    window.removeEventListener("storage", onStorage);
     mq.removeEventListener("change", cb);
   };
 }
@@ -61,6 +74,14 @@ function Icon({ theme }: { theme: Fixed }) {
 export function ThemeToggle() {
   const stored = useSyncExternalStore(subscribe, read, () => "system" as Theme);
   const sys = useSyncExternalStore(subscribe, systemTheme, () => "dark" as Fixed);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (stored === "system") {
+      if (root.hasAttribute("data-theme")) root.removeAttribute("data-theme");
+    } else if (root.getAttribute("data-theme") !== stored) {
+      root.setAttribute("data-theme", stored);
+    }
+  }, [stored]);
   const current: Fixed = stored === "system" ? sys : stored;
   const next = CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length];
   const label = "Theme: " + LABEL[current] + (stored === "system" ? " (system)" : "") + ". Click to switch to " + LABEL[next];

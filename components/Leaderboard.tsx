@@ -11,7 +11,7 @@ import type { HardwareClass, Level, Run } from "@/lib/types";
 import { Badge } from "./Badge";
 import { FrontierChart } from "./FrontierChart";
 import { Icon } from "./Icon";
-import { shortAgo, timeAgo } from "./Podium";
+import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
 
 type Key = "q" | "hw" | "engine" | "quant" | "cert" | "sort" | "dir" | "view";
@@ -744,10 +744,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           <span aria-hidden="true">·</span>
           <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
           <span aria-hidden="true">·</span>
-          <time dateTime={newest.submitted_at} title={timeAgo(newest.submitted_at)} className="whitespace-nowrap">
-            <span aria-hidden="true">{shortAgo(newest.submitted_at)}</span>
-            <span className="sr-only">{timeAgo(newest.submitted_at)}</span>
-          </time>
+          <RelativeTime iso={newest.submitted_at} />
         </p>
       ) : null}
 
