@@ -430,6 +430,19 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertEqual(res["since"], "2026-12-10T03:45:56+00:00")
         self.assertTrue(any(a.startswith("--since=@") for a in seen[0]))
 
+    def test_sanitize_run_args_strips_crlf_from_cable_and_cooling(self):
+        args = argparse.Namespace(
+            cable="QSFP 200G DAC 1m\r",
+            cooling="stock air\r\n",
+            model_repo="Org/Model\r",
+            notes="line1\r\nline2\r",
+        )
+        cli._sanitize_run_args(args)
+        self.assertEqual(args.cable, "QSFP 200G DAC 1m")
+        self.assertEqual(args.cooling, "stock air")
+        self.assertEqual(args.model_repo, "Org/Model")
+        self.assertEqual(args.notes, "line1\nline2")
+
 
 if __name__ == "__main__":
     unittest.main()
