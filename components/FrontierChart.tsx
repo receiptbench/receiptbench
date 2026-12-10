@@ -95,7 +95,7 @@ export function FrontierChart({
         {active ? (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-xs">
             <span className="font-semibold text-ink"><ModelLabel repo={active.run.model_repo} /></span>
-            <span className="text-muted">· {hardwareLabel(active.run.hardware.hardware_class)} · {engineLabel(active.run.software.engine)} {active.run.quant}</span>
+            <span className="text-muted">· {hardwareLabel(active.run.hardware.hardware_class)} · {engineLabel(active.run.software.engine, active.run.software.engine_version)} {active.run.quant}</span>
             <span className="font-mono font-semibold text-ink">{num(active.x, 0)} tok/s</span>
             <span className="font-mono text-good">{num(active.y, 1)} pts</span>
             <Badge level={active.run.cert_level} />

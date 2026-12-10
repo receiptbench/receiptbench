@@ -58,7 +58,7 @@ function buildMarkdownDiff(a: Run, b: Run) {
     "",
     `| Metric | Run A (${rigA}) | Run B (${rigB}) | B vs A |`,
     `| --- | ---: | ---: | ---: |`,
-    `| Engine | ${engineLabel(a.software.engine)} | ${engineLabel(b.software.engine)} | ${a.software.engine === b.software.engine ? "same" : "diff"} |`,
+    `| Engine | ${engineLabel(a.software.engine, a.software.engine_version)} | ${engineLabel(b.software.engine, b.software.engine_version)} | ${engineLabel(a.software.engine, a.software.engine_version) === engineLabel(b.software.engine, b.software.engine_version) ? "same" : "diff"} |`,
     `| Quant | \`${a.quant}\` | \`${b.quant}\` | ${a.quant === b.quant ? "same" : "diff"} |`,
     `| Context | ${fmtContext(a.context_window)} | ${fmtContext(b.context_window)} | ${(a.context_window ?? null) === (b.context_window ?? null) ? "same" : "diff"} |`,
   ];
@@ -97,7 +97,7 @@ function RunSelect({ name, runs, value }: { name: "a" | "b"; runs: Run[]; value:
           <option value="">Choose a ranked run</option>
           {runs.map((r) => (
             <option key={r.run_id} value={r.run_id}>
-              {`${r.model_repo} (${r.quant}) on ${hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · ${engineLabel(r.software.engine)}`}
+              {`${r.model_repo} (${r.quant}) on ${hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · ${engineLabel(r.software.engine, r.software.engine_version)}`}
             </option>
           ))}
         </select>
@@ -347,8 +347,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                   <th scope="row" className="td text-left font-normal text-muted">
                     Engine<Ne on={a.software.engine !== b.software.engine} />
                   </th>
-                  <td className="td">{engineLabel(a.software.engine)}</td>
-                  <td className="td">{engineLabel(b.software.engine)}</td>
+                  <td className="td">{engineLabel(a.software.engine, a.software.engine_version)}</td>
+                  <td className="td">{engineLabel(b.software.engine, b.software.engine_version)}</td>
                   <td className="td text-right font-mono text-xs text-muted">
                     {a.software.engine === b.software.engine ? "match" : "different"}
                   </td>
@@ -419,7 +419,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
           <div className="compare-stack" aria-label="Side by side metrics">
             {[
               { label: "Rig", a: hardwareLabel(a.hardware.hardware_class, a.hardware.gpus), b: hardwareLabel(b.hardware.hardware_class, b.hardware.gpus), d: null as null | ReturnType<typeof delta> },
-              { label: "Engine", a: engineLabel(a.software.engine), b: engineLabel(b.software.engine), d: null },
+              { label: "Engine", a: engineLabel(a.software.engine, a.software.engine_version), b: engineLabel(b.software.engine, b.software.engine_version), d: null },
               { label: "Quant", a: a.quant, b: b.quant, d: null },
               { label: "Context", a: fmtContext(a.context_window), b: fmtContext(b.context_window), d: null },
               { label: "Spec decoding", a: a.software.spec_decoding ?? "none", b: b.software.spec_decoding ?? "none", d: null },

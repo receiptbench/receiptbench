@@ -95,7 +95,7 @@ function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant") {
   if (skip !== "quant" && s.quant.length && !s.quant.includes(r.quant)) return false;
   if (LEVELS[r.cert_level].tier < (LEVELS[s.cert as Level]?.tier ?? 1)) return false;
   if (s.q.trim()) {
-    const hay = [modelName(r), r.model_repo, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine), r.quant].join(" ").toLowerCase();
+    const hay = [modelName(r), r.model_repo, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant].join(" ").toLowerCase();
     if (!hay.includes(s.q.trim().toLowerCase())) return false;
   }
   return true;
@@ -583,7 +583,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const filterCount = (state.hw.length ? 1 : 0) + (state.engine.length ? 1 : 0) + (state.quant.length ? 1 : 0) + (state.cert !== "valid" ? 1 : 0);
   const activeCount = filterCount + (state.q.trim() ? 1 : 0);
   const hwSummary = summary(state.hw.map(hwLabelOf));
-  const engineSummary = summary(state.engine.map(engineLabel));
+  const engineSummary = summary(state.engine.map((e) => engineLabel(e)));
   const quantSummary = summary(state.quant);
   const certSummary = { value: CERTS.find((c) => c.value === state.cert)!.short, active: state.cert !== "valid" };
   const countText = rows.length === 1 ? "1 run" : rows.length + " runs";
@@ -821,7 +821,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                         <Badge level={r.cert_level} />
                       </div>
                       <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link mt-2 block text-base font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
-                      <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine)} · {r.quant}</p>
+                      <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</p>
                       <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
                         {SORTS.map((s) => (
                           <div key={s.key} className="rounded-lg bg-panel2 p-2">
@@ -880,11 +880,11 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           </td>
                           <th scope="row" className="td pin-2 min-w-56 whitespace-normal text-left font-normal">
                             <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link block font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
-                            <span className="fold-sub">{engineLabel(r.software.engine)} · {r.quant}</span>
+                            <span className="fold-sub">{engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</span>
                           </th>
                           <td className="td pin-3"><Badge level={r.cert_level} /></td>
                           <td className="td">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
-                          <td className="td col-wide">{engineLabel(r.software.engine)} <span className="text-sm text-muted">{r.quant}</span></td>
+                          <td className="td col-wide">{engineLabel(r.software.engine, r.software.engine_version)} <span className="text-sm text-muted">{r.quant}</span></td>
                           {SORTS.map((s) => (
                             <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</td>
                           ))}

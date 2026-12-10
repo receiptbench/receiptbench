@@ -67,6 +67,17 @@ export function hardwareLabel(c: string, gpus?: string[]) {
   return HARDWARE[c as HardwareClass]?.label ?? c;
 }
 
-export function engineLabel(e: string) {
+export function engineLabel(e: string, version?: string | null) {
+  if (e === "other" && version?.trim()) {
+    const clean = version.trim();
+    return clean.toLowerCase() === "tensorfold" ? "TensorFold" : clean;
+  }
   return ENGINES[e] ?? e;
+}
+
+export function engineFullLabel(e: string, version?: string | null) {
+  const base = engineLabel(e, version);
+  const v = version?.trim();
+  if (!v || base.toLowerCase() === v.toLowerCase()) return base;
+  return `${base} ${v}`;
 }
