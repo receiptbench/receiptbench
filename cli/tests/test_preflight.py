@@ -416,6 +416,20 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertEqual(args.context_window, 131072)
         res_hf.assert_not_called()
 
+    def test_kernel_errors_uses_since_window_and_ignores_no_entries(self):
+        seen = []
+
+        def fake_sh(cmd, timeout=20):
+            seen.append(cmd)
+            return "-- No entries --\n\n"
+
+        with patch.object(capture, "sh", side_effect=fake_sh):
+            res = capture.kernel_errors(since="2026-12-10T03:45:56+00:00")
+        self.assertTrue(res["available"])
+        self.assertEqual(res["lines"], [])
+        self.assertEqual(res["since"], "2026-12-10T03:45:56+00:00")
+        self.assertTrue(any(a.startswith("--since=@") for a in seen[0]))
+
 
 if __name__ == "__main__":
     unittest.main()

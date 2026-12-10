@@ -278,9 +278,12 @@ def cmd_run(args):
     hw_class = args.hardware_class or capture.detect_hardware_class(nodes)
     if hw_class and hw_class not in HARDWARE_CLASSES:
         sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
-    if hw_class in ("spark-2x", "spark-3x", "spark-4x") and not args.cable and not is_quick and not args.dry_run and is_tty:
+    if hw_class in ("spark-2x", "spark-3x", "spark-4x") and not args.cable and not is_quick and not args.dry_run:
         default_cable = f"QSFP {args.interconnect.split()[0]} DAC 1m" if args.interconnect else "QSFP 200G DAC 1m"
-        args.cable = _prompt_value("Cable (required for multi-box Check #11, e.g. QSFP 200G DAC 1m)", default=default_cable)
+        if is_tty:
+            args.cable = _prompt_value("Cable (required for multi-box Check #11, e.g. QSFP 200G DAC 1m)", default=default_cable)
+        else:
+            sys.exit(f"Missing --cable for multi-box rig {hw_class} (e.g. --cable \"{default_cable}\").")
     if not args.dry_run:
         try:
             capture.check_chat_completion(args.base_url, args.served_model or args.model_repo)
@@ -346,7 +349,7 @@ def cmd_run(args):
         else:
             _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
     prov["clocks_after"] = capture.clocks()
-    prov["kernel_errors"] = capture.kernel_errors()
+    prov["kernel_errors"] = capture.kernel_errors(since=started)
     prov["container"] = capture.container_digest(args.container)
     prov["weights"] = capture.unavailable("skipped in --quick mode") if is_quick else capture.hf_weight_hashes(args.model_repo, args.revision)
     prov["raw_csv_sha256"] = {n: sha256_bytes(v) for n, v in files.items() if n.endswith(".csv")}
