@@ -234,6 +234,29 @@ def _step(num, total, msg, t0):
     print(f"[{num}/{total}] {msg} (elapsed {_fmt_elapsed(time.monotonic() - t0)})", file=sys.stderr, flush=True)
 
 
+def _format_retok_failure(retokenized, model_repo):
+    if not retokenized.get("available"):
+        reason = retokenized.get("reason") or "tokenizer recount unavailable"
+        hint = "" if "--tokenizer-repo" in reason else " Pass --tokenizer-repo ORG/BASE-MODEL if needed."
+        return (
+            f"Tokenizer recount preflight failed: {reason}.{hint} "
+            "Stopping before benchmark so you do not waste ~40 min on a bundle the bot would reject."
+        )
+    src = retokenized.get("tokenizer_source") or model_repo
+    samples = retokenized.get("samples") or []
+    bad = [
+        f"sample {i + 1}: reported={s.get('reported')} vs recounted={s.get('recounted')} (diff={s.get('diff')}, tol={s.get('tolerance')})"
+        for i, s in enumerate(samples)
+        if not s.get("match")
+    ]
+    detail = "; ".join(bad) or retokenized.get("reason") or "reported token counts did not match tokenizer"
+    return (
+        f"Tokenizer recount preflight failed ({src}): {detail}. "
+        "Check that your server's usage.completion_tokens matches the model tokenizer, or pass --tokenizer-repo ORG/BASE-MODEL. "
+        "Stopping before benchmark so you do not waste ~40 min on a bundle the bot would reject."
+    )
+
+
 def _low_parallel_warning(launch_args):
     """Warn if llama-server was launched with -np < 4, which causes C8 queue timeouts."""
     toks = list(launch_args or [])
@@ -316,6 +339,7 @@ def cmd_run(args):
                 flush=True,
             )
     tokenizer_repo = getattr(args, "tokenizer_repo", "") or ""
+    retokenized = {"available": False, "reason": "quick check" if is_quick else "dry run", "match": None}
     if not args.dry_run and not is_quick:
         tok_raw, tok_src, tok_err = retok.resolve_tokenizer_source(args.model_repo, args.revision, tokenizer_repo=tokenizer_repo)
         if tok_raw is None:
@@ -326,6 +350,21 @@ def cmd_run(args):
                     tokenizer_repo = picked_tok
         else:
             print(f"Tokenizer preflight OK ({tok_src})", file=sys.stderr, flush=True)
+        print("Running tokenizer recount preflight (4 short prompts, ~8s)...", file=sys.stderr, flush=True)
+        retokenized = retok.recount(
+            args.base_url,
+            args.served_model or args.model_repo,
+            args.model_repo,
+            args.revision,
+            tokenizer_repo=tokenizer_repo or None,
+        )
+        if retokenized.get("match") is True:
+            print(f"Tokenizer recount OK ({retokenized.get('tokenizer_source') or 'matched'})", file=sys.stderr, flush=True)
+        else:
+            msg = _format_retok_failure(retokenized, args.model_repo)
+            if args.submit:
+                sys.exit(msg)
+            print(f"Warning: {msg}", file=sys.stderr, flush=True)
     started = capture.now()
     if is_quick:
         print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2-3 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
@@ -340,7 +379,6 @@ def cmd_run(args):
     prov = {"clocks_before": capture.clocks(), "idle": capture.idle_proof(port), "link_state": capture.link_state()}
     files = {}
     tool_eval = {}
-    retokenized = {"available": False, "reason": "quick check" if is_quick else "dry run", "match": None}
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         if is_quick:
@@ -348,21 +386,15 @@ def cmd_run(args):
             for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=True):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
         elif not args.dry_run:
-            _step(2, 4, "Running sparklab throughput harness (3 repeats x C1/C4/C8, 45s window, ~16 min)...", t0)
+            _step(2, 4, "Warming up server (4 concurrent requests) and running sparklab (3 repeats x C1/C4/C8, 45s window, ~16 min)...", t0)
+            harness.warmup_server(args.base_url, args.served_model or args.model_repo)
             for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=False):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
             _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~10-40 min depending on tok/s)...", t0)
             for mode, p in harness.run_tool_eval(paths["tool-eval-bench"], args, out).items():
                 files[f"raw/tool-eval-{mode}.json"] = p.read_bytes()
                 tool_eval[mode] = _tool_eval_score(p)
-            _step(4, 4, "Re-counting tokens, hashing weights, and signing bundle...", t0)
-            retokenized = retok.recount(
-                args.base_url,
-                args.served_model or args.model_repo,
-                args.model_repo,
-                args.revision,
-                tokenizer_repo=tokenizer_repo or None,
-            )
+            _step(4, 4, "Hashing weights and signing bundle...", t0)
         else:
             _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
     prov["clocks_after"] = capture.clocks()

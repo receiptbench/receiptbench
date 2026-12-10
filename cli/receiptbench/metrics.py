@@ -16,6 +16,17 @@ def _f(v):
         return None
 
 
+def row_tok_s(row, concurrency=None):
+    # Prefer usage-verified per_stream_wall_tok_s_median * concurrency so engines that pack
+    # multiple tokens per SSE chunk (MTP / speculative decoding / coalesced streaming) are not
+    # under-counted by sparklab's SSE-chunk-based aggregate_tok_s.
+    c = int(_f(row.get("concurrency")) or 0) if concurrency is None else concurrency
+    wall = _f(row.get("per_stream_wall_tok_s_median"))
+    if wall is not None and wall > 0:
+        return round(wall * max(1, c), 3)
+    return _f(row.get("aggregate_tok_s"))
+
+
 def summarize(rows):
     by = {}
     errors = 0
@@ -23,19 +34,10 @@ def summarize(rows):
         errors += int(_f(r.get("requests_err")) or 0)
         by.setdefault((r.get("workload"), int(_f(r.get("concurrency")) or 0)), []).append(r)
 
-    def _toks(r, c):
-        # Prefer usage-verified per_stream_wall_tok_s_median * concurrency so engines that pack
-        # multiple tokens per SSE chunk (MTP / speculative decoding / coalesced streaming) are not
-        # under-counted by sparklab's SSE-chunk-based aggregate_tok_s.
-        wall = _f(r.get("per_stream_wall_tok_s_median"))
-        if wall is not None and wall > 0:
-            return round(wall * max(1, c), 3)
-        return _f(r.get("aggregate_tok_s"))
-
     def series(workload, c, field):
         ordered = sorted(by.get((workload, c), []), key=lambda r: int(_f(r.get("repeat")) or 0))
         if field == "tok_s":
-            return [v for v in (_toks(r, c) for r in ordered) if v is not None]
+            return [v for v in (row_tok_s(r, c) for r in ordered) if v is not None]
         return [v for v in (_f(r.get(field)) for r in ordered) if v is not None]
 
     def both(c):
@@ -67,3 +69,20 @@ def spread(values):
         return 0.0
     m = statistics.mean(values)
     return max(abs(v - m) for v in values) / m if m else 0.0
+
+
+def workload_worst_spread(rows, concurrencies=CONCURRENCY):
+    """Return worst throughput repeat spread across configured concurrencies for a single workload's rows."""
+    by = {}
+    for r in rows:
+        c = int(_f(r.get("concurrency")) or 0)
+        if c in concurrencies:
+            by.setdefault((r.get("workload") or "", c), []).append(r)
+    worst = 0.0
+    for (_wl, c), group in by.items():
+        ordered = sorted(group, key=lambda r: int(_f(r.get("repeat")) or 0))
+        vals = [v for v in (row_tok_s(r, c) for r in ordered) if v is not None]
+        s = spread(vals)
+        if s > worst:
+            worst = s
+    return worst

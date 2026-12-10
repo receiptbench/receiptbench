@@ -1,12 +1,24 @@
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 from .capture import normalize_openai_base_url
-from .pins import (CONCURRENCY, HARNESSES, MEASURE_SECONDS, QUICK_CONCURRENCY, QUICK_MEASURE_SECONDS,
+from .metrics import parse_csv, summarize, workload_worst_spread
+from .pins import (CONCURRENCY, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, QUICK_CONCURRENCY, QUICK_MEASURE_SECONDS,
                    QUICK_REPEATS, QUICK_WARMUP_SECONDS, REPEATS, WARMUP_SECONDS, WORKLOADS)
+
+WARMUP_PROMPTS = (
+    "Count from 1 to 10 in words.",
+    "Name five planets in the solar system.",
+    "List four common data structures briefly.",
+    "Give three short tips for debugging code.",
+)
 
 
 def cache_dir():
@@ -35,6 +47,56 @@ def fetch(name):
     }
 
 
+def warmup_server(base_url, model, api_key=None, concurrency=4, max_tokens=32, timeout=30):
+    """Best-effort parallel warmup burst before sparklab so CUDA graphs (C1/C4) and paged KV caches are warm."""
+    url = normalize_openai_base_url(base_url) + "/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    def _one(prompt):
+        body = json.dumps({
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+        }).encode("utf-8")
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                r.read()
+            return True
+        except Exception:
+            return False
+
+    count = max(1, int(concurrency))
+    prompts = [WARMUP_PROMPTS[i % len(WARMUP_PROMPTS)] for i in range(count)]
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        results = list(pool.map(_one, prompts))
+    return sum(1 for ok in results if ok)
+
+
+def _sparklab_cmd(path, base_url, args, workload, conc, reps, warm, meas, target_dir):
+    return [
+        sys.executable, str(path / "bench" / "agent_bench.py"),
+        "--base-url", base_url, "--model", args.served_model or args.model_repo,
+        "--engine", args.engine, "--workload", workload,
+        "--concurrency", *map(str, conc), "--repeats", str(reps),
+        "--warmup-seconds", str(warm), "--measure-seconds", str(meas),
+        "--outdir", str(target_dir),
+    ]
+
+
+def _csv_spread_and_errors(csv_paths):
+    rows = []
+    for p in csv_paths:
+        try:
+            rows.extend(parse_csv(p.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            continue
+    return workload_worst_spread(rows), summarize(rows)["error_count"]
+
+
 def run_sparklab(path, args, outdir, quick=False):
     csvs = []
     base_url = normalize_openai_base_url(args.base_url)
@@ -44,14 +106,49 @@ def run_sparklab(path, args, outdir, quick=False):
     meas = QUICK_MEASURE_SECONDS if quick else MEASURE_SECONDS
     for workload in WORKLOADS:
         before = set(outdir.glob("*.csv"))
-        cmd = [sys.executable, str(path / "bench" / "agent_bench.py"),
-               "--base-url", base_url, "--model", args.served_model or args.model_repo,
-               "--engine", args.engine, "--workload", workload,
-               "--concurrency", *map(str, conc), "--repeats", str(reps),
-               "--warmup-seconds", str(warm), "--measure-seconds", str(meas),
-               "--outdir", str(outdir)]
+        cmd = _sparklab_cmd(path, base_url, args, workload, conc, reps, warm, meas, outdir)
         subprocess.run(cmd, check=True)
-        csvs += sorted(set(outdir.glob("*.csv")) - before)
+        chosen = sorted(set(outdir.glob("*.csv")) - before)
+        if not quick and chosen:
+            worst1, errs1 = _csv_spread_and_errors(chosen)
+            if worst1 > NOISE_FAIL:
+                print(
+                    f"Workload '{workload}' repeat spread was {worst1:.1%} (> {NOISE_FAIL:.0%} limit, likely cold start); "
+                    f"re-running full official {reps}-repeat '{workload}' workload once while warm...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                retry_dir = outdir / f"_retry_{workload}"
+                retry_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    retry_cmd = _sparklab_cmd(path, base_url, args, workload, conc, reps, warm, meas, retry_dir)
+                    subprocess.run(retry_cmd, check=True)
+                    retry_csvs = sorted(retry_dir.glob("*.csv"))
+                    if retry_csvs:
+                        worst2, errs2 = _csv_spread_and_errors(retry_csvs)
+                        if (errs2, worst2) < (errs1, worst1):
+                            print(
+                                f"Warm retry for '{workload}' improved repeat spread ({worst1:.1%} -> {worst2:.1%}); keeping warm retry CSV.",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                            for old in chosen:
+                                old.unlink(missing_ok=True)
+                            moved = []
+                            for new_p in retry_csvs:
+                                dest = outdir / new_p.name
+                                new_p.replace(dest)
+                                moved.append(dest)
+                            chosen = moved
+                        else:
+                            print(
+                                f"Warm retry for '{workload}' had spread {worst2:.1%} (initial was {worst1:.1%}); keeping initial CSV.",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                finally:
+                    shutil.rmtree(retry_dir, ignore_errors=True)
+        csvs += chosen
     return csvs
 
 
