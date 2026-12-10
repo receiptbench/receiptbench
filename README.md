@@ -32,31 +32,37 @@ Most local AI benchmark numbers are vibes: the harness version, the settings and
 ReceiptBench fixes the things that make a number comparable:
 
 - **Pinned harnesses.** [sparklab](https://github.com/harshilmathur/sparklab) and [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) run unmodified at fixed commits (`b0b2f3c` and `6ba05b8`).
-- **Signed bundles.** Each run is written on your machine as one bundle signed with your ed25519 key. The signature shows the bundle was not edited after signing. It does not prove the numbers are real.
-- **Raw data.** The bundle carries the raw harness CSVs and tool-eval JSON, so anyone can recompute the metrics.
-- **Rig provenance.** GPU, driver, clocks, CPU, OS, engine, quant and model file hashes are recorded with the run.
+- **Signed bundles & tamper-proof gates.** Each run is written on your machine as one `.rbz` archive signed with your ed25519 key. Submitter tokens are PR-only (even maintainers get HTTP 403 on direct `main` commits), only the hash-pinned `Check submissions` bot writes `runs.jsonl`, signing keys pin on first use (`keys.json`), and every promotion/hide/delete logs a public reason to `audit.jsonl`.
+- **Raw data.** The bundle carries the raw harness CSVs and tool-eval JSON, so anyone can recompute the metrics and run `receiptbench validate` locally.
+- **Rig provenance.** GPU (34 named classes across RTX, Apple Silicon, AMD/ROCm, DGX Spark, workstation + `custom`), driver, clocks, CPU, OS, engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `ollama`, `mlx`, `other`), quant, redacted flags, and model file hashes are recorded with the run.
 
 ## Quickstart
 
 You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-compatible API.
 
 ```sh
-# 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time)
+# 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time; bundles tokenizers)
 uvx --from "receiptbench[hub]" receiptbench --version
 
-# 2. Run both harnesses and open a submission pull request
-# Auto-detects local OpenAI-compatible ports (8000, 8080, 11434, 1234, 30000), served model ID, and HF HEAD commit
+# 2. Optional 3-minute local smoke test (Tier 1, unranked, zero prompts, never uploads)
+uvx --from "receiptbench[hub]" receiptbench run --quick
+
+# 3. Run a full Certified benchmark (~20-35 min on fast GPUs; longer at ~30 tok/s) and open a submission PR
+# Auto-detects local OpenAI-compatible ports (common ports + active listening TCP ports), served model ID,
+# engine, quant, context window, spec decoding, Docker container, multi-node cluster/cable, and HF HEAD commit.
 uvx --from "receiptbench[hub]" receiptbench run --submit
 
-# Or pass explicit flags (revision is optional and auto-resolves from HF HEAD when omitted):
+# Or pass explicit flags (revision is optional and auto-resolves from HF HEAD; --tokenizer-repo is optional for GGUF repos without base_model metadata):
 uvx --from "receiptbench[hub]" receiptbench run --submit \
-  --base-url http://localhost:8000 \
+  --base-url http://localhost:8000/v1 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.4#subdirectory=cli"`.
+The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.7#subdirectory=cli"`.
+
+**Certified window & preflight.** Before fetching harnesses, the CLI checks Hugging Face auth, `/v1/models`, a 1-token streaming `/v1/chat/completions` probe (fails in ~1s on 404/auth errors), and tokenizer availability (with automatic `cardData.base_model` fallback for GGUF repos). Certified `sparklab` runs use `10s` warmup + `45s` measurement windows across 3 repeats of C1/C4/C8 (enforced as `window_s >= 45s` by the validator), plus `tool-eval-bench` Hard Mode (thinking on and off). Throughput repeat noise must stay under 10%.
 
 **Signing in to submit.** `--submit` signs in to Hugging Face with a browser device-code flow.
 
