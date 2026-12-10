@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { day, num, shortSha } from "@/lib/format";
+import { day, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
 import { UVX } from "@/lib/site";
@@ -187,6 +187,7 @@ export function ReceiptDrawer({
                   <PaperLeader k="Rig" v={hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)} />
                   <PaperLeader k="Engine" v={engineFullLabel(run.software.engine, run.software.engine_version)} />
                   <PaperLeader k="Quant" v={run.quant} />
+                  {run.recipe_url ? <PaperLeader k="Recipe" v={recipeLabel(run.recipe_url)} /> : null}
                   <PaperLeader k="Model rev" v={shortSha(run.model_revision, 12)} />
                   {spreadText(run, "c1_draftable_toks") ? <PaperLeader k="C1 spread" v={spreadText(run, "c1_draftable_toks")!} /> : null}
                   {harnessPins ? <PaperLeader k="Harnesses" v={harnessPins} /> : null}
@@ -206,9 +207,9 @@ export function ReceiptDrawer({
               {(run.recipe_url || dlUrl) ? (
                 <div className="flex flex-wrap justify-center gap-2">
                   {run.recipe_url ? (
-                    <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm">
-                      <Icon name="external-link" size={16} />
-                      Get Recipe / How to Run
+                    <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm" title={run.recipe_url}>
+                      <Icon name="folder-git-2" size={16} />
+                      Recipe: {recipeLabel(run.recipe_url)}
                     </a>
                   ) : null}
                   {dlUrl ? (
