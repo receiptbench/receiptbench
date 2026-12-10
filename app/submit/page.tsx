@@ -10,7 +10,7 @@ import { DEFAULT_DATASET, datasetId, datasetUrl } from "@/lib/site";
 export const metadata: Metadata = { title: "Submit a run" };
 
 const MAX_LISTED = 20;
-export const revalidate = 300;
+export const revalidate = 60;
 
 export default async function Submit() {
   const open = await getSubmissions();

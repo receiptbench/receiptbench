@@ -14,7 +14,7 @@ import { delta } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Compare runs" };
-export const revalidate = 600;
+export const revalidate = 60;
 
 type Metric = {
   id: string;
