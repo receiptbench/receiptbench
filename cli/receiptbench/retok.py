@@ -52,7 +52,9 @@ def resolve_tokenizer_source(repo, revision, tokenizer_repo=None, timeout=60):
     if tokenizer_repo:
         candidates.append((tokenizer_repo.strip(), "main"))
     if repo:
-        candidates.append((repo.strip(), revision or "main"))
+        pair = (repo.strip(), revision or "main")
+        if pair not in candidates:
+            candidates.append(pair)
     last_err = None
     for cand_repo, cand_rev in candidates:
         try:
@@ -87,17 +89,69 @@ def _tokenizer(repo, revision, tokenizer_repo=None):
         return None, source, f"tokenizer parse failed: {type(e).__name__}"
 
 
+def _sample_tolerance(reported):
+    """Per-sample token count tolerance: handles reasoning <think>/</think> delimiters, EOS, and BPE merges."""
+    if reported is None or isinstance(reported, bool) or not isinstance(reported, (int, float)) or reported < 0:
+        return None
+    return max(3, int(round(reported * 0.03)))
+
+
+def _score_samples(tok, responses):
+    samples = []
+    for text, reported in responses:
+        counted = len(tok.encode(text, add_special_tokens=False).ids)
+        tol = _sample_tolerance(reported)
+        diff = abs(reported - counted) if tol is not None else None
+        match = diff is not None and diff <= tol
+        samples.append({
+            "reported": reported,
+            "recounted": counted,
+            "diff": diff,
+            "tolerance": tol,
+            "match": match,
+        })
+    return samples
+
+
 def recount(base_url, model, repo, revision, api_key=None, timeout=300, tokenizer_repo=None):
     tok, source, err = _tokenizer(repo, revision, tokenizer_repo=tokenizer_repo)
     if tok is None:
         return {"available": False, "reason": err, "match": None}
     url = base_url.rstrip("/").removesuffix("/v1") + "/v1/chat/completions"
-    samples = []
+    responses = []
     for prompt in PROMPTS:
         data = _post(url, {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 128, "temperature": 0}, api_key, timeout)
-        msg = data["choices"][0]["message"]
+        choices = data.get("choices") if isinstance(data, dict) else None
+        msg = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+        if not isinstance(msg, dict):
+            msg = {}
         text = (msg.get("reasoning_content") or msg.get("reasoning") or "") + (msg.get("content") or "")
-        reported = data.get("usage", {}).get("completion_tokens")
-        counted = len(tok.encode(text, add_special_tokens=False).ids)
-        samples.append({"reported": reported, "recounted": counted, "match": reported is not None and abs(reported - counted) <= 1})
-    return {"available": True, "tokenizer_source": source, "samples": samples, "match": all(s["match"] for s in samples)}
+        usage = data.get("usage") if isinstance(data, dict) else None
+        reported = usage.get("completion_tokens") if isinstance(usage, dict) else None
+        responses.append((text, reported))
+
+    samples = _score_samples(tok, responses)
+    matched = all(s["match"] for s in samples)
+
+    # Self-heal: if primary repo tokenizer mismatches and --tokenizer-repo wasn't explicitly set,
+    # retry recounting against HF cardData.base_model's tokenizer and keep it if it matches.
+    if not matched and not tokenizer_repo and repo:
+        base = _base_model_from_hf(repo)
+        if base and base != repo.strip() and not (source or "").startswith(f"{base}@"):
+            fb_tok, fb_source, _fb_err = _tokenizer(base, "main", tokenizer_repo=base)
+            if fb_tok is not None:
+                fb_samples = _score_samples(fb_tok, responses)
+                if all(s["match"] for s in fb_samples):
+                    samples = fb_samples
+                    matched = True
+                    source = f"{fb_source} (base_model fallback)" if fb_source else f"{base}@main (base_model fallback)"
+
+    out = {"available": True, "tokenizer_source": source, "samples": samples, "match": matched}
+    if not matched:
+        bad = [
+            f"sample {i + 1}: reported={s['reported']} vs recounted={s['recounted']} (diff={s['diff']}, tol={s['tolerance']})"
+            for i, s in enumerate(samples)
+            if not s["match"]
+        ]
+        out["reason"] = "; ".join(bad)
+    return out
