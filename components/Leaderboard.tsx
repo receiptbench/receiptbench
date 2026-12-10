@@ -301,8 +301,11 @@ function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: b
       <th scope="col" className="th col-wide">Engine</th>
       {SORTS.map((s) => <SortHeader key={s.key} k={s.key} label={s.label} tip={s.tip} state={state} onSort={onSort} clone={clone} />)}
       {moreMetrics ? EXTRA.map((x) => (
-        <th key={x.field} scope="col" className="th text-right">
-          <span className="inline-flex items-center gap-1">{x.label}{clone ? <Tip text={x.tip} label={x.label} /> : null}</span>
+        <th key={x.field} scope="col" className="th th-metric text-right">
+          <span className="inline-flex items-center justify-end gap-1">
+            {x.label}
+            {clone ? <Tip text={x.tip} label={x.label} /> : <span className="tip-spacer" aria-hidden="true" />}
+          </span>
         </th>
       )) : null}
       <th scope="col" className="th"><span className="sr-only">Actions</span></th>
@@ -312,13 +315,13 @@ function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: b
 
 function SortHeader({ k, label, tip, state, onSort, clone = false }: { k: SortKey; label: string; tip: string; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
   return (
-    <th scope="col" aria-sort={state.sort === k ? (state.dir === "asc" ? "ascending" : "descending") : "none"} className="th text-right">
+    <th scope="col" aria-sort={state.sort === k ? (state.dir === "asc" ? "ascending" : "descending") : "none"} className="th th-metric text-right">
       <span className="inline-flex items-center justify-end gap-1">
         <button type="button" tabIndex={clone ? -1 : undefined} className="sort-btn" data-sorted={state.sort === k} onClick={() => onSort(k)}>
           {label}
           <Icon name={state.sort === k && state.dir === "asc" ? "chevron-up" : "chevron-down"} className={state.sort === k ? "" : "opacity-40"} />
         </button>
-        {clone ? <Tip text={tip} label={label} /> : null}
+        {clone ? <Tip text={tip} label={label} /> : <span className="tip-spacer" aria-hidden="true" />}
       </span>
     </th>
   );

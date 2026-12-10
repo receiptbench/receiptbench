@@ -523,8 +523,9 @@ kbd,
     background: var(--line);
   }
 
-  /* Extra metrics: tighter columns so the table fits 1118px */
-  .lb-dense .th, .lb-dense .td { padding-left: 4px; padding-right: 4px; }
+  /* Extra metrics: comfortable gutters so headers and (i) tooltips never collide */
+  .lb-table .th-metric { padding-left: 8px; padding-right: 8px; }
+  .lb-dense .th, .lb-dense .td { padding-left: 8px; padding-right: 8px; }
   .lb-dense .pin-2 { min-width: 196px !important; }
 
   /* Podium */
@@ -817,7 +818,8 @@ kbd,
 
   /* Tooltip */
   .tip { position: relative; display: inline-flex; }
-  .tip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--muted); }
+  .tip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--muted); flex: none; }
+  .tip-spacer { display: inline-block; width: 20px; height: 20px; flex: none; }
   .tip-btn:hover { color: var(--ink); }
   .tip-body {
     position: absolute; top: calc(100% + 6px); right: -8px; z-index: 30; width: max-content; max-width: 240px;
@@ -1373,19 +1375,20 @@ kbd,
 }
 /* N2 (v7): at 1024-1234 leave room for both metric info icons and Inspect + Compare actions */
 @media (min-width: 1024px) and (max-width: 1234px) {
-  .lb-table:not(.lb-dense) .c-model { width: 16%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 13%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 13%; }
-  .lb-table:not(.lb-dense) .c-metric { width: 10.5%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 14%; }
+  .lb-table:not(.lb-dense) { min-width: 1080px; }
+  .lb-table:not(.lb-dense) .c-model { width: 15.8%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 12%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 11%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 11%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 12%; }
 }
 @media (min-width: 1235px) {
-  .lb-table:not(.lb-dense) .c-model { width: 18.6%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 11.6%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 12.6%; }
-  .lb-table:not(.lb-dense) .c-engine { width: 12.6%; }
-  .lb-table:not(.lb-dense) .c-metric { width: 7.7%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 11.8%; }
+  .lb-table:not(.lb-dense) .c-model { width: 15.5%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 10.5%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 10.2%; }
+  .lb-table:not(.lb-dense) .c-engine { width: 10.2%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 9.4%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 11.5%; }
 }
 /* S3: phones and tablets. Harness pins flow inline with the other meta items; rows are 32px visually, the 44px tap area is a pseudo element */
 @media (max-width: 1023px) {
