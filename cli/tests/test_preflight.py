@@ -344,6 +344,78 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         with patch.object(capture, "sh", return_value=docker_out):
             self.assertEqual(capture.detect_docker_container(port=9001), "tensorfold-serve")
 
+    def test_parse_hf_cache_path_and_generic_server_autodetect(self):
+        sha = "c" * 40
+        repo, rev = capture.parse_hf_cache_path(f"/hf/hub/models--ExampleOrg--Model-EXL3-3.0bpw/snapshots/{sha}")
+        self.assertEqual(repo, "ExampleOrg/Model-EXL3-3.0bpw")
+        self.assertEqual(rev, sha)
+
+        w_repo, w_rev = capture.parse_hf_cache_path(rf"C:\hf\hub\models--Qwen--Qwen3-32B-FP8\snapshots\{sha}")
+        self.assertEqual(w_repo, "Qwen/Qwen3-32B-FP8")
+        self.assertEqual(w_rev, sha)
+
+        self.assertEqual(capture.parse_hf_cache_path("/models/local-only.gguf"), (None, None))
+
+        cmd = [
+            "/opt/custom/bin/serve-native",
+            "serve",
+            f"/hf/hub/models--ExampleOrg--Model-EXL3-3.0bpw/snapshots/{sha}",
+            "--host", "0.0.0.0",
+            "--port", "8897",
+            "--name", "custom-alias",
+            "--context", "131072",
+        ]
+        parsed = capture._parse_engine_cmdline(cmd, allow_generic_hf=True)
+        self.assertEqual(parsed["engine"], "other")
+        self.assertEqual(parsed["ports"], [8897])
+        self.assertEqual(parsed["model_repo"], "ExampleOrg/Model-EXL3-3.0bpw")
+        self.assertEqual(parsed["model_revision"], sha)
+        self.assertEqual(parsed["quant"], "EXL3-3.0bpw")
+        self.assertEqual(parsed["context_window"], 131072)
+        self.assertFalse(any("models--" in tok for tok in parsed["launch_args"]))
+
+    def test_non_interactive_autofill_from_hf_cache_snapshot(self):
+        sha = "d" * 40
+        args = argparse.Namespace(
+            dry_run=False,
+            quick=False,
+            base_url=None,
+            model_repo=None,
+            served_model=None,
+            revision="",
+            engine=None,
+            engine_version="",
+            quant=None,
+            cooling="stock air",
+            context_window=None,
+            parallelism=None,
+            spec_decoding="none",
+            launch_args=[],
+        )
+        proc_meta = {
+            "ports": [8897],
+            "engine": "other",
+            "model_repo": "ExampleOrg/Model-EXL3-3.0bpw",
+            "model_revision": sha,
+            "quant": "EXL3-3.0bpw",
+            "context_window": 131072,
+            "parallelism": None,
+            "spec_decoding": None,
+            "launch_args": [],
+        }
+        with patch.object(capture, "inspect_local_processes", return_value=proc_meta), \
+             patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8897/v1", ["custom-alias"])), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8897/v1/models", "model_ids": ["custom-alias"], "engine": None, "engine_version": "custom-srv"}), \
+             patch.object(capture, "resolve_hf_revision") as res_hf:
+            cli._fill_run_args(args, interactive=False)
+        self.assertEqual(args.model_repo, "ExampleOrg/Model-EXL3-3.0bpw")
+        self.assertEqual(args.served_model, "custom-alias")
+        self.assertEqual(args.revision, sha)
+        self.assertEqual(args.engine, "other")
+        self.assertEqual(args.quant, "EXL3-3.0bpw")
+        self.assertEqual(args.context_window, 131072)
+        res_hf.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

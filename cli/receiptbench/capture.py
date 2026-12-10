@@ -504,8 +504,25 @@ def _split_cmdline(cmdline):
         return cmdline.split()
 
 
-def _parse_engine_cmdline(args_list):
-    """Extract safe metadata (ports, engine, quant, ctx, tp, spec, launch_args) from a local engine command line."""
+_HF_CACHE_RE = re.compile(
+    r"models--([A-Za-z0-9][A-Za-z0-9._-]*)--([A-Za-z0-9._-]+)(?:[\\/]snapshots[\\/]([0-9a-f]{40}))?",
+    re.I,
+)
+
+
+def parse_hf_cache_path(text):
+    """Extract (org/repo, revision_sha_or_none) from a standard Hugging Face Hub cache path."""
+    if not isinstance(text, str) or "models--" not in text:
+        return None, None
+    m = _HF_CACHE_RE.search(text)
+    if not m:
+        return None, None
+    org, repo, rev = m.group(1), m.group(2), m.group(3)
+    return f"{org}/{repo}", (rev.lower() if rev else None)
+
+
+def _parse_engine_cmdline(args_list, allow_generic_hf=False):
+    """Extract safe metadata (ports, engine, model_repo, revision, quant, ctx, tp, spec, launch_args) from a local engine command line."""
     import os
     from .redact import ALLOWED_FLAGS, redact_args
 
@@ -526,7 +543,17 @@ def _parse_engine_cmdline(args_list):
         engine = "exllama"
     elif "mlx_lm" in exe or "mlx_lm" in joined:
         engine = "mlx"
-    if not engine:
+
+    hf_repo = None
+    hf_rev = None
+    for tok in args_list[1:]:
+        cand_repo, cand_rev = parse_hf_cache_path(tok)
+        if cand_repo:
+            hf_repo = cand_repo
+            hf_rev = cand_rev
+            break
+
+    if not engine and not (allow_generic_hf and hf_repo):
         return {}
 
     ports = []
@@ -554,7 +581,7 @@ def _parse_engine_cmdline(args_list):
             model_path = nxt
         elif flag in ("--quantization", "-q", "--dtype") and nxt:
             quant = infer_quant(nxt) or quant
-        elif flag in ("-c", "--ctx-size", "--max-model-len", "--context-length") and nxt.isdigit():
+        elif flag in ("-c", "--ctx-size", "--max-model-len", "--context-length", "--context") and nxt.isdigit():
             ctx = int(nxt)
         elif flag in ("-tp", "--tp", "--tensor-parallel-size") and nxt.isdigit() and int(nxt) >= 1:
             tp = f"TP{int(nxt)}"
@@ -573,6 +600,11 @@ def _parse_engine_cmdline(args_list):
 
         i += step
 
+    if not engine:
+        if not ports:
+            return {}
+        engine = "other"
+
     if not quant and model_path:
         base = os.path.basename(model_path)
         quant = infer_quant(base)
@@ -584,6 +616,8 @@ def _parse_engine_cmdline(args_list):
             m = re.search(r"((?:Mix|Custom)[-_][A-Za-z0-9.]+)", stem, re.I)
             if m:
                 quant = m.group(1)
+    if not quant and hf_repo:
+        quant = infer_quant(hf_repo)
 
     raw_redacted = redact_args(args_list[1:])
     clean_launch = []
@@ -614,6 +648,8 @@ def _parse_engine_cmdline(args_list):
     return {
         "engine": engine,
         "ports": ports,
+        "model_repo": hf_repo,
+        "model_revision": hf_rev,
         "quant": quant,
         "context_window": ctx,
         "parallelism": tp,
@@ -622,14 +658,13 @@ def _parse_engine_cmdline(args_list):
     }
 
 
-def inspect_local_processes():
-    """Inspect local inference server processes (read-only, paths scrubbed) for ports, quant, flags, and spec decoding."""
-    import os
+def inspect_local_processes(port=None):
+    """Inspect local inference server processes (read-only, paths scrubbed) for ports, HF cache repo, quant, flags, and spec decoding."""
     cmdlines = []
     if platform.system() == "Windows":
         ps = sh([
             "powershell", "-NoProfile", "-Command",
-            "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'llama|vllm|ollama|sglang|tabby|mlx' -or ($_.Name -match '^python' -and $_.CommandLine -match 'vllm|sglang|exllama|mlx_lm|llama_cpp') } | ForEach-Object { $_.CommandLine }",
+            "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'llama|vllm|ollama|sglang|tabby|mlx' -or ($_.Name -match '^python' -and $_.CommandLine -match 'vllm|sglang|exllama|mlx_lm|llama_cpp') -or ($_.CommandLine -match 'models--' -and $_.CommandLine -match '--port|--listen|-p ') } | ForEach-Object { $_.CommandLine }",
         ], timeout=6)
         if ps:
             cmdlines = [line.strip() for line in ps.splitlines() if line.strip()]
@@ -638,18 +673,39 @@ def inspect_local_processes():
         if ps:
             for line in ps.splitlines():
                 low = line.lower()
-                if any(k in low for k in ("llama-server", "llama-swap", "vllm", "sglang", "ollama", "tabby", "exllama", "mlx_lm")):
+                is_known = any(k in low for k in ("llama-server", "llama-swap", "vllm", "sglang", "ollama", "tabby", "exllama", "mlx_lm"))
+                is_hf_srv = "models--" in line and any(f in low for f in ("--port", "--listen", " -p "))
+                if is_known or is_hf_srv:
                     cmdlines.append(line.strip())
 
-    merged = {"ports": [], "engine": None, "quant": None, "context_window": None, "parallelism": None, "spec_decoding": None, "launch_args": []}
+    parsed_list = []
     for cl in cmdlines:
-        parsed = _parse_engine_cmdline(_split_cmdline(cl))
-        if not parsed:
-            continue
+        parsed = _parse_engine_cmdline(_split_cmdline(cl), allow_generic_hf=True)
+        if parsed:
+            parsed_list.append(parsed)
+
+    # When a target port is known, prefer exact port-matched server processes first.
+    if port is not None:
+        matched = [p for p in parsed_list if port in (p.get("ports") or ())]
+        if matched:
+            parsed_list = matched + [p for p in parsed_list if p not in matched]
+
+    merged = {
+        "ports": [],
+        "engine": None,
+        "model_repo": None,
+        "model_revision": None,
+        "quant": None,
+        "context_window": None,
+        "parallelism": None,
+        "spec_decoding": None,
+        "launch_args": [],
+    }
+    for parsed in parsed_list:
         for p in parsed.get("ports", []):
             if p not in merged["ports"]:
                 merged["ports"].append(p)
-        for k in ("engine", "quant", "context_window", "parallelism", "spec_decoding"):
+        for k in ("engine", "model_repo", "model_revision", "quant", "context_window", "parallelism", "spec_decoding"):
             if not merged[k] and parsed.get(k):
                 merged[k] = parsed[k]
         if len(parsed.get("launch_args") or []) > len(merged["launch_args"]):
@@ -712,6 +768,7 @@ def inspect_openai_endpoint(base_url, timeout=10):
     engine = _infer_engine(primary, server_header) if primary or server_header else None
     ctx = _infer_context_window(primary) if primary else None
     quant = infer_quant(primary.get("id"), primary.get("root"), json.dumps(primary.get("meta") or "")) if primary else None
+    model_repo, model_revision = parse_hf_cache_path(primary.get("root")) if primary else (None, None)
     engine_version = "tensorfold" if str(primary.get("owned_by") or "").lower() == "tensorfold" else None
     parallelism = None
     spec = None
@@ -722,8 +779,11 @@ def inspect_openai_endpoint(base_url, timeout=10):
         engine = engine or "llamacpp"
         if isinstance(props.get("build_info"), str) and not engine_version:
             engine_version = props["build_info"][:80]
-        if isinstance(props.get("model_path"), str) and not quant:
-            quant = infer_quant(props["model_path"])
+        if isinstance(props.get("model_path"), str):
+            if not quant:
+                quant = infer_quant(props["model_path"])
+            if not model_repo:
+                model_repo, model_revision = parse_hf_cache_path(props["model_path"])
         dgs = props.get("default_generation_settings")
         if isinstance(dgs, dict) and isinstance(dgs.get("n_ctx"), int) and not ctx:
             ctx = dgs["n_ctx"]
@@ -765,6 +825,8 @@ def inspect_openai_endpoint(base_url, timeout=10):
     return {
         "url": models_url,
         "model_ids": model_ids,
+        "model_repo": model_repo,
+        "model_revision": model_revision,
         "engine": engine,
         "engine_version": engine_version,
         "quant": quant,
