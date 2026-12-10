@@ -42,6 +42,7 @@ export type Run = {
   context_window?: number | null;
   draft_model_repo?: string | null;
   draft_model_revision?: string | null;
+  recipe_url?: string | null;
   hardware: {
     hardware_class: HardwareClass;
     parallelism?: string;

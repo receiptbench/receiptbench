@@ -18,8 +18,14 @@ def _post(url, body, api_key, timeout):
 
 
 def _fetch_tokenizer_json(repo, revision="main", timeout=60):
-    with urllib.request.urlopen(f"https://huggingface.co/{repo}/resolve/{revision}/tokenizer.json", timeout=timeout) as r:
-        return r.read().decode("utf-8")
+    last_err = None
+    for rel in ("tokenizer.json", "tokenizer-compat/tokenizer.json"):
+        try:
+            with urllib.request.urlopen(f"https://huggingface.co/{repo}/resolve/{revision}/{rel}", timeout=timeout) as r:
+                return r.read().decode("utf-8")
+        except Exception as e:
+            last_err = e
+    raise last_err
 
 
 def _base_model_from_hf(repo, timeout=15):

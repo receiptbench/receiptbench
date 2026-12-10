@@ -223,6 +223,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <p className="text-sm text-muted">
             Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
             at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine, sw.engine_version)} · {run.quant} · {day(run.submitted_at)}
+            {run.recipe_url ? (
+              <> · <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="prose-link font-medium text-gold">Get Recipe / Playbook</a></>
+            ) : null}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
             {ranked && rankAll ? (
@@ -238,13 +241,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:justify-end">
+          {run.recipe_url ? (
+            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm">
+              <Icon name="external-link" size={16} />
+              Get Recipe
+            </a>
+          ) : null}
           {bundleUrl ? (
-            <a href={bundleUrl} className="btn-primary text-sm">
+            <a href={bundleUrl} className={run.recipe_url ? "btn-secondary text-sm" : "btn-primary text-sm"}>
               <Icon name="download" size={16} />
               Download .rbz
             </a>
           ) : (
-            <CopyButton text={mdText} label="Copy Markdown" primary />
+            <CopyButton text={mdText} label="Copy Markdown" primary={!run.recipe_url} />
           )}
           <Link href={"/compare?a=" + encodeURIComponent(run.run_id)} className="btn-secondary min-w-[120px]"><Icon name="columns-3" />Compare</Link>
           {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}

@@ -835,6 +835,12 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           <Icon name="receipt" size={14} />
                           Inspect<span className="sr-only">{" " + modelName(r)}</span>
                         </button>
+                        {r.recipe_url ? (
+                          <a href={r.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 px-3 text-sm">
+                            <Icon name="external-link" size={14} />
+                            Recipe<span className="sr-only">{" for " + modelName(r)}</span>
+                          </a>
+                        ) : null}
                         <Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link inline-flex min-h-11 items-center text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link>
                       </div>
                     </li>
@@ -894,6 +900,11 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                               <button type="button" className="btn-ghost min-h-9 px-2 text-sm" onClick={() => setInspected(r)}>
                                 Inspect<span className="sr-only">{" receipt for " + modelName(r)}</span>
                               </button>
+                              {r.recipe_url ? (
+                                <a href={r.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-ghost min-h-9 px-2 text-sm text-gold">
+                                  Recipe<span className="sr-only">{" for " + modelName(r)}</span>
+                                </a>
+                              ) : null}
                               <Link href={"/compare?a=" + encodeURIComponent(r.run_id)} className="compare-link prose-link text-sm">Compare<span className="sr-only">{" " + modelName(r)}</span></Link>
                             </div>
                           </td>

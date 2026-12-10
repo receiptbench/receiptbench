@@ -6,6 +6,7 @@ const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{
 const TEST_ID = /^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
 const EXAMPLE_ID = /^example-[a-z0-9-]{1,40}$/;
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9._-]{1,96}$/;
+export const RECIPE_URL_RE = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]{0,120}(?:\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]*)?$/;
 const SHA64_RE = /^[0-9a-f]{64}$/;
 export const SHA40_RE = /^[0-9a-f]{40}$/;
 export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
@@ -53,6 +54,9 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.cert_level !== "string" || !LEVELS_OK.includes(x.cert_level)) return false;
   if (x.hidden !== undefined && typeof x.hidden !== "boolean") return false;
   if (!isAscii(x.cli_version, 40)) return false;
+  if (x.recipe_url !== undefined && x.recipe_url !== null) {
+    if (typeof x.recipe_url !== "string" || x.recipe_url.length > 300 || !RECIPE_URL_RE.test(x.recipe_url)) return false;
+  }
   if (!isNum(x.context_window)) return false;
   const hw = x.hardware;
   if (!isObj(hw) || typeof hw.hardware_class !== "string" || !HW_CLASSES.includes(hw.hardware_class)) return false;

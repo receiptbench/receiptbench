@@ -60,7 +60,7 @@ def _sanitize_run_args(args):
     for attr in (
         "base_url", "model_repo", "served_model", "revision", "quant", "engine", "engine_version",
         "cooling", "cable", "interconnect", "parallelism", "hardware_class", "container",
-        "draft_model_repo", "draft_model_revision", "tokenizer_repo", "submitter",
+        "draft_model_repo", "draft_model_revision", "tokenizer_repo", "recipe_url", "submitter",
     ):
         val = getattr(args, attr, None)
         if isinstance(val, str):
@@ -397,6 +397,7 @@ def cmd_run(args):
         "context_window": args.context_window,
         "draft_model_repo": args.draft_model_repo,
         "draft_model_revision": args.draft_model_revision,
+        "recipe_url": (getattr(args, "recipe_url", "") or "").strip() or None,
         "hardware": {
             "hardware_class": hw_class,
             "parallelism": args.parallelism,
@@ -628,7 +629,8 @@ def cmd_admin_manage(args):
     run_id = getattr(args, "run_id", "")
     try:
         entry = manage.manage(args.action, run_id, args.dataset, actor, args.reason,
-                              confirm=getattr(args, "confirm", None) or None, dry_run=args.dry_run)
+                              confirm=getattr(args, "confirm", None) or None, dry_run=args.dry_run,
+                              recipe_url=getattr(args, "recipe_url", None))
     except manage.ManageError as e:
         sys.exit("Not changed: " + str(e))
     line = json.dumps(entry, sort_keys=True)
@@ -661,6 +663,7 @@ def main(argv=None):
     r.add_argument("--revision", default="", help="40-char HF commit sha (optional: auto-resolved from HF HEAD when omitted)")
     r.add_argument("--served-model", help="model name the server expects, if not the repo id (auto-detected from /v1/models)")
     r.add_argument("--tokenizer-repo", default="", help="optional HF repo containing tokenizer.json (for GGUF repos without base_model metadata)")
+    r.add_argument("--recipe-url", default="", help="optional https:// URL to the deployment recipe, playbook, or build guide")
     r.add_argument("--engine", default="", choices=["", *ENGINES])
     r.add_argument("--engine-version", default="")
     r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
@@ -731,13 +734,14 @@ def main(argv=None):
         mp.add_argument("--reason", required=True)
         mp.add_argument("--dry-run", action="store_true")
         mp.set_defaults(fn=cmd_admin_manage, action=act)
-    mg = asub.add_parser("manage", help="promote, hide, unhide or delete a run (used by the manage-listings workflow)")
-    mg.add_argument("action", choices=["promote", "hide", "unhide", "delete"])
+    mg = asub.add_parser("manage", help="promote, hide, unhide, set-recipe or delete a run (used by the manage-listings workflow)")
+    mg.add_argument("action", choices=["promote", "hide", "unhide", "delete", "set-recipe"])
     mg.add_argument("--run-id", required=True)
     mg.add_argument("--dataset", choices=["results-test", "results"], default="results-test")
     mg.add_argument("--reason", required=True)
     mg.add_argument("--actor", default="", help="GitHub actor; must be beastllama")
     mg.add_argument("--confirm", default="", help="for delete on results: must equal the run_id")
+    mg.add_argument("--recipe-url", default="", help="for set-recipe: https:// URL to the deployment recipe repo or guide (blank clears)")
     mg.add_argument("--dry-run", action="store_true")
     mg.set_defaults(fn=cmd_admin_manage)
 
