@@ -235,10 +235,11 @@ def parse_qsfp_eeprom(text, speed_gbps=None):
 
 def detect_docker_container(port=None):
     """Auto-match a running Docker container serving the target port or known inference engine."""
-    out = sh(["docker", "ps", "--format", "{{.Names}}\t{{.Image}}\t{{.Ports}}"], timeout=5)
+    out = sh(["docker", "ps", "--format", "{{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Command}}"], timeout=5)
     if not out:
         return None
-    engine_re = re.compile(r"vllm|sglang|llama|ollama|exllama|tabby|tensorfold|mlx|spark", re.IGNORECASE)
+    engine_re = re.compile(r"vllm|sglang|llama|ollama|exllama|tabby|tensorfold|mlx|serve", re.IGNORECASE)
+    ignore_re = re.compile(r"sparkdash|dashboard|grafana|prometheus|caddy|nginx|traefik|postgres|redis", re.IGNORECASE)
     fallback = None
     for line in out.splitlines():
         parts = line.split("\t")
@@ -247,11 +248,15 @@ def detect_docker_container(port=None):
         name = parts[0].strip()
         image = parts[1].strip()
         ports = parts[2].strip() if len(parts) > 2 else ""
+        cmd = parts[3].strip() if len(parts) > 3 else ""
         if not name:
             continue
         if port and re.search(rf":{port}->", ports):
             return name
-        if engine_re.search(name + " " + image) and fallback is None:
+        hay = f"{name} {image} {cmd}"
+        if ignore_re.search(name + " " + image):
+            continue
+        if engine_re.search(hay) and fallback is None:
             fallback = name
     return fallback
 
@@ -352,10 +357,13 @@ def resolve_hf_revision(repo, timeout=20):
 COMMON_LOCAL_URLS = (
     "http://127.0.0.1:8000",   # vLLM / llama-server default
     "http://127.0.0.1:8080",   # llama.cpp server
+    "http://127.0.0.1:8888",   # TensorFold / Spark default
     "http://127.0.0.1:11434",  # Ollama
     "http://127.0.0.1:1234",   # LM Studio
     "http://127.0.0.1:30000",  # SGLang
 )
+
+_SKIP_PROBE_PORTS = frozenset({3000, 3306, 3493, 5353, 5432, 5555, 6379, 9173, 27017})
 
 
 def _infer_engine(item, server_header=""):
@@ -384,6 +392,8 @@ def _infer_engine(item, server_header=""):
         return "exllama"
     if "mlx" in hay:
         return "mlx"
+    if "tensorfold" in hay:
+        return "other"
     return None
 
 
@@ -702,7 +712,7 @@ def inspect_openai_endpoint(base_url, timeout=10):
     engine = _infer_engine(primary, server_header) if primary or server_header else None
     ctx = _infer_context_window(primary) if primary else None
     quant = infer_quant(primary.get("id"), primary.get("root"), json.dumps(primary.get("meta") or "")) if primary else None
-    engine_version = None
+    engine_version = "tensorfold" if str(primary.get("owned_by") or "").lower() == "tensorfold" else None
     parallelism = None
     spec = None
 
@@ -815,8 +825,8 @@ def check_chat_completion(base_url, model, api_key=None, timeout=30):
         ) from e
 
 
-def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=()):
-    """Probe process-discovered ports and common local OpenAI-compatible ports. Returns (base_url, model_ids) or (None, [])."""
+def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=(), probe_listening=True):
+    """Probe process-discovered ports, common ports, and listening local TCP ports for an OpenAI /v1/models server."""
     ordered = []
     for p in extra_ports:
         u = f"http://127.0.0.1:{p}"
@@ -831,6 +841,20 @@ def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=()):
             return normalize_openai_base_url(base), ids
         except RuntimeError:
             continue
+    if probe_listening:
+        lp = listening_ports()
+        for p in (lp.get("ports") or []):
+            if not (1024 <= p <= 49151) or p in _SKIP_PROBE_PORTS:
+                continue
+            base = f"http://127.0.0.1:{p}"
+            if base in ordered:
+                continue
+            try:
+                _, ids = check_openai_endpoint(base, timeout=min(timeout, 0.7))
+                if ids:
+                    return normalize_openai_base_url(base), ids
+            except RuntimeError:
+                continue
     return None, []
 
 

@@ -10,6 +10,23 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "v0-2-7",
+    version: "cli-v0.2.7",
+    date: "2026-12-09",
+    title: "Automatic local listening-port discovery & TensorFold Docker matching",
+    scopes: ["cli"],
+    items: [
+      {
+        scope: "cli",
+        text: "Falls back to probing active local listening TCP ports (1024-49151) when common ports are empty, so containerized servers on custom ports auto-detect without passing --base-url.",
+      },
+      {
+        scope: "cli",
+        text: "Recognizes TensorFold /v1/models metadata and excludes monitoring dashboards (like SparkDash) when auto-matching the serving Docker container.",
+      },
+    ],
+  },
+  {
     id: "v0-2-6",
     version: "cli-v0.2.6",
     date: "2026-12-09",

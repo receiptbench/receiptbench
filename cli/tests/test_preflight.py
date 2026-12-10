@@ -325,6 +325,25 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("Qwen/Qwen3-32B@main", src)
         self.assertIn("version", raw)
 
+    def test_discover_local_server_probes_listening_ports_and_matches_tensorfold(self):
+        def fake_check(base, timeout=1.5):
+            if base == "http://127.0.0.1:9001":
+                return base + "/v1/models", ["org/custom-model"]
+            raise RuntimeError("nope")
+
+        with patch.object(capture, "check_openai_endpoint", side_effect=fake_check), \
+             patch.object(capture, "listening_ports", return_value={"available": True, "ports": [22, 5432, 9001]}):
+            url, ids = capture.discover_local_server()
+        self.assertEqual(url, "http://127.0.0.1:9001/v1")
+        self.assertEqual(ids, ["org/custom-model"])
+
+        docker_out = (
+            "sparkDash\tsparkdash-sparkdash\t\tdocker-entrypoint.sh\n"
+            "tensorfold-serve\tcustom-img\t\t/opt/tensorfold/native\n"
+        )
+        with patch.object(capture, "sh", return_value=docker_out):
+            self.assertEqual(capture.detect_docker_container(port=9001), "tensorfold-serve")
+
 
 if __name__ == "__main__":
     unittest.main()
