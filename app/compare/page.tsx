@@ -5,6 +5,7 @@ import { Badge } from "@/components/Badge";
 import { CompareActions } from "@/components/CompareActions";
 import { Delta } from "@/components/Delta";
 import { Icon } from "@/components/Icon";
+import { ModelLabel } from "@/components/ModelLabel";
 import { getRuns } from "@/lib/data";
 import { modelName, num } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
@@ -96,7 +97,7 @@ function RunSelect({ name, runs, value }: { name: "a" | "b"; runs: Run[]; value:
           <option value="">Choose a ranked run</option>
           {runs.map((r) => (
             <option key={r.run_id} value={r.run_id}>
-              {`${modelName(r)} (${r.quant}) on ${hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · ${engineLabel(r.software.engine)}`}
+              {`${r.model_repo} (${r.quant}) on ${hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · ${engineLabel(r.software.engine)}`}
             </option>
           ))}
         </select>
@@ -312,8 +313,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                   <th scope="col" className="th">Field</th>
                   <th scope="col" className="th">
                     <span className="block font-mono text-[11px] uppercase text-muted">Run A</span>
-                    <Link href={"/run/" + encodeURIComponent(a.run_id)} className="prose-link">
-                      {modelName(a)}
+                    <Link href={"/run/" + encodeURIComponent(a.run_id)} title={a.model_repo} className="prose-link">
+                      <ModelLabel repo={a.model_repo} stacked />
                     </Link>
                     <div className="mt-1">
                       <Badge level={a.cert_level} />
@@ -321,8 +322,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                   </th>
                   <th scope="col" className="th">
                     <span className="block font-mono text-[11px] uppercase text-gold">Run B</span>
-                    <Link href={"/run/" + encodeURIComponent(b.run_id)} className="prose-link">
-                      {modelName(b)}
+                    <Link href={"/run/" + encodeURIComponent(b.run_id)} title={b.model_repo} className="prose-link">
+                      <ModelLabel repo={b.model_repo} stacked />
                     </Link>
                     <div className="mt-1">
                       <Badge level={b.cert_level} />

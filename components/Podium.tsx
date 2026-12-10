@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Badge } from "./Badge";
 import { Icon } from "./Icon";
+import { ModelLabel } from "./ModelLabel";
 import { hardwareLabel } from "@/lib/hardware";
-import { day, modelName, num } from "@/lib/format";
+import { day, num } from "@/lib/format";
 import type { Run } from "@/lib/types";
 
 const PLACE = ["1st", "2nd", "3rd"];
@@ -165,7 +166,7 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
                 </span>
                 <span className="podium-badge"><Badge level={r.cert_level} /></span>
               </div>
-              <Link href={"/run/" + encodeURIComponent(r.run_id)} className="podium-link">{modelName(r)}</Link>
+              <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="podium-link"><ModelLabel repo={r.model_repo} /></Link>
               <p className="podium-hw">{hardwareLabel(r.hardware.hardware_class)}</p>
               <p className="podium-num num font-mono">
                 <Score value={vals[i]} digits={digits} animate={countUp} />
@@ -181,7 +182,7 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
           <>
             <Icon name="receipt" className="text-muted" />
             <span className="shrink-0 font-semibold text-ink">Newest:</span>
-            <Link href={"/run/" + encodeURIComponent(newest.run_id)} className="prose-link min-w-0 truncate">{modelName(newest)}</Link>
+            <Link href={"/run/" + encodeURIComponent(newest.run_id)} title={newest.model_repo} className="prose-link min-w-0 truncate"><ModelLabel repo={newest.model_repo} /></Link>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
             <span aria-hidden="true">·</span>

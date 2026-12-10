@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { day, modelName, num, shortSha } from "@/lib/format";
+import { day, num, shortSha } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
 import { UVX } from "@/lib/site";
@@ -10,6 +10,7 @@ import type { MetricKey, Run } from "@/lib/types";
 import { Badge, ExampleTag } from "./Badge";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
+import { ModelLabel } from "./ModelLabel";
 
 export function bundleDownloadUrl(run: Run, datasetBase: string): string | null {
   if (run.example) return null;
@@ -113,8 +114,8 @@ export function ReceiptDrawer({
         <div className="drawer-head">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id={titleId} className="truncate text-lg font-bold text-ink">
-                {modelName(run)}
+              <h2 id={titleId} title={run.model_repo} className="truncate text-lg font-bold text-ink">
+                <ModelLabel repo={run.model_repo} />
               </h2>
               {run.example ? <ExampleTag /> : null}
               <Badge level={run.cert_level} />

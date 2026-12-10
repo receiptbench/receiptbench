@@ -6,6 +6,7 @@ const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{
 const TEST_ID = /^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
 const EXAMPLE_ID = /^example-[a-z0-9-]{1,40}$/;
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9._-]{1,96}$/;
+const SHA64_RE = /^[0-9a-f]{64}$/;
 export const SHA40_RE = /^[0-9a-f]{40}$/;
 export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other"];
@@ -51,6 +52,7 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.quant !== "string" || !QUANT_RE.test(x.quant)) return false;
   if (typeof x.cert_level !== "string" || !LEVELS_OK.includes(x.cert_level)) return false;
   if (x.hidden !== undefined && typeof x.hidden !== "boolean") return false;
+  if (!isAscii(x.cli_version, 40)) return false;
   if (!isNum(x.context_window)) return false;
   const hw = x.hardware;
   if (!isObj(hw) || typeof hw.hardware_class !== "string" || !HW_CLASSES.includes(hw.hardware_class)) return false;
@@ -66,6 +68,18 @@ export function checkRow(x: unknown): boolean {
   if (!isObj(m)) return false;
   for (const k of ["c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "quality_score", "repeats", "error_count"]) {
     if (!isNum(m[k])) return false;
+  }
+  if (m.tool_eval_hard_score !== undefined && m.tool_eval_hard_score !== null) {
+    if (!isObj(m.tool_eval_hard_score)) return false;
+    if (!isNum(m.tool_eval_hard_score.think) || !isNum(m.tool_eval_hard_score.no_think)) return false;
+  }
+  if (x.raw_sha256 !== undefined && x.raw_sha256 !== null) {
+    if (!isObj(x.raw_sha256)) return false;
+    const entries = Object.entries(x.raw_sha256);
+    if (entries.length > 32) return false;
+    for (const [k, v] of entries) {
+      if (!isAscii(k, 200) || typeof v !== "string" || !SHA64_RE.test(v)) return false;
+    }
   }
   if (x.repeat_values !== undefined && x.repeat_values !== null) {
     if (!isObj(x.repeat_values)) return false;

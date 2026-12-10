@@ -80,3 +80,19 @@ test("A2: run ids must be uuid4, test-* or example-*", () => {
   assert.equal(validRunId("example-a", true), true);
   assert.equal(validRunId(42), false);
 });
+
+test("N1: tool_eval_hard_score, cli_version, and raw_sha256 validate strictly", () => {
+  const ok = good();
+  ok.cli_version = "0.2.10";
+  ok.metrics.tool_eval_hard_score = { think: 81.0, no_think: 87.0 };
+  ok.raw_sha256 = { "raw/run.csv": "a".repeat(64) };
+  assert.equal(checkRow(ok), true);
+
+  const badTe = good();
+  badTe.metrics.tool_eval_hard_score = { think: "high" };
+  assert.equal(checkRow(badTe), false);
+
+  const badSha = good();
+  badSha.raw_sha256 = { "raw/run.csv": "not-a-sha" };
+  assert.equal(checkRow(badSha), false);
+});

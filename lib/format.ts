@@ -22,3 +22,8 @@ export function spreadPct(values: number[] | undefined) {
 export function modelName(r: { model_repo: string }) {
   return r.model_repo.split("/").pop() || r.model_repo;
 }
+
+export function modelParts(r: { model_repo: string }) {
+  const i = r.model_repo.indexOf("/");
+  return i > 0 ? { org: r.model_repo.slice(0, i), name: r.model_repo.slice(i + 1) } : { org: null, name: r.model_repo };
+}

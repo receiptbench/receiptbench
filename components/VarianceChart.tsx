@@ -1,7 +1,7 @@
 import { spreadPct } from "@/lib/format";
 import { Icon } from "./Icon";
 
-type Series = { name: string; values: number[] };
+type Series = { name: string; values: number[]; unit?: string };
 
 export function VarianceChart({ series }: { series: Series[] }) {
   const usable = series.filter((s) => s.values.length > 1);
@@ -11,7 +11,7 @@ export function VarianceChart({ series }: { series: Series[] }) {
     return { ...s, dev: s.values.map((v) => (mean ? ((v - mean) / mean) * 100 : 0)) };
   });
   const limit = Math.max(10, Math.ceil(Math.max(...devs.flatMap((d) => d.dev.map(Math.abs)))) + 2);
-  const W = 360, H = 200, padL = 44, padR = 10, padT = 16, padB = 30;
+  const W = 460, H = 200, padL = 44, padR = 10, padT = 16, padB = 30;
   const y = (v: number) => padT + ((limit - v) / (2 * limit)) * (H - padT - padB);
   const colW = (W - padL - padR) / devs.length;
   const worst = Math.max(...usable.map((s) => spreadPct(s.values) ?? 0));
@@ -73,7 +73,7 @@ export function VarianceChart({ series }: { series: Series[] }) {
               {usable.map((s) => (
                 <tr key={s.name}>
                   <th scope="row" className="td text-left font-normal">{s.name}</th>
-                  <td className="td text-right font-mono">{s.values.join(", ")}</td>
+                  <td className="td text-right font-mono">{s.values.join(", ")}{s.unit ? <span className="ml-1 text-xs text-muted">{s.unit}</span> : null}</td>
                   <td className="td text-right font-mono">{((spreadPct(s.values) ?? 0) * 100).toFixed(1)}%</td>
                 </tr>
               ))}
