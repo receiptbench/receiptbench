@@ -152,6 +152,31 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(len(problems), 2)
         self.assertTrue(all(p.startswith("1:") for p in problems))
 
+    def test_summarize_prefers_usage_verified_per_stream_wall_toks_over_sse_chunks(self):
+        # Simulate MTP / multi-token SSE engine: aggregate_tok_s counts SSE chunks (~36),
+        # while per_stream_wall_tok_s_median measures verified usage.completion_tokens / wall_s (~85).
+        rows = []
+        for wl, c1_wall, c4_wall, c8_wall in (("draftable", 85.0, 44.0, 23.5), ("adversarial", 66.5, 35.0, 22.0)):
+            for rep in (1, 2, 3):
+                for c, wall, sse_agg in ((1, c1_wall, 36.0), (4, c4_wall, 74.0), (8, c8_wall, 87.0)):
+                    rows.append({
+                        "workload": wl,
+                        "concurrency": str(c),
+                        "repeat": str(rep),
+                        "window_s": "45",
+                        "requests_ok": "10",
+                        "requests_err": "0",
+                        "aggregate_tok_s": str(sse_agg),
+                        "per_stream_wall_tok_s_median": str(wall),
+                        "ttft_p50_ms": "318",
+                        "token_source": "usage",
+                    })
+        s = summarize(rows)
+        self.assertEqual(s["c1_draftable_toks"], 85.0)
+        self.assertEqual(s["c1_adversarial_toks"], 66.5)
+        self.assertEqual(s["c4_agg_toks"], 158.0)   # avg(44*4=176, 35*4=140)
+        self.assertEqual(s["c8_agg_toks"], 182.0)   # avg(23.5*8=188, 22*8=176)
+
 
 if __name__ == "__main__":
     unittest.main()
