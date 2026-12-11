@@ -443,6 +443,103 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertEqual(args.model_repo, "Org/Model")
         self.assertEqual(args.notes, "line1\nline2")
 
+    def test_run_without_submit_rejects_submitter_mismatch_at_preflight(self):
+        with patch.object(cli.hub, "current_token", return_value="cached"), \
+             patch.object(cli.hub, "whoami", return_value="randomllama"), \
+             patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main([
+                    "run",
+                    "--base-url", "http://127.0.0.1:8898",
+                    "--model-repo", "org/model",
+                    "--engine", "other",
+                    "--quant", "EXL3",
+                    "--cooling", "stock air",
+                    "--submitter", "random-llama",
+                ])
+        self.assertIn("does not match your saved Hugging Face login", str(ctx.exception))
+        fetch.assert_not_called()
+
+    def test_preflight_saved_submitter_autofills_when_omitted(self):
+        args = argparse.Namespace(dry_run=False, submit=False, submitter="")
+        with patch.object(cli.hub, "current_token", return_value="cached"), \
+             patch.object(cli.hub, "whoami", return_value="randomllama"):
+            cli._preflight_saved_submitter(args, is_quick=False, is_tty=False)
+        self.assertEqual(args.submitter, "randomllama")
+
+        args_case = argparse.Namespace(dry_run=False, submit=False, submitter="RandomLlama")
+        with patch.object(cli.hub, "current_token", return_value="cached"), \
+             patch.object(cli.hub, "whoami", return_value="randomllama"):
+            cli._preflight_saved_submitter(args_case, is_quick=False, is_tty=False)
+        self.assertEqual(args_case.submitter, "randomllama")
+
+    def test_resolve_out_path_handles_existing_directory_and_creates_parents(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            resolved = cli._resolve_out_path(d, "8971ba19-8a82-4ede-a684-df137154fe66")
+            self.assertEqual(resolved, Path(d) / "receiptbench-8971ba19.rbz")
+
+            nested = Path(d) / "sub" / "nested" / "custom.rbz"
+            resolved_nested = cli._resolve_out_path(str(nested), "8971ba19-8a82-4ede-a684-df137154fe66")
+            self.assertEqual(resolved_nested, nested)
+            self.assertTrue(nested.parent.is_dir())
+
+    def test_non_interactive_certified_run_fails_fast_when_cooling_missing(self):
+        args = argparse.Namespace(
+            base_url="http://127.0.0.1:8898",
+            model_repo="org/model",
+            revision="a" * 40,
+            served_model="model",
+            engine="other",
+            quant="EXL3",
+            cooling="",
+            context_window=8192,
+            dry_run=False,
+            quick=False,
+        )
+        with patch.object(capture, "inspect_local_processes", return_value={}), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8898/v1/models", "model_ids": ["model"]}):
+            with self.assertRaises(SystemExit) as ctx:
+                cli._fill_run_args(args, interactive=False)
+        self.assertIn("Missing --cooling", str(ctx.exception))
+
+    def test_active_external_clients_counts_only_non_loopback_peers(self):
+        ss_out = (
+            "0 0 127.0.0.1:8898 127.0.0.1:43400\n"
+            "0 0 [::1]:8898 [::1]:43401\n"
+            "0 0 100.75.41.6:8898 100.114.23.9:51234\n"
+            "0 0 10.10.10.1:8898 10.10.10.2:55100\n"
+        )
+        with patch.object(capture, "sh", return_value=ss_out):
+            self.assertEqual(capture.active_external_clients(8898), 2)
+
+        win_out = (
+            "  TCP    127.0.0.1:8898         127.0.0.1:50001        ESTABLISHED     1234\n"
+            "  TCP    192.168.1.5:8898       192.168.1.99:50002     ESTABLISHED     1234\n"
+            "  TCP    0.0.0.0:8898           0.0.0.0:0              LISTENING       1234\n"
+        )
+        def fake_win_sh(cmd, timeout=5):
+            return win_out if cmd[0] == "netstat" else None
+        with patch.object(capture, "sh", side_effect=fake_win_sh):
+            self.assertEqual(capture.active_external_clients(8898), 1)
+
+    def test_submit_check_warns_on_saved_hf_submitter_mismatch(self):
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from test_bundle import make_bundle
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "b.rbz"
+            make_bundle(p, Ed25519PrivateKey.generate())  # default submitter in make_bundle is "alice"
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            with patch.object(cli.hub, "current_token", return_value="cached"), \
+                 patch.object(cli.hub, "whoami", return_value="bob"), \
+                 redirect_stdout(out_buf), redirect_stderr(err_buf):
+                cli.submit_bundle(p, check_only=True)
+        self.assertIn("Check only", out_buf.getvalue())
+        self.assertIn("does not match your saved Hugging Face login", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
