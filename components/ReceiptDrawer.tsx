@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { day, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
+import { overallScore } from "@/lib/ranking";
 import { UVX } from "@/lib/site";
 import type { MetricKey, Run } from "@/lib/types";
 import { Badge, ExampleTag } from "./Badge";
@@ -187,6 +188,7 @@ export function ReceiptDrawer({
                 </p>
                 <hr className="paper-rule" />
                 <dl className="space-y-1">
+                  <PaperLeader k="Overall (bal)" v={num(overallScore(run, "balanced"), 1) ?? "not recorded"} />
                   <PaperLeader k="C1 tok/s" v={num(run.metrics.c1_draftable_toks, 1) ?? "not recorded"} />
                   <PaperLeader k="C4 tok/s" v={num(run.metrics.c4_agg_toks, 1) ?? "not recorded"} />
                   <PaperLeader k="TTFT p50" v={run.metrics.ttft_ms_p50 != null ? `${num(run.metrics.ttft_ms_p50, 0)} ms` : "not recorded"} />

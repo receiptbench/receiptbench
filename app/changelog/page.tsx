@@ -10,6 +10,27 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "v0-2-14-ranking",
+    version: "Site · Standard",
+    date: "2026-12-11",
+    title: "Whole-package Overall ranking with Speed / Balanced / Quality tilts, Min Tool-Eval & Pareto Frontier",
+    scopes: ["site", "standard"],
+    items: [
+      {
+        scope: "standard",
+        text: "Defined the open Overall ranking formula: 100 * (V / 100)^alpha * (Tool-Eval / 100)^2.5, where V is the TTFT-adjusted geometric mean of C1 draftable, C1 adversarial, C4/2, and C8/4. Documented the full method, anti-gaming rationale, and tie propagation under /standard#ranking.",
+      },
+      {
+        scope: "site",
+        text: "Switched the default leaderboard sort from C1-only to Overall (Balanced, alpha=0.50) and added one-click Speed (alpha=0.75) and Quality (alpha=0.25) tilt selectors synced to the URL.",
+      },
+      {
+        scope: "site",
+        text: "Made all 6 raw metrics sortable (including C1 adversarial and C8), added Min Tool-Eval quick filters (70+, 80+, 85+), and added a Speed vs. Tool-Eval Pareto Frontier badge shared between the table and Frontier chart.",
+      },
+    ],
+  },
+  {
     id: "v0-2-7",
     version: "cli-v0.2.7",
     date: "2026-12-09",

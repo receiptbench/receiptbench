@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { modelName, num } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { isRanked } from "@/lib/levels";
+import { frontierIds, overallScore, type RankTilt } from "@/lib/ranking";
 import type { Run } from "@/lib/types";
 import { Badge } from "./Badge";
 import { ModelLabel } from "./ModelLabel";
@@ -17,31 +18,26 @@ type Pt = {
 };
 
 function computePoints(runs: Run[]): Pt[] {
-  const valid = runs
+  const fids = frontierIds(runs);
+  return runs
     .filter((r) => typeof r.metrics.c1_draftable_toks === "number" && typeof r.metrics.quality_score === "number")
     .map((r) => ({
       run: r,
       x: r.metrics.c1_draftable_toks as number,
       y: r.metrics.quality_score as number,
-      frontier: false,
+      frontier: fids.has(r.run_id),
       ranked: isRanked(r.cert_level),
     }));
-
-  // Pareto frontier computed over ranked runs (or all visible if no ranked runs exist).
-  const pool = valid.some((p) => p.ranked) ? valid.filter((p) => p.ranked) : valid;
-  for (const p of pool) {
-    const dominated = pool.some((o) => o !== p && o.x >= p.x && o.y >= p.y && (o.x > p.x || o.y > p.y));
-    p.frontier = !dominated;
-  }
-  return valid;
 }
 
 export function FrontierChart({
   runs,
   onInspect,
+  tilt = "balanced",
 }: {
   runs: Run[];
   onInspect: (run: Run) => void;
+  tilt?: RankTilt;
 }) {
   const pts = useMemo(() => computePoints(runs), [runs]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -98,6 +94,9 @@ export function FrontierChart({
             <span className="text-muted">· {hardwareLabel(active.run.hardware.hardware_class)} · {engineLabel(active.run.software.engine, active.run.software.engine_version)} {active.run.quant}</span>
             <span className="font-mono font-semibold text-ink">{num(active.x, 0)} tok/s</span>
             <span className="font-mono text-good">{num(active.y, 1)} pts</span>
+            {overallScore(active.run, tilt) != null ? (
+              <span className="font-mono text-gold">Overall {num(overallScore(active.run, tilt), 1)}</span>
+            ) : null}
             <Badge level={active.run.cert_level} />
           </div>
         ) : null}

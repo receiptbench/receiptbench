@@ -633,6 +633,25 @@ kbd,
     z-index: 1;
   }
   .quickpick-count { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .seg-sm {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .frontier-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent);
+    background: var(--gold-soft);
+    padding: 1px 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--gold-text);
+  }
 }
 
 .logo-mark { height: 40px; width: 40px; }
@@ -824,9 +843,9 @@ kbd,
   }
   .tip-floating::before { content: ""; position: absolute; inset: -7px 0; z-index: -1; }
 
-  /* Table folding 1024 to 1234: Engine and Quant become a subline under Model */
+  /* Table folding 1024 to 1279: Engine and Quant become a subline under Model */
   .fold-sub { display: none; font-size: 14px; color: var(--muted); }
-  @media (max-width: 1234px) {
+  @media (max-width: 1279px) {
     .col-wide { display: none; }
     .fold-sub { display: block; }
   }
@@ -1352,37 +1371,39 @@ kbd,
 @media (max-width: 1365px) {
   .fbar-d .ctl-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 }
-/* Reserve column widths so sorting and filtering keep the table stable. */
+/* Reserve column widths so sorting and filtering keep the table stable across 5 primary metrics (Overall, C1, C4, TTFT, Tool-Eval). */
 @media (min-width: 1024px) {
   .lb-table:not(.lb-dense) { table-layout: fixed; }
   .lb-table:not(.lb-dense) .c-rank { width: 56px; }
-  .lb-table:not(.lb-dense) .c-model { width: 19%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 15.2%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 17%; }
-  .lb-table:not(.lb-dense) .c-metric { width: 9.4%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 9.2%; }
+  .lb-table:not(.lb-dense) .c-model { width: 17.5%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 10.5%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 10.5%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 9.2%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 12%; }
 }
-/* N2 (v7): at 1024-1234 leave room for both metric info icons and Inspect + Compare actions without clipping at 1080px */
-@media (min-width: 1024px) and (max-width: 1234px) {
-  .lb-table:not(.lb-dense) { min-width: 960px; }
-  .lb-table:not(.lb-dense) .c-model { width: 19%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 11.5%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 11%; }
-  .lb-table:not(.lb-dense) .c-metric { width: 9.8%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 13.5%; }
+/* N2 (v7): at 1024-1279 leave room for 5 metric headers + info icons and Inspect + Compare actions without clipping */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .lb-table:not(.lb-dense) { min-width: 1060px; }
+  .lb-table:not(.lb-dense) .c-model { width: 18%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 10.5%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 10%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 9.2%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 12%; }
 }
 @media (min-width: 1024px) and (max-width: 1120px) {
   .lb-table:not(.lb-dense) .th-metric { padding-inline: 4px; }
   .lb-table:not(.lb-dense) .th-metric > span, .lb-table:not(.lb-dense) .sort-btn { gap: 2px; }
   .lb-table:not(.lb-dense) .sort-btn svg { width: 12px; height: 12px; }
 }
-@media (min-width: 1235px) {
-  .lb-table:not(.lb-dense) .c-model { width: 19%; }
-  .lb-table:not(.lb-dense) .c-cert { width: 10%; }
-  .lb-table:not(.lb-dense) .c-hw { width: 9.5%; }
-  .lb-table:not(.lb-dense) .c-engine { width: 9.2%; }
-  .lb-table:not(.lb-dense) .c-metric { width: 9.1%; }
-  .lb-table:not(.lb-dense) .c-compare { width: 12.2%; }
+@media (min-width: 1280px) {
+  .lb-table:not(.lb-dense) { min-width: 1240px; }
+  .lb-table:not(.lb-dense) .th-metric { padding-inline: 6px; }
+  .lb-table:not(.lb-dense) .c-model { width: 17.2%; }
+  .lb-table:not(.lb-dense) .c-cert { width: 9.2%; }
+  .lb-table:not(.lb-dense) .c-hw { width: 8.6%; }
+  .lb-table:not(.lb-dense) .c-engine { width: 8.5%; }
+  .lb-table:not(.lb-dense) .c-metric { width: 8.2%; }
+  .lb-table:not(.lb-dense) .c-compare { width: 11.2%; }
 }
 /* S3: phones and tablets. Harness pins flow inline with the other meta items; rows are 32px visually, the 44px tap area is a pseudo element */
 @media (max-width: 1023px) {

@@ -5,6 +5,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteractive";
 import { HARNESSES } from "@/lib/harnesses";
 import { HARDWARE } from "@/lib/hardware";
+import { QUALITY_EXPONENT, RANK_TILTS, SPEED_REF_TOKS, TTFT_HALF_MS } from "@/lib/ranking";
 import { datasetUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: "The standard" };
@@ -12,10 +13,43 @@ export const metadata: Metadata = { title: "The standard" };
 const SECTION_JUMPS = [
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
+  { href: "#ranking", label: "Ranking formula" },
   { href: "#tol", label: "Tolerances" },
   { href: "#cheats", label: "Threat model" },
   { href: "#schema", label: "Result schema" },
   { href: "#gov", label: "Governance" },
+];
+
+const RANKING_RATIONALE: {
+  title: string;
+  formula: string;
+  reason: string;
+  icon: IconName;
+}[] = [
+  {
+    title: "Multi-regime speed via geometric mean",
+    formula: "geomean(C1_draft, C1_adv, C4/2, C8/4)",
+    reason: "Prevents speculative-only or single-stream gaming. Collapsing on adversarial text or multi-user load pulls the geometric mean down much harder than a plain average. Scaling C4 by 1/2 and C8 by 1/4 keeps batched throughput on a comparable per-user scale; if a legacy receipt omits C1_adv or C8, the geometric mean uses the available positive terms.",
+    icon: "trending-up",
+  },
+  {
+    title: "Steep quality gate against toy models",
+    formula: `(Tool-Eval / 100)^${QUALITY_EXPONENT}`,
+    reason: "Raw throughput rewards tiny models that fail real agent tasks. Raising Tool-Eval to the 2.5 power ensures a 350 tok/s low-accuracy model (Tool-Eval 30) cannot outrank real frontier setups (Tool-Eval 85+) on any tilt. Runs without a Tool-Eval score are left unranked on Overall.",
+    icon: "check-check",
+  },
+  {
+    title: "Smooth first-token responsiveness",
+    formula: `1 / (1 + TTFT_ms / ${TTFT_HALF_MS})`,
+    reason: "Rewards snappy local latency without letting TTFT dwarf sustained decode: 39 ms retains 0.975x, 300 ms retains 0.833x, and 1500 ms retains 0.50x. Interactive rigs that respond immediately earn credit alongside high decode throughput.",
+    icon: "sliders",
+  },
+  {
+    title: "Raw sorts, Min Tool-Eval, and Pareto Frontier",
+    formula: "All 6 raw columns + Min Tool-Eval + Frontier",
+    reason: "No single composite score fits every workload. Every measured metric (C1, C1 adv, C4, C8, TTFT, Tool-Eval) remains 1-click sortable, Min Tool-Eval (70+, 80+, 85+) applies a hard accuracy floor, and the Frontier badge marks runs that no other visible run beats on both C1 speed and Tool-Eval.",
+    icon: "star",
+  },
 ];
 
 const PIPELINE_TIERS: {
@@ -175,6 +209,8 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
+              <ReceiptRow k="Default rank" v="Overall (Balanced)" />
+              <ReceiptRow k="Tilt presets" v="Speed · Bal · Quality" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
               <ReceiptRow k="Tool-Eval band" v="<= 1.5 pts" />
@@ -266,7 +302,64 @@ export default function Standard() {
         </div>
       </section>
 
-      {/* 3. Interactive Verification Tolerances */}
+      {/* 3. How the Leaderboard Ranks Runs */}
+      <section aria-labelledby="ranking" className="space-y-4">
+        <div>
+          <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">How the leaderboard ranks runs</h2>
+          <p className="mt-1 text-sm text-muted">
+            Ranking by single-user C1 tok/s alone rewards tiny low-accuracy models and hides concurrency or latency tradeoffs. By default, the leaderboard ranks runs by an open, one-line <span className="font-mono text-xs text-ink">Overall</span> score with three selectable tilts (<span className="font-mono text-xs text-ink">Speed</span>, <span className="font-mono text-xs text-ink">Balanced</span>, and <span className="font-mono text-xs text-ink">Quality</span>) while keeping every raw metric sortable.
+          </p>
+        </div>
+
+        <div className="card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-gold">Open scoring formula</span>
+            <span className="font-mono text-xs text-muted">Anchor: V = {SPEED_REF_TOKS} tok/s &amp; Tool-Eval = 100 -&gt; 100.0 on every tilt</span>
+          </div>
+          <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
+            <code>{`V       = geomean(C1_draft, C1_adv, C4 / 2, C8 / 4) / (1 + TTFT_ms / ${TTFT_HALF_MS})
+Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^${QUALITY_EXPONENT}`}</code>
+          </pre>
+          <p className="text-xs leading-relaxed text-muted">
+            Only one parameter (<code className="font-mono text-ink">alpha</code>) changes between tilts, stepping cleanly in quarters from <code className="font-mono text-ink">0.75</code> to <code className="font-mono text-ink">0.25</code>. Higher <code className="font-mono text-ink">alpha</code> puts more weight on effective speed <code className="font-mono text-ink">V</code>; lower <code className="font-mono text-ink">alpha</code> lets <code className="font-mono text-ink">Tool-Eval</code> lead while still penalizing impractically slow setups.
+          </p>
+        </div>
+
+        <ul className="grid gap-4 md:grid-cols-3">
+          {RANK_TILTS.map((t) => (
+            <li key={t.value} className="card space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-ink">{t.label} tilt</h3>
+                <span className={t.value === "balanced" ? "delta delta-good" : "req-pill text-[11px]"}>
+                  {t.value === "balanced" ? `Default · α=${t.alpha.toFixed(2)}` : `α=${t.alpha.toFixed(2)}`}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed text-muted">{t.summary}</p>
+            </li>
+          ))}
+        </ul>
+
+        <ul className="grid gap-4 md:grid-cols-2">
+          {RANKING_RATIONALE.map((r) => (
+            <li key={r.title} className="about-feature-card card space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-gold">
+                  <Icon name={r.icon} size={16} />
+                </span>
+                <h3 className="text-base font-semibold text-ink">{r.title}</h3>
+              </div>
+              <p className="font-mono text-xs text-ink">{r.formula}</p>
+              <p className="text-sm leading-relaxed text-muted">{r.reason}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
+          <strong className="font-semibold text-ink">Within-noise ties (=):</strong> Overall ties propagate each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, alpha * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
+        </div>
+      </section>
+
+      {/* 4. Interactive Verification Tolerances */}
       <section aria-labelledby="tol" className="space-y-4">
         <div>
           <h2 id="tol" className="text-2xl font-bold tracking-tight text-ink">Verification tolerances</h2>

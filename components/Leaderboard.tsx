@@ -7,6 +7,16 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { modelName, num, recipeLabel } from "@/lib/format";
+import {
+  MIN_QUALITY_OPTIONS,
+  RANK_TILTS,
+  frontierIds,
+  overallScore,
+  parseMinQuality,
+  parseTilt,
+  rankOverallWithTies,
+  type RankTilt,
+} from "@/lib/ranking";
 import type { HardwareClass, Level, Run } from "@/lib/types";
 import { Badge } from "./Badge";
 import { FrontierChart } from "./FrontierChart";
@@ -16,12 +26,33 @@ import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
 import { Tip } from "./Tip";
 
-type Key = "q" | "hw" | "engine" | "quant" | "cert" | "sort" | "dir" | "view";
-type State = { q: string; hw: string[]; engine: string[]; quant: string[]; cert: string; sort: SortKey; dir: "asc" | "desc"; view: "table" | "chart" };
+type Key = "q" | "hw" | "engine" | "quant" | "cert" | "minq" | "sort" | "tilt" | "dir" | "view";
+type State = {
+  q: string;
+  hw: string[];
+  engine: string[];
+  quant: string[];
+  cert: string;
+  minq: number;
+  sort: SortKey;
+  tilt: RankTilt;
+  dir: "asc" | "desc";
+  view: "table" | "chart";
+};
 type SetFn = (patch: Partial<Record<Key, string>>) => void;
-type SortKey = "c4" | "c1" | "quality" | "ttft";
+type SortKey = "overall" | "c1" | "c1_adv" | "c4" | "c8" | "ttft" | "quality";
 type HwNode = { value: string; children?: string[] };
 type MetricField = "c4_agg_toks" | "c1_draftable_toks" | "quality_score" | "c1_adversarial_toks" | "c8_agg_toks" | "ttft_ms_p50";
+type SortDef = {
+  key: SortKey;
+  label: string;
+  short: string;
+  unit: string;
+  field: MetricField | "overall";
+  best: "asc" | "desc";
+  digits: number;
+  tip: string;
+};
 
 const HW_TREE: HwNode[] = [
   { value: "rtx", children: ["rtx-3090", "rtx-3090-2x", "rtx-3090-4x", "rtx-4070-ti", "rtx-4080", "rtx-4090", "rtx-4090-2x", "rtx-4090-4x", "rtx-5070-ti", "rtx-5080", "rtx-5090", "rtx-5090-2x", "rtx-5090-4x"] },
@@ -44,19 +75,96 @@ const CERTS = [
   { value: "reference", label: "Reference only", short: "Reference" },
 ];
 
-const SORTS: { key: SortKey; label: string; short: string; unit: string; field: MetricField; best: "asc" | "desc"; tip: string }[] = [
-  { key: "c1", label: "C1 tok/s", short: "C1", unit: "tok/s", field: "c1_draftable_toks", best: "desc", tip: "C1: single-user speed on the draftable workload (text that speculative decoding can guess), tokens per second, higher is better. See C1 adversarial for the hard case" },
-  { key: "c4", label: "C4 tok/s", short: "C4", unit: "tok/s", field: "c4_agg_toks", best: "desc", tip: "Estimated throughput for 4 concurrent users: median per-stream speed from API usage × 4. Older runs may use total tokens over the measurement window." },
-  { key: "ttft", label: "TTFT ms", short: "TTFT", unit: "ms", field: "ttft_ms_p50", best: "asc", tip: "TTFT: time to first token, median, milliseconds, lower is better" },
-  { key: "quality", label: "Tool-Eval", short: "Tool-Eval", unit: "pts", field: "quality_score", best: "desc", tip: "Hard Mode score from the submitter’s harness reports. Verified receipts also have independent reruns." },
+const PRIMARY_SORTS: SortDef[] = [
+  {
+    key: "overall",
+    label: "Overall",
+    short: "Overall",
+    unit: "",
+    field: "overall",
+    best: "desc",
+    digits: 1,
+    tip: "Whole-package score combining C1, C1 adversarial, C4/2, C8/4, TTFT, and Tool-Eval^2.5. Switch between Speed, Balanced, and Quality tilt above the table.",
+  },
+  {
+    key: "c1",
+    label: "C1 tok/s",
+    short: "C1",
+    unit: "tok/s",
+    field: "c1_draftable_toks",
+    best: "desc",
+    digits: 0,
+    tip: "C1: single-user speed on the draftable workload (text that speculative decoding can guess), tokens per second, higher is better. See C1 adversarial for the hard case",
+  },
+  {
+    key: "c4",
+    label: "C4 tok/s",
+    short: "C4",
+    unit: "tok/s",
+    field: "c4_agg_toks",
+    best: "desc",
+    digits: 0,
+    tip: "Estimated throughput for 4 concurrent users: median per-stream speed from API usage × 4. Older runs may use total tokens over the measurement window.",
+  },
+  {
+    key: "ttft",
+    label: "TTFT ms",
+    short: "TTFT",
+    unit: "ms",
+    field: "ttft_ms_p50",
+    best: "asc",
+    digits: 0,
+    tip: "TTFT: time to first token, median, milliseconds, lower is better",
+  },
+  {
+    key: "quality",
+    label: "Tool-Eval",
+    short: "Tool-Eval",
+    unit: "pts",
+    field: "quality_score",
+    best: "desc",
+    digits: 1,
+    tip: "Hard Mode score from the submitter’s harness reports. Verified receipts also have independent reruns.",
+  },
 ];
 
-const EXTRA: { label: string; field: MetricField; tip: string }[] = [
-  { label: "C1 adversarial", field: "c1_adversarial_toks", tip: "C1 adversarial: single-user speed on text that defeats speculative decoding, higher is better" },
-  { label: "C8 tok/s", field: "c8_agg_toks", tip: "Estimated throughput for 8 concurrent users: median per-stream speed from API usage × 8. Older runs may use total tokens over the measurement window." },
+const EXTRA_SORTS: SortDef[] = [
+  {
+    key: "c1_adv",
+    label: "C1 adv",
+    short: "C1 adv",
+    unit: "tok/s",
+    field: "c1_adversarial_toks",
+    best: "desc",
+    digits: 0,
+    tip: "C1 adversarial: single-user speed on text that defeats speculative decoding, higher is better",
+  },
+  {
+    key: "c8",
+    label: "C8 tok/s",
+    short: "C8",
+    unit: "tok/s",
+    field: "c8_agg_toks",
+    best: "desc",
+    digits: 0,
+    tip: "Estimated throughput for 8 concurrent users: median per-stream speed from API usage × 8. Older runs may use total tokens over the measurement window.",
+  },
 ];
 
-const DEFAULTS: Record<Key, string> = { q: "", hw: "", engine: "", quant: "", cert: "valid", sort: "c1", dir: "desc", view: "table" };
+const ALL_SORTS: SortDef[] = [...PRIMARY_SORTS, ...EXTRA_SORTS];
+
+const DEFAULTS: Record<Key, string> = {
+  q: "",
+  hw: "",
+  engine: "",
+  quant: "",
+  cert: "valid",
+  minq: "",
+  sort: "overall",
+  tilt: "balanced",
+  dir: "desc",
+  view: "table",
+};
 
 function readState(): State {
   const p = new URLSearchParams(window.location.search);
@@ -64,11 +172,23 @@ function readState(): State {
   let hw = list("hw");
   if (!hw.length && p.get("rig")) hw = [p.get("rig") as string];
   if (!hw.length && p.get("family")) hw = [p.get("family") === "rtx-pro" ? "rtx-pro-blackwell" : (p.get("family") as string)];
-  const sort = (SORTS.find((s) => s.key === p.get("sort"))?.key ?? "c1") as SortKey;
-  const dir = p.get("dir") === "asc" ? "asc" : p.get("dir") === "desc" ? "desc" : SORTS.find((s) => s.key === sort)!.best;
+  const sort = (ALL_SORTS.find((s) => s.key === p.get("sort"))?.key ?? "overall") as SortKey;
+  const tilt = parseTilt(p.get("tilt"));
+  const dir = p.get("dir") === "asc" ? "asc" : p.get("dir") === "desc" ? "desc" : ALL_SORTS.find((s) => s.key === sort)!.best;
   const cert = CERTS.some((c) => c.value === p.get("cert")) ? (p.get("cert") as string) : "valid";
+  const minq = parseMinQuality(p.get("minq"));
   const view = p.get("view") === "chart" ? "chart" : "table";
-  return { q: p.get("q") ?? "", hw, engine: list("engine"), quant: list("quant"), cert, sort, dir, view };
+  return { q: p.get("q") ?? "", hw, engine: list("engine"), quant: list("quant"), cert, minq, sort, tilt, dir, view };
+}
+
+function metricValue(r: Run, def: SortDef, tilt: RankTilt): number | null | undefined {
+  if (def.field === "overall") return overallScore(r, tilt);
+  return r.metrics[def.field];
+}
+
+function overallTip(tilt: RankTilt): string {
+  const t = RANK_TILTS.find((x) => x.value === tilt) ?? RANK_TILTS[1];
+  return `Overall (${t.label}, alpha=${t.alpha.toFixed(2)}): 100 × (V/100)^${t.alpha.toFixed(2)} × (Tool-Eval/100)^2.5, where V is the geometric mean of C1, C1 adv, C4/2, and C8/4 adjusted by TTFT. ${t.summary}`;
 }
 
 /** URL is the source of truth. history.replaceState only, so nothing remounts and focus stays on the control. */
@@ -76,8 +196,14 @@ function writeUrl(patch: Partial<Record<Key, string>>) {
   const p = new URLSearchParams(window.location.search);
   p.delete("rig");
   p.delete("family");
+  const nextSort =
+    patch.sort !== undefined
+      ? (ALL_SORTS.find((s) => s.key === patch.sort)?.key ?? "overall")
+      : (ALL_SORTS.find((s) => s.key === p.get("sort"))?.key ?? "overall");
+  const defaultDir = ALL_SORTS.find((s) => s.key === nextSort)!.best;
   for (const [k, v] of Object.entries(patch)) {
-    if (!v || v === DEFAULTS[k as Key]) p.delete(k);
+    const defVal = k === "dir" ? defaultDir : DEFAULTS[k as Key];
+    if (!v || v === defVal) p.delete(k);
     else p.set(k, v);
   }
   const qs = p.toString();
@@ -90,10 +216,11 @@ function hwMatches(cls: string, sel: string[]) {
   return !sel.length || sel.includes(cls) || sel.includes(family(cls));
 }
 
-function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant") {
+function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant" | "minq") {
   if (skip !== "hw" && !hwMatches(r.hardware.hardware_class, s.hw)) return false;
   if (skip !== "engine" && s.engine.length && !s.engine.includes(r.software.engine)) return false;
   if (skip !== "quant" && s.quant.length && !s.quant.includes(r.quant)) return false;
+  if (skip !== "minq" && s.minq > 0 && !(typeof r.metrics.quality_score === "number" && r.metrics.quality_score >= s.minq)) return false;
   if (LEVELS[r.cert_level].tier < (LEVELS[s.cert as Level]?.tier ?? 1)) return false;
   if (s.q.trim()) {
     const hay = [modelName(r), r.model_repo, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant, recipeLabel(r.recipe_url)].join(" ").toLowerCase();
@@ -233,21 +360,23 @@ function ParentRow({ label, checked, mixed, count, onChange }: { label: string; 
   );
 }
 
-const sortOptions = SORTS.flatMap((s) => [
+const sortOptions = ALL_SORTS.flatMap((s) => [
   { value: s.key + ":" + s.best, label: "Sort by " + s.label + (s.best === "desc" ? ", high to low" : ", low to high") },
   { value: s.key + ":" + (s.best === "desc" ? "asc" : "desc"), label: "Sort by " + s.label + (s.best === "desc" ? ", low to high" : ", high to low") },
 ]);
 
-/** A native select (full labels for assistive tech) under a short visible face: icon, "C1 tok/s" and an arrow. */
-function SortControl({ className, state, set, id }: { className?: string; state: State; set: SetFn; id?: string }) {
-  const def = SORTS.find((s) => s.key === state.sort)!;
+/** A native select (full labels for assistive tech) under a short visible face: icon, active sort and arrow. */
+function SortControl({ className, state, set, id, onRevealExtra }: { className?: string; state: State; set: SetFn; id?: string; onRevealExtra: () => void }) {
+  const def = ALL_SORTS.find((s) => s.key === state.sort)!;
+  const tiltDef = RANK_TILTS.find((t) => t.value === state.tilt)!;
+  const unitLabel = def.key === "overall" ? tiltDef.short : def.unit;
   return (
     <div className={"sort-ctl " + (className ?? "")}>
       <span className="sort-face" aria-hidden="true">
         <Icon name="arrow-down-wide-narrow" className={state.dir === "asc" ? "-scale-y-100" : ""} />
         <span className="sort-face-text">
           {def.short}
-          <span className="sort-unit"> {def.unit}</span> {state.dir === "asc" ? "\u2191" : "\u2193"}
+          {unitLabel ? <span className="sort-unit"> {unitLabel}</span> : null} {state.dir === "asc" ? "\u2191" : "\u2193"}
         </span>
         <Icon name="chevron-down" className="ml-auto" />
       </span>
@@ -257,6 +386,7 @@ function SortControl({ className, state, set, id }: { className?: string; state:
         value={state.sort + ":" + state.dir}
         onChange={(e) => {
           const [sort, dir] = e.target.value.split(":");
+          if (sort === "c1_adv" || sort === "c8") onRevealExtra();
           set({ sort, dir });
         }}
       >
@@ -274,8 +404,8 @@ function Cols({ moreMetrics }: { moreMetrics: boolean }) {
       <col className="c-cert" />
       <col className="c-hw" />
       <col className="c-engine col-wide" />
-      {SORTS.map((s) => <col key={s.key} className="c-metric" />)}
-      {moreMetrics ? EXTRA.map((x) => <col key={x.field} className="c-extra" />) : null}
+      {PRIMARY_SORTS.map((s) => <col key={s.key} className="c-metric" />)}
+      {moreMetrics ? EXTRA_SORTS.map((x) => <col key={x.key} className="c-extra" />) : null}
       <col className="c-compare" />
     </colgroup>
   );
@@ -289,14 +419,18 @@ function HeadRow({ moreMetrics, state, onSort }: { moreMetrics: boolean; state: 
       <th scope="col" className="th pin-3">Cert</th>
       <th scope="col" className="th">Hardware</th>
       <th scope="col" className="th col-wide">Engine</th>
-      {SORTS.map((s) => <SortHeader key={s.key} k={s.key} label={s.label} tip={s.tip} state={state} onSort={onSort} />)}
-      {moreMetrics ? EXTRA.map((x) => (
-        <th key={x.field} scope="col" className="th th-metric text-right">
-          <span className="inline-flex items-center justify-end gap-1">
-            {x.label}
-            <Tip text={x.tip} label={x.label} floating />
-          </span>
-        </th>
+      {PRIMARY_SORTS.map((s) => (
+        <SortHeader
+          key={s.key}
+          k={s.key}
+          label={s.label}
+          tip={s.key === "overall" ? overallTip(state.tilt) : s.tip}
+          state={state}
+          onSort={onSort}
+        />
+      ))}
+      {moreMetrics ? EXTRA_SORTS.map((x) => (
+        <SortHeader key={x.key} k={x.key} label={x.label} tip={x.tip} state={state} onSort={onSort} />
       )) : null}
       <th scope="col" className="th"><span className="sr-only">Actions</span></th>
     </tr>
@@ -330,7 +464,18 @@ function Value({ v, digits = 0 }: { v: number | null | undefined; digits?: numbe
 
 export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: Run[]; submittedCount?: number; datasetBase: string }) {
   const router = useRouter();
-  const [state, setState] = useState<State>({ q: "", hw: [], engine: [], quant: [], cert: "valid", sort: "c1", dir: "desc", view: "table" });
+  const [state, setState] = useState<State>({
+    q: "",
+    hw: [],
+    engine: [],
+    quant: [],
+    cert: "valid",
+    minq: 0,
+    sort: "overall",
+    tilt: "balanced",
+    dir: "desc",
+    view: "table",
+  });
   const pool = useMemo(() => runs.filter((r) => isRanked(r.cert_level)), [runs]);
   const [qInput, setQInput] = useState("");
   const [sheet, setSheet] = useState(false);
@@ -406,6 +551,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
       const s = readState();
       setState(s);
       setQInput(s.q);
+      if (s.sort === "c1_adv" || s.sort === "c8") setMoreMetrics(true);
     };
     sync();
     window.addEventListener("popstate", sync);
@@ -499,23 +645,33 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
     openerRef.current?.focus();
   }
 
-  const sortDef = SORTS.find((s) => s.key === state.sort)!;
-  const rows = pool
-    .filter((r) => matches(r, state))
-    .sort((a, b) => {
-      // Ranked runs always sort ahead of unreviewed Submitted runs.
-      const ar = isRanked(a.cert_level) ? 0 : 1;
-      const br = isRanked(b.cert_level) ? 0 : 1;
-      if (ar !== br) return ar - br;
-      const av = a.metrics[sortDef.field] as number | null | undefined;
-      const bv = b.metrics[sortDef.field] as number | null | undefined;
-      if (av == null && bv == null) return 0;
-      if (av == null) return 1;
-      if (bv == null) return -1;
-      return state.dir === "asc" ? av - bv : bv - av;
-    });
+  const sortDef = ALL_SORTS.find((s) => s.key === state.sort)!;
+  const tiltDef = RANK_TILTS.find((t) => t.value === state.tilt)!;
+  const rows = useMemo(
+    () =>
+      pool
+        .filter((r) => matches(r, state))
+        .sort((a, b) => {
+          // Ranked runs always sort ahead of unreviewed Submitted runs.
+          const ar = isRanked(a.cert_level) ? 0 : 1;
+          const br = isRanked(b.cert_level) ? 0 : 1;
+          if (ar !== br) return ar - br;
+          const av = metricValue(a, sortDef, state.tilt);
+          const bv = metricValue(b, sortDef, state.tilt);
+          if (av == null && bv == null) return 0;
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          return state.dir === "asc" ? av - bv : bv - av;
+        }),
+    [pool, state, sortDef],
+  );
 
-  const filterCount = (state.hw.length ? 1 : 0) + (state.engine.length ? 1 : 0) + (state.quant.length ? 1 : 0) + (state.cert !== "valid" ? 1 : 0);
+  const filterCount =
+    (state.hw.length ? 1 : 0) +
+    (state.engine.length ? 1 : 0) +
+    (state.quant.length ? 1 : 0) +
+    (state.cert !== "valid" ? 1 : 0) +
+    (state.minq > 0 ? 1 : 0);
   const activeCount = filterCount + (state.q.trim() ? 1 : 0);
   const hwSummary = summary(state.hw.map(hwLabelOf));
   const engineSummary = summary(state.engine.map((e) => engineLabel(e)));
@@ -524,36 +680,44 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const countText = rows.length === 1 ? "1 run" : rows.length + " runs";
 
   function clearAll() {
-    set({ q: "", hw: "", engine: "", quant: "", cert: "" });
+    set({ q: "", hw: "", engine: "", quant: "", cert: "", minq: "" });
     setQInput("");
   }
 
-  const better = (f: MetricField): "asc" | "desc" => (f === "ttft_ms_p50" ? "asc" : "desc");
   const rankedRows = useMemo(() => rows.filter((r) => isRanked(r.cert_level)), [rows]);
+  const frontierSet = useMemo(() => (rows.length >= 2 ? frontierIds(rows) : new Set<string>()), [rows]);
   const rankMap = useMemo(() => {
-    const measured = rankedRows.filter((r) => typeof r.metrics[sortDef.field] === "number");
-    const ranks = rankWithTies(measured, sortDef.field);
+    if (sortDef.field === "overall") {
+      const measured = rankedRows.filter((r) => overallScore(r, state.tilt) !== null);
+      const ranks = rankOverallWithTies(measured, state.tilt);
+      return new Map(measured.map((r, i) => [r.run_id, ranks[i]]));
+    }
+    const field = sortDef.field;
+    const measured = rankedRows.filter((r) => typeof r.metrics[field] === "number");
+    const ranks = rankWithTies(measured, field);
     return new Map(measured.map((r, i) => [r.run_id, ranks[i]]));
-  }, [rankedRows, sortDef.field]);
+  }, [rankedRows, sortDef.field, state.tilt]);
   // Single best value in every other column (ranked runs only).
   const bestOf = useMemo(() => {
-    const out = new Map<MetricField, number | null>();
-    for (const f of [...SORTS.map((s) => s.field), ...EXTRA.map((x) => x.field)]) {
-      const vals = rankedRows.map((r) => r.metrics[f]).filter((v): v is number => typeof v === "number");
-      out.set(f, vals.length > 1 ? (better(f) === "asc" ? Math.min(...vals) : Math.max(...vals)) : null);
+    const out = new Map<SortKey, number | null>();
+    for (const def of ALL_SORTS) {
+      const vals = rankedRows
+        .map((r) => metricValue(r, def, state.tilt))
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      out.set(def.key, vals.length > 1 ? (def.best === "asc" ? Math.min(...vals) : Math.max(...vals)) : null);
     }
     return out;
-  }, [rankedRows]);
-  const cell = (r: Run, f: MetricField, digits = 0) => {
-    const v = r.metrics[f];
-    if (!isRanked(r.cert_level)) return <Value v={v} digits={digits} />;
-    if (f === sortDef.field) {
+  }, [rankedRows, state.tilt]);
+  const cell = (r: Run, def: SortDef) => {
+    const v = metricValue(r, def, state.tilt);
+    if (!isRanked(r.cert_level)) return <Value v={v} digits={def.digits} />;
+    if (def.key === sortDef.key) {
       const rank = rankMap.get(r.run_id)?.rank;
       return rank && rank <= 3
-        ? <span className={"medal medal-" + rank}><Value v={v} digits={digits} /></span>
-        : <Value v={v} digits={digits} />;
+        ? <span className={"medal medal-" + rank}><Value v={v} digits={def.digits} /></span>
+        : <Value v={v} digits={def.digits} />;
     }
-    return <Best on={typeof v === "number" && bestOf.get(f) === v}><Value v={v} digits={digits} /></Best>;
+    return <Best on={typeof v === "number" && bestOf.get(def.key) === v}><Value v={v} digits={def.digits} /></Best>;
   };
 
   const newest = rows.length ? [...rows].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime())[0] : null;
@@ -564,8 +728,9 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   }, [pool]);
 
   function sortBy(key: SortKey) {
-    const def = SORTS.find((s) => s.key === key)!;
+    const def = ALL_SORTS.find((s) => s.key === key)!;
     const dir = state.sort === key ? (state.dir === "desc" ? "asc" : "desc") : def.best;
+    if (key === "c1_adv" || key === "c8") setMoreMetrics(true);
     set({ sort: key, dir });
   }
 
@@ -592,7 +757,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
             <FilterGroups part="cert" runs={pool} state={state} set={set} />
           </Dropdown>
           <button type="button" className="btn-ghost clear-slot" style={{ visibility: activeCount ? "visible" : "hidden" }} onClick={clearAll}>Clear all</button>
-          <SortControl className="sort-d" state={state} set={set} />
+          <SortControl className="sort-d" state={state} set={set} onRevealExtra={() => setMoreMetrics(true)} />
           <p className="run-count run-count-d num" aria-live="polite">{countText}</p>
         </div>
 
@@ -615,7 +780,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                 Filters
                 <span className="count-badge" style={{ visibility: filterCount ? "visible" : "hidden" }}>{filterCount}</span>
               </button>
-              <SortControl className="sort-m" state={state} set={set} />
+              <SortControl className="sort-m" state={state} set={set} onRevealExtra={() => setMoreMetrics(true)} />
               <p className="run-count num" aria-live="polite">{countText}</p>
             </>
           )}
@@ -667,6 +832,57 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
         </div>
       </div>
 
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted">Overall tilt</span>
+          <div className="inline-flex" role="group" aria-label="Overall ranking tilt">
+            {RANK_TILTS.map((t) => {
+              const active = state.sort === "overall" && state.tilt === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  className="quickpick seg-sm"
+                  aria-pressed={active}
+                  title={`${t.label} (alpha=${t.alpha.toFixed(2)}): ${t.summary}`}
+                  onClick={() => set({ tilt: t.value, sort: "overall", dir: "desc" })}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+          <Link href="/standard#ranking" className="prose-link text-xs">
+            How ranking works
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted">Min Tool-Eval</span>
+          <div className="inline-flex" role="group" aria-label="Minimum Tool-Eval score">
+            <button
+              type="button"
+              className="quickpick seg-sm"
+              aria-pressed={state.minq === 0}
+              onClick={() => set({ minq: "" })}
+            >
+              Any
+            </button>
+            {MIN_QUALITY_OPTIONS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="quickpick seg-sm font-mono"
+                aria-pressed={state.minq === q}
+                onClick={() => set({ minq: state.minq === q ? "" : String(q) })}
+              >
+                {q}+
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {newest ? (
         <p className="newest mt-2">
           <Icon name="receipt" className="shrink-0 text-muted" />
@@ -701,12 +917,24 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
               </div>
             </div>
             <div className="sheet-body">
-              {(["hw", "engine", "quant", "cert"] as const).map((part) => (
-                <section key={part} className="border-b border-line py-3" aria-label={part === "hw" ? "Hardware" : part === "engine" ? "Engine" : part === "quant" ? "Quant" : "Certification"}>
-                  <h3 className="mb-1 text-sm font-semibold text-muted">{part === "hw" ? "Hardware" : part === "engine" ? "Engine" : part === "quant" ? "Quant" : "Certification"}</h3>
-                  <FilterGroups part={part} runs={pool} state={state} set={set} inSheet />
-                </section>
-              ))}
+              {(["hw", "engine", "quant", "minq", "cert"] as const).map((part) => {
+                const heading =
+                  part === "hw"
+                    ? "Hardware"
+                    : part === "engine"
+                      ? "Engine"
+                      : part === "quant"
+                        ? "Quant"
+                        : part === "minq"
+                          ? "Min Tool-Eval"
+                          : "Certification";
+                return (
+                  <section key={part} className="border-b border-line py-3" aria-label={heading}>
+                    <h3 className="mb-1 text-sm font-semibold text-muted">{heading}</h3>
+                    <FilterGroups part={part} runs={pool} state={state} set={set} inSheet />
+                  </section>
+                );
+              })}
             </div>
             <div className="sheet-foot">
               <button type="button" className="btn-ghost" onClick={clearAll}>Clear all</button>
@@ -732,30 +960,47 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
             </div>
           </div>
         ) : state.view === "chart" ? (
-          <FrontierChart runs={rows} onInspect={setInspected} />
+          <FrontierChart runs={rows} onInspect={setInspected} tilt={state.tilt} />
         ) : (
           <>
             <div className="lg:hidden">
               <ol className="space-y-3" aria-label="Runs">
                 {rows.map((r) => {
                   const rk = rankMap.get(r.run_id);
+                  const onFrontier = frontierSet.has(r.run_id);
+                  const overallDef = PRIMARY_SORTS[0];
+                  const cardRawSorts = PRIMARY_SORTS.slice(1);
+                  const activeExtraDef = EXTRA_SORTS.find((x) => x.key === state.sort);
                   return (
                     <li key={r.run_id} className={"lb-row hw-" + r.hardware.hardware_class + " rounded-xl border border-line bg-panel p-4"}>
-                      <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start justify-between gap-2">
                         <span className="rank-cell num font-mono text-xl font-bold text-muted">
                           {rk ? <RankMark rank={rk.rank} tied={rk.tied} lg /> : <span aria-label="Unranked">—</span>}
                         </span>
-                        <Badge level={r.cert_level} />
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {onFrontier ? <FrontierTag /> : null}
+                          <Badge level={r.cert_level} />
+                        </div>
                       </div>
                       <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link mt-2 block text-base font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
                       <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</p>
                       <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
-                        {SORTS.map((s) => (
+                        <div className="col-span-2 flex items-center justify-between rounded-lg bg-panel2 px-3 py-2 text-left">
+                          <dt className="text-xs font-semibold text-muted">Overall ({tiltDef.short})</dt>
+                          <dd className={"font-mono text-base" + (state.sort === "overall" ? " font-bold" : "")}>{cell(r, overallDef)}</dd>
+                        </div>
+                        {cardRawSorts.map((s) => (
                           <div key={s.key} className="rounded-lg bg-panel2 p-2">
                             <dt className="text-xs text-muted">{s.label}</dt>
-                            <dd className={"font-mono text-base" + (s.key === state.sort ? " font-bold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</dd>
+                            <dd className={"font-mono text-base" + (s.key === state.sort ? " font-bold" : "")}>{cell(r, s)}</dd>
                           </div>
                         ))}
+                        {activeExtraDef ? (
+                          <div className="col-span-2 flex items-center justify-between rounded-lg bg-panel2 px-3 py-2 text-left">
+                            <dt className="text-xs font-semibold text-muted">{activeExtraDef.label}</dt>
+                            <dd className="font-mono text-base font-bold">{cell(r, activeExtraDef)}</dd>
+                          </div>
+                        ) : null}
                       </dl>
                       <div className="relative z-10 mt-3 flex flex-wrap items-center gap-3">
                         <button type="button" className="btn-secondary min-h-11 px-3 text-sm" onClick={() => setInspected(r)}>
@@ -781,13 +1026,16 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
               <div ref={scrollRef} className="table-scroll" data-overflow={overflow} role="region" aria-labelledby={tableId} tabIndex={overflow ? 0 : undefined}>
                 <table ref={tableRef} className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
                   <Cols moreMetrics={moreMetrics} />
-                  <caption id={tableId} className="sr-only">{countText}, ranked by {sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}</caption>
+                  <caption id={tableId} className="sr-only">
+                    {countText}, ranked by {sortDef.key === "overall" ? `Overall (${tiltDef.label})` : sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}
+                  </caption>
                   <thead>
                     <HeadRow moreMetrics={moreMetrics} state={state} onSort={sortBy} />
                   </thead>
                   <tbody className="num">
                     {rows.map((r) => {
                       const rk = rankMap.get(r.run_id);
+                      const onFrontier = frontierSet.has(r.run_id);
                       return (
                         <tr
                           key={r.run_id}
@@ -803,17 +1051,22 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           </td>
                           <th scope="row" className="td pin-2 whitespace-normal text-left font-normal">
                             <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link block font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
-                            {r.recipe_url ? (
-                              <a
-                                href={r.recipe_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={"Recipe: " + r.recipe_url}
-                                className="relative z-10 mt-1 inline-flex max-w-full items-center gap-1 rounded bg-gold/10 px-1.5 py-0.5 font-mono text-xs font-medium text-gold hover:underline"
-                              >
-                                <Icon name="folder-git-2" size={12} className="shrink-0" />
-                                <span className="truncate">{recipeLabel(r.recipe_url)}</span>
-                              </a>
+                            {(onFrontier || r.recipe_url) ? (
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                {onFrontier ? <FrontierTag /> : null}
+                                {r.recipe_url ? (
+                                  <a
+                                    href={r.recipe_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={"Recipe: " + r.recipe_url}
+                                    className="relative z-10 inline-flex max-w-full items-center gap-1 rounded bg-gold/10 px-1.5 py-0.5 font-mono text-xs font-medium text-gold hover:underline"
+                                  >
+                                    <Icon name="folder-git-2" size={12} className="shrink-0" />
+                                    <span className="truncate">{recipeLabel(r.recipe_url)}</span>
+                                  </a>
+                                ) : null}
+                              </div>
                             ) : null}
                             <span className="fold-sub">{engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</span>
                           </th>
@@ -823,10 +1076,12 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                             <span className="block font-medium text-ink">{engineLabel(r.software.engine, r.software.engine_version)}</span>
                             <span className="block font-mono text-xs text-muted">{r.quant}</span>
                           </td>
-                          {SORTS.map((s) => (
-                            <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s.field, s.key === "quality" ? 1 : 0)}</td>
+                          {PRIMARY_SORTS.map((s) => (
+                            <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s)}</td>
                           ))}
-                          {moreMetrics ? EXTRA.map((x) => <td key={x.field} className="td text-right font-mono">{cell(r, x.field)}</td>) : null}
+                          {moreMetrics ? EXTRA_SORTS.map((x) => (
+                            <td key={x.key} className={"td text-right font-mono" + (x.key === state.sort ? " font-semibold" : "")}>{cell(r, x)}</td>
+                          )) : null}
                           <td className="td">
                             <div className="relative z-10 flex items-center justify-end gap-2">
                               <button type="button" className="btn-ghost min-h-9 px-2 text-sm" onClick={() => setInspected(r)}>
@@ -846,13 +1101,27 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                 {moreMetrics ? "Hide 2 metrics" : "+2 metrics"}
                 <span className="sr-only">: C1 adversarial and C8</span>
               </button>
-              <p className="mt-3 text-sm text-muted">Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. Ties marked = fall within the runs&apos; repeat noise.</p>
+              <p className="mt-3 text-sm text-muted">
+                Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. Overall combines throughput, TTFT, and Tool-Eval (<Link href="/standard#ranking" className="prose-link">ranking method</Link>). Ties marked = fall within the runs&apos; repeat noise.
+              </p>
             </div>
           </>
         )}
       </div>
       <ReceiptDrawer key={inspected?.run_id} run={inspected} datasetBase={datasetBase} onClose={() => setInspected(null)} />
     </div>
+  );
+}
+
+function FrontierTag() {
+  return (
+    <span
+      className="frontier-tag relative z-10"
+      title="Speed vs. Tool-Eval Pareto frontier: no visible run beats this on both C1 speed and Tool-Eval"
+    >
+      <Icon name="star" size={11} filled />
+      Frontier
+    </span>
   );
 }
 
@@ -866,9 +1135,9 @@ function RankMark({ rank, tied, lg = false }: { rank: number; tied: boolean; lg?
   );
 }
 
-function FilterGroups({ part, runs, state, set, inSheet = false }: { part: "hw" | "engine" | "quant" | "cert"; runs: Run[]; state: State; set: SetFn; inSheet?: boolean }) {
+function FilterGroups({ part, runs, state, set, inSheet = false }: { part: "hw" | "engine" | "quant" | "minq" | "cert"; runs: Run[]; state: State; set: SetFn; inSheet?: boolean }) {
   const id = useId();
-  const count = (skip: "hw" | "engine" | "quant", pred: (r: Run) => boolean) => runs.filter((r) => matches(r, state, skip) && pred(r)).length;
+  const count = (skip: "hw" | "engine" | "quant" | "minq", pred: (r: Run) => boolean) => runs.filter((r) => matches(r, state, skip) && pred(r)).length;
   if (part === "hw") return <HardwareList runs={runs} state={state} set={set} count={count} inSheet={inSheet} />;
   if (part === "engine" || part === "quant") {
     const key = part === "engine" ? "engine" : "quant";
@@ -881,6 +1150,36 @@ function FilterGroups({ part, runs, state, set, inSheet = false }: { part: "hw" 
         {values.map((v) => {
           const c = count(key, (r) => get(r) === v);
           return <CheckRow key={v} label={key === "engine" ? engineLabel(v) : v} checked={sel.includes(v)} count={c} disabled={c === 0} onChange={() => set({ [key]: toggleIn(sel, v).join(",") })} />;
+        })}
+      </fieldset>
+    );
+  }
+  if (part === "minq") {
+    return (
+      <fieldset role="radiogroup" aria-label="Minimum Tool-Eval score">
+        <legend className="sr-only">Min Tool-Eval</legend>
+        <CheckRow
+          type="radio"
+          name={id + "-minq"}
+          label="Any Tool-Eval"
+          checked={state.minq === 0}
+          count={count("minq", () => true)}
+          onChange={() => set({ minq: "" })}
+        />
+        {MIN_QUALITY_OPTIONS.map((q) => {
+          const c = count("minq", (r) => typeof r.metrics.quality_score === "number" && r.metrics.quality_score >= q);
+          return (
+            <CheckRow
+              key={q}
+              type="radio"
+              name={id + "-minq"}
+              label={`${q}+ pts`}
+              checked={state.minq === q}
+              count={c}
+              disabled={c === 0}
+              onChange={() => set({ minq: String(q) })}
+            />
+          );
         })}
       </fieldset>
     );
