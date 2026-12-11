@@ -146,7 +146,8 @@ def _check_sparklab(add, members, metrics, repeats, engine):
     add("One served model in all SparkLab rows", bool(model and model.strip()))
     pin = HARNESSES["sparklab"]["commit"]
     commits = [_text(row.get("git_hash")) for row in rows]
-    add("SparkLab CSV records the pinned commit", all(len(commit) >= 7 and pin.startswith(commit) for commit in commits),
+    # Git's --short honors core.abbrev, with a minimum of four characters.
+    add("SparkLab CSV records the pinned commit", all(len(commit) >= 4 and pin.startswith(commit) for commit in commits),
         f"expected a Git abbreviation of {pin[:12]}")
     add("SparkLab engine matches the signed result", engine in ENGINES and all(row.get("engine") == engine for row in rows))
     add("SparkLab CSV records the pinned sampling settings",
