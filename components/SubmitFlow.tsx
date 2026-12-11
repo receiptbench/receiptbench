@@ -143,7 +143,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               {showFlags ? (
                 <div className="mt-4 space-y-3 rounded-xl border border-line bg-panel2/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm text-muted">Build a non-interactive command with explicit flags. Leave Revision blank to auto-resolve HF HEAD.</p>
+                    <p className="text-sm text-muted">Build a command with explicit flags. Leave Revision blank to auto-resolve HF HEAD. Upload still requires confirmation.</p>
                     <div className="flex items-center gap-2">
                       {hasAny ? (
                         <button type="button" onClick={() => setValues(EMPTY_FIELDS)} className="quant-chip">
@@ -191,15 +191,19 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               <CopyButton text={agentPrompt} label="Copy agent prompt" primary />
               <span className="text-xs text-muted">Inspect every instruction above before pasting</span>
             </div>
-            <details className="disclosure pt-2">
-              <summary>Prefer to submit a bundle by hand?</summary>
-              <p className="mt-2 text-muted">Check a bundle you already made, then open the pull request yourself. The results dataset is published under CC-BY-4.0.</p>
-              <div className="mt-3">
-                <Command text={UVX + " receiptbench validate <bundle>.rbz\n" + UVX + " receiptbench submit <bundle>.rbz" + dsFlag} label="Copy commands" />
-              </div>
-            </details>
           </div>
         )}
+        <details className="disclosure border-t border-line pt-4">
+          <summary>Already have a receipt? Retry the upload without rerunning</summary>
+          <p className="mt-2 text-sm text-muted">
+            If upload failed and you already have a signed Certified <code>.rbz</code> file with your Hugging Face username, use it here. Replace <code>your-receipt.rbz</code> below with its path.
+            If an upload timed out, check for an existing pull request before retrying. If the bot rejected the evidence, follow its feedback; retrying the same file won’t fix it.
+          </p>
+          <div className="mt-3 grid gap-3">
+            <Command text={`${UVX} receiptbench submit "your-receipt.rbz" --check${dsFlag}`} label="Copy receipt check" />
+            <Command text={`${UVX} receiptbench submit "your-receipt.rbz"${dsFlag}`} label="Copy retry upload" />
+          </div>
+        </details>
       </div>
     </section>
   );

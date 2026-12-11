@@ -142,7 +142,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     "  --engine " + shellQuote(reproduceEngine),
     "  --quant " + shellQuote(run.quant),
     "  --hardware-class " + shellQuote(hw.hardware_class),
-  ].join(" \\\n");
+  ].join(" ");
 
   const receiptJson = JSON.stringify(
     {
@@ -395,11 +395,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <details className="disclosure card w-full">
         <summary className="text-xl font-semibold"><Icon name="terminal" size={20} />Reproduce this run</summary>
-        <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Leave Engine URL blank in the CLI to auto-detect your local server.</p>
+        <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Leave Engine URL blank to auto-detect your local server. The CLI asks about cooling and, on a multi-box rig, the cable if it cannot detect them.</p>
         <RunCommand
           submit={false}
           initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
-          extra={["--hardware-class " + shellQuote(hw.hardware_class), ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
+          extra={["--hardware-class " + shellQuote(hw.hardware_class)]}
         />
       </details>
     </article>

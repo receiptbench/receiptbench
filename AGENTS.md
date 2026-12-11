@@ -7,7 +7,7 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 Nothing to install ahead of time. `uvx` downloads the released CLI from PyPI:
 
 ```
-uvx --from "receiptbench[hub]" receiptbench --version
+uvx --from "receiptbench[hub]==0.2.14" receiptbench --version
 ```
 
 ## 2. Collect the inputs
@@ -16,7 +16,7 @@ Check which local OpenAI-compatible server is running (the CLI auto-probes ports
 
 - the server URL (optional if running on a standard local port)
 - the Hugging Face model repo (optional `--revision`; omit to auto-resolve HEAD)
-- the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `ollama`, `mlx`, `other`) and the quant
+- the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`) and the quant
 - their cooling, and on multi-box rigs their cable
 
 Never ask for, read or print tokens or keys.
@@ -24,7 +24,7 @@ Never ask for, read or print tokens or keys.
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub]" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.2.14" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
@@ -36,7 +36,7 @@ This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachabilit
 For a fast ~2-minute local smoke test before committing to a Certified run (Tier 1, unranked, never uploaded):
 
 ```
-uvx --from "receiptbench[hub]" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.2.14" receiptbench run --quick
 ```
 
 ## 4. Verify the hardware
@@ -54,7 +54,7 @@ Track the pull request number at [Submission status](https://receiptbench.dev/su
 To submit a bundle made earlier:
 
 ```
-uvx --from "receiptbench[hub]" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub]==0.2.14" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent

@@ -18,6 +18,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Check the site commands against the pinned PyPI wheel
+        run: |
+          set -euo pipefail
+          version="$(python -c 'from pathlib import Path; import re; print(re.search(r"export const CLI_VERSION = \"([0-9.]+)\";", Path("lib/site.ts").read_text())[1])')"
+          python -m pip install --only-binary=:all: "receiptbench[hub]==${version}"
+          python cli/tests/smoke_site_commands.py
       - name: Hostile dataset end-to-end check
         run: node tests/e2e-hostile.mjs
   cli:

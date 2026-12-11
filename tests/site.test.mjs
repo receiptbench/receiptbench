@@ -269,3 +269,11 @@ test("engines: tensorfold is accepted by checkRow and commandValuesOk", () => {
   assert.equal(checkRow(r), true);
   assert.equal(commandValuesOk({ modelRepo: "org/model-8B", revision: "a".repeat(40), engine: "tensorfold", quant: "FP8" }), true);
 });
+
+test("copy values preserve apostrophes and reject incompatible shell syntax", async () => {
+  const { portableCommandValue } = await import("../lib/rowcheck.ts");
+  assert.equal(portableCommandValue("builder's stock air"), '"builder\'s stock air"');
+  assert.equal(portableCommandValue("http://[::1]:8000"), "'http://[::1]:8000'");
+  assert.equal(portableCommandValue("$HOME"), null);
+  assert.equal(portableCommandValue("stock air\n"), null);
+});

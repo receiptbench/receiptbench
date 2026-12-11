@@ -110,6 +110,13 @@ export function shellQuote(v: string): string {
   return "'" + v.replace(/'/g, "'\\''") + "'";
 }
 
+/** A single command value safe to copy into Bash or PowerShell, or null if not portable. */
+export function portableCommandValue(value: string): string | null {
+  if (!/^[A-Za-z0-9 .,_+:/@?&=#%()[\]'-]+$/.test(value) || /[\r\n]/.test(value)) return null;
+  // Double quotes are safe for this allowlist and preserve a literal apostrophe in both shells.
+  return value.includes("'") ? '"' + value + '"' : shellQuote(value);
+}
+
 /** True when every value is safe to put in a shell command (strict formats, A1). */
 export function commandValuesOk(v: { modelRepo?: string; revision?: string; engine?: string; quant?: string; hardwareClass?: string }): boolean {
   if (v.modelRepo !== undefined && v.modelRepo !== "" && !REPO_RE.test(v.modelRepo)) return false;
