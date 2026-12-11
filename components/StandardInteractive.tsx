@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { PLANNED_V02, SCHEMA } from "@/lib/schema";
+import { useState } from "react";
+import { SCHEMA } from "@/lib/schema";
 import { Icon } from "./Icon";
 
 interface Scenario {
@@ -275,57 +275,31 @@ export function ToleranceChecker() {
 }
 
 const GROUPS = Object.keys(SCHEMA);
+const SCHEMA_FIELDS = Object.entries(SCHEMA).flatMap(([category, rows]) =>
+  rows.map(([field, type, source]) => ({ category, field, type, source })),
+);
 
 export function SchemaExplorer() {
-  const [group, setGroup] = useState<string>("All");
-  const [status, setStatus] = useState<"all" | "active" | "planned">("all");
+  const [group, setGroup] = useState("All");
   const [query, setQuery] = useState("");
 
-  const allRows = useMemo(
-    () =>
-      Object.entries(SCHEMA).flatMap(([cat, rows]) =>
-        rows.map(([field, type, owner]) => ({
-          cat,
-          field,
-          type,
-          planned: PLANNED_V02.has(field),
-          owner: PLANNED_V02.has(field) ? "Planned for v0.2" : owner,
-        })),
-      ),
-    [],
+  const search = query.trim().toLowerCase();
+  const filtered = SCHEMA_FIELDS.filter(({ category, field, type, source }) =>
+    (group === "All" || category === group) &&
+    [category, field, type, source].some((value) => value.toLowerCase().includes(search)),
   );
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return allRows.filter((r) => {
-      if (group !== "All" && r.cat !== group) return false;
-      if (status === "active" && r.planned) return false;
-      if (status === "planned" && !r.planned) return false;
-      if (!q) return true;
-      return (
-        r.field.toLowerCase().includes(q) ||
-        r.type.toLowerCase().includes(q) ||
-        r.owner.toLowerCase().includes(q) ||
-        r.cat.toLowerCase().includes(q)
-      );
-    });
-  }, [allRows, group, status, query]);
-
-  const activeCount = allRows.filter((r) => !r.planned).length;
-  const plannedCount = allRows.length - activeCount;
 
   return (
     <div className="card space-y-4">
       <div className="flex flex-col gap-3 border-b border-line pb-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Schema groups">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Schema groups">
           {["All", ...GROUPS].map((g) => {
-            const count = g === "All" ? allRows.length : SCHEMA[g].length;
+            const count = g === "All" ? SCHEMA_FIELDS.length : SCHEMA[g].length;
             return (
               <button
                 key={g}
                 type="button"
-                role="tab"
-                aria-selected={group === g}
+                aria-pressed={group === g}
                 data-active={group === g}
                 onClick={() => setGroup(g)}
                 className="quickpick"
@@ -336,7 +310,7 @@ export function SchemaExplorer() {
           })}
         </div>
 
-        <div className="relative w-full lg:w-64">
+        <div className="relative w-full lg:w-64 lg:shrink-0">
           <Icon name="search" size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input
             type="search"
@@ -349,40 +323,9 @@ export function SchemaExplorer() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Release filter">
-          <button
-            type="button"
-            onClick={() => setStatus("all")}
-            aria-pressed={status === "all"}
-            data-active={status === "all"}
-            className="quant-chip"
-          >
-            All ({allRows.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatus("active")}
-            aria-pressed={status === "active"}
-            data-active={status === "active"}
-            className="quant-chip"
-          >
-            Active v0.1 ({activeCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatus("planned")}
-            aria-pressed={status === "planned"}
-            data-active={status === "planned"}
-            className="quant-chip"
-          >
-            Planned v0.2 ({plannedCount})
-          </button>
-        </div>
-        <p className="font-mono text-xs text-muted">
-          Showing {filtered.length} of {allRows.length} fields
-        </p>
-      </div>
+      <p className="text-sm text-muted" aria-live="polite">
+        Showing {filtered.length} of {SCHEMA_FIELDS.length} fields
+      </p>
 
       {filtered.length === 0 ? (
         <div className="rounded-lg border border-line bg-bg p-6 text-center text-sm text-muted">
@@ -390,27 +333,13 @@ export function SchemaExplorer() {
         </div>
       ) : (
         <>
-          {/* Mobile stacked list: zero horizontal scroll */}
+          {/* Keep long dotted paths readable on narrow screens. */}
           <ul className="space-y-2.5 md:hidden">
             {filtered.map((r) => (
               <li key={r.field} className="rounded-lg border border-line bg-bg p-3.5 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <code className="font-mono text-sm font-semibold text-ink">{r.field}</code>
-                  <span
-                    className={
-                      r.planned
-                        ? "rounded border border-line-strong bg-panel2 px-1.5 py-0.5 font-mono text-[11px] text-muted"
-                        : "rounded border border-gold/40 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-gold"
-                    }
-                  >
-                    {r.planned ? "v0.2" : "v0.1"}
-                  </span>
-                </div>
-                <p className="font-mono text-xs text-muted">{r.type}</p>
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span>{r.cat}</span>
-                  <span>{r.owner}</span>
-                </div>
+                <code className="font-mono text-sm font-semibold text-ink [overflow-wrap:anywhere]">{r.field}</code>
+                <p className="text-xs text-ink">{r.type}</p>
+                <p className="text-xs text-muted">{r.source}</p>
               </li>
             ))}
           </ul>
@@ -418,36 +347,24 @@ export function SchemaExplorer() {
           {/* Desktop table */}
           <div className="hidden overflow-x-auto rounded-lg border border-line bg-bg md:block">
             <table className="w-full border-collapse text-sm">
-              <caption className="sr-only">ReceiptBench result.json schema fields</caption>
+              <caption className="sr-only">Public runs.jsonl schema fields</caption>
               <thead>
                 <tr>
                   <th scope="col" className="th">Field</th>
                   <th scope="col" className="th">Group</th>
                   <th scope="col" className="th">Type</th>
-                  <th scope="col" className="th">Source</th>
-                  <th scope="col" className="th text-right">Spec</th>
+                  <th scope="col" className="th">Source &amp; availability</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((r) => (
                   <tr key={r.field}>
-                    <th scope="row" className="td text-left font-mono text-xs font-semibold text-ink">
+                    <th scope="row" className="td text-left font-mono text-xs font-semibold text-ink [overflow-wrap:anywhere]">
                       {r.field}
                     </th>
-                    <td className="td font-mono text-xs text-muted">{r.cat}</td>
-                    <td className="td whitespace-normal font-mono text-xs text-muted">{r.type}</td>
-                    <td className="td whitespace-normal text-xs text-muted">{r.owner}</td>
-                    <td className="td text-right">
-                      <span
-                        className={
-                          r.planned
-                            ? "rounded border border-line-strong bg-panel2 px-1.5 py-0.5 font-mono text-[11px] text-muted"
-                            : "rounded border border-gold/40 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-gold"
-                        }
-                      >
-                        {r.planned ? "v0.2" : "v0.1"}
-                      </span>
-                    </td>
+                    <td className="td text-xs text-muted">{r.category}</td>
+                    <td className="td whitespace-normal text-xs text-ink">{r.type}</td>
+                    <td className="td whitespace-normal text-xs text-muted">{r.source}</td>
                   </tr>
                 ))}
               </tbody>
