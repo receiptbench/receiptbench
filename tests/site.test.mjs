@@ -1,6 +1,7 @@
 // Attacker-input and ranking tests for the site. Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
+import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
 import {
   effectiveSpeed,
@@ -276,4 +277,45 @@ test("copy values preserve apostrophes and reject incompatible shell syntax", as
   assert.equal(portableCommandValue("http://[::1]:8000"), "'http://[::1]:8000'");
   assert.equal(portableCommandValue("$HOME"), null);
   assert.equal(portableCommandValue("stock air\n"), null);
+});
+
+test("the Vercel fallback only dispatches overdue production checks", async (t) => {
+  const fresh = new Date().toISOString();
+  const stale = new Date(Date.now() - 31 * 60_000).toISOString();
+  const scheduled = { event: "schedule", status: "completed", conclusion: "success", created_at: fresh };
+  const request = new Request("https://example.org/api/cron/submissions", {
+    headers: { authorization: "Bearer test-cron" },
+  });
+  const original = process.env;
+  process.env = { ...original, CRON_SECRET: "test-cron", RECEIPTBENCH_ACTIONS_TOKEN: "test-dispatch" };
+  t.after(() => { process.env = original; });
+  let runs = [scheduled];
+  let historyStatus = 200;
+  let dispatchStatus = 204;
+  let dispatches = 0;
+  const github = t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method !== "POST") {
+      assert.match(url, /submissions\.yml\/runs\?branch=main&/);
+      return Response.json({ workflow_runs: runs }, { status: historyStatus });
+    }
+    assert.equal(url, "https://api.github.com/repos/receiptbench/receiptbench/actions/workflows/submissions.yml/dispatches");
+    assert.deepEqual(JSON.parse(options.body), { ref: "main", inputs: { dry_run: false } });
+    dispatches++;
+    return new Response(null, { status: dispatchStatus });
+  });
+  assert.equal((await checkSubmissions(new Request(request.url))).status, 401);
+  assert.equal(github.mock.callCount(), 0);
+  assert.deepEqual(await (await checkSubmissions(request)).json(), { dispatched: false });
+  runs = [{ ...scheduled, status: "in_progress" }];
+  assert.deepEqual(await (await checkSubmissions(request)).json(), { dispatched: false });
+  historyStatus = 403;
+  assert.equal((await checkSubmissions(request)).status, 502);
+  assert.equal(dispatches, 0);
+  historyStatus = 200;
+  runs = [{ ...scheduled, event: "workflow_dispatch" }, { ...scheduled, created_at: stale }];
+  assert.deepEqual(await (await checkSubmissions(request)).json(), { dispatched: true });
+  assert.equal(dispatches, 1);
+  runs = [{ ...scheduled, conclusion: "failure" }];
+  dispatchStatus = 403;
+  assert.equal((await checkSubmissions(request)).status, 502);
 });
