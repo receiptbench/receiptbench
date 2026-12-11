@@ -16,6 +16,7 @@ import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
+import { frontierIds, overallScore, rankOverallWithTies } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, rankWithTies, reference, repeatRange, type Better } from "@/lib/stats";
@@ -108,12 +109,24 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
   const ranked = isRanked(run.cert_level);
 
-  const overall = pool.filter((r) => typeof r.metrics.c1_draftable_toks === "number")
-    .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
-  const rig = overall.filter((r) => r.hardware.hardware_class === hw.hardware_class);
-  const rankOf = (rows: Run[]) => rankWithTies(rows, "c1_draftable_toks")[rows.findIndex((r) => r.run_id === run.run_id)];
-  const rankAll = rankOf(overall);
+  const hasOverall = overallScore(run, "balanced") !== null;
+  const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
+  const overallPool = hasOverall
+    ? pool
+        .filter((r) => overallScore(r, "balanced") !== null)
+        .sort((a, b) => overallScore(b, "balanced")! - overallScore(a, "balanced")!)
+    : pool
+        .filter((r) => typeof r.metrics.c1_draftable_toks === "number")
+        .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
+  const rig = overallPool.filter((r) => r.hardware.hardware_class === hw.hardware_class);
+  const rankOf = (rows: Run[]) => {
+    const idx = rows.findIndex((r) => r.run_id === run.run_id);
+    if (idx < 0) return undefined;
+    return hasOverall ? rankOverallWithTies(rows, "balanced")[idx] : rankWithTies(rows, "c1_draftable_toks")[idx];
+  };
+  const rankAll = rankOf(overallPool);
   const rankRig = rankOf(rig);
+  const rankBasis = hasOverall ? "overall (Balanced)" : "overall by C1";
 
   // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
   const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: sw.engine, quant: run.quant, hardwareClass: hw.hardware_class });
@@ -186,6 +199,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       ? num(m.c1_draftable_toks / m.c1_adversarial_toks, 2)
       : null;
   const extra: [string, string | null, string][] = [
+    ["Overall (Balanced)", num(overallScore(run, "balanced"), 1), ""],
+    ["Overall (Speed tilt)", num(overallScore(run, "speed"), 1), ""],
+    ["Overall (Quality tilt)", num(overallScore(run, "quality"), 1), ""],
     ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
     ["Draftable / adversarial ratio", draftRatio, "x"],
@@ -232,11 +248,24 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             {ranked && rankAll ? (
               <>
                 <span className={"rank-tile" + (rankAll.rank <= 3 ? " rank-tile-" + rankAll.rank : " rank-tile-plain")} aria-hidden="true">{rankAll.tied ? "=" : "#"}{rankAll.rank}</span>
-                <span><span className="sr-only">{rankAll.tied ? "Tied for rank" : "Rank"} {rankAll.rank} </span>of {overall.length} overall by C1{rankRig ? <> · {rankRig.tied ? "Tied at #" : "#"}{rankRig.rank} on {hardwareLabel(hw.hardware_class)}</> : null}</span>
+                <span>
+                  <span className="sr-only">{rankAll.tied ? "Tied for rank" : "Rank"} {rankAll.rank} </span>
+                  of {overallPool.length} {rankBasis}
+                  {rankRig ? <> · {rankRig.tied ? "Tied at #" : "#"}{rankRig.rank} on {hardwareLabel(hw.hardware_class)}</> : null}
+                </span>
               </>
             ) : (
-              <span className="inline-flex items-center gap-2 text-muted"><Icon name="upload" />{ranked ? "C1 rank unavailable" : "Legacy unranked receipt"}</span>
+              <span className="inline-flex items-center gap-2 text-muted"><Icon name="upload" />{ranked ? "Rank unavailable" : "Legacy unranked receipt"}</span>
             )}
+            {onFrontier ? (
+              <span
+                className="frontier-tag"
+                title="Speed vs. Tool-Eval Pareto frontier: no ranked run beats this on both C1 speed and Tool-Eval"
+              >
+                <Icon name="star" size={11} filled />
+                Frontier
+              </span>
+            ) : null}
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
           </p>

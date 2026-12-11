@@ -1,7 +1,17 @@
-// Attacker-input tests for the site's row checks. Run with: npm test
+// Attacker-input and ranking tests for the site. Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
+import {
+  effectiveSpeed,
+  frontierIds,
+  overallNoise,
+  overallScore,
+  parseMinQuality,
+  parseTilt,
+  rankOverallWithTies,
+  tiedOverall,
+} from "../lib/ranking.ts";
 
 const good = () => ({
   run_id: "3f2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e",
@@ -109,4 +119,146 @@ test("N1: tool_eval_hard_score, cli_version, and raw_sha256 validate strictly", 
     r.recipe_url = badUrl;
     assert.equal(checkRow(r), false, badUrl);
   }
+});
+
+function makeRun(id, metrics, extra = {}) {
+  return {
+    ...good(),
+    run_id: id,
+    cert_level: extra.cert_level ?? "valid",
+    metrics: { ...metrics },
+    repeat_values: extra.repeat_values,
+  };
+}
+
+test("ranking: anchor run (V=100, Tool-Eval=100) scores exact 100.0 on every tilt", () => {
+  const anchor = makeRun("anchor", {
+    c1_draftable_toks: 100,
+    c1_adversarial_toks: 100,
+    c4_agg_toks: 200,
+    c8_agg_toks: 400,
+    ttft_ms_p50: 0,
+    quality_score: 100,
+  });
+  assert.ok(Math.abs(effectiveSpeed(anchor) - 100) < 1e-9);
+  for (const tilt of ["speed", "balanced", "quality"]) {
+    assert.ok(Math.abs(overallScore(anchor, tilt) - 100) < 1e-9, tilt);
+  }
+});
+
+test("ranking: TTFT halves effective speed at 1500 ms and rewards snappy local latency", () => {
+  const base = { c1_draftable_toks: 100, c1_adversarial_toks: 100, c4_agg_toks: 200, c8_agg_toks: 400, quality_score: 85 };
+  const snappy = makeRun("snappy", { ...base, ttft_ms_p50: 39 });
+  const mid = makeRun("mid", { ...base, ttft_ms_p50: 320 });
+  const slow = makeRun("slow", { ...base, ttft_ms_p50: 1500 });
+  assert.ok(Math.abs(effectiveSpeed(slow) - 50) < 1e-9);
+  assert.ok(overallScore(snappy, "balanced") > overallScore(mid, "balanced"));
+  assert.ok(overallScore(mid, "balanced") > overallScore(slow, "balanced"));
+});
+
+test("ranking: Speed, Balanced, and Quality tilts behave predictably and resist toy-model gaming", () => {
+  const ds3 = makeRun("ds-3bpw", { c1_draftable_toks: 88.38, c1_adversarial_toks: 72.55, c4_agg_toks: 156.86, c8_agg_toks: 193.2, ttft_ms_p50: 323, quality_score: 87.0 });
+  const cf35 = makeRun("cf-35b", { c1_draftable_toks: 69.51, c1_adversarial_toks: 57.33, c4_agg_toks: 123.74, c8_agg_toks: 180.92, ttft_ms_p50: 39, quality_score: 87.0 });
+  const dseaq = makeRun("ds-eaq", { c1_draftable_toks: 84.4, c1_adversarial_toks: 69.95, c4_agg_toks: 158.04, c8_agg_toks: 193.32, ttft_ms_p50: 328, quality_score: 82.0 });
+  const glm = makeRun("glm-m1e", { c1_draftable_toks: 69.67, c1_adversarial_toks: 45.02, c4_agg_toks: 94.86, c8_agg_toks: 120.32, ttft_ms_p50: 309, quality_score: 91.0 });
+  const toy3b = makeRun("toy-3b", { c1_draftable_toks: 350, c1_adversarial_toks: 300, c4_agg_toks: 900, c8_agg_toks: 1400, ttft_ms_p50: 18, quality_score: 30.0 });
+  const slow405b = makeRun("slow-405b", { c1_draftable_toks: 4, c1_adversarial_toks: 4, c4_agg_toks: 10, c8_agg_toks: 14, ttft_ms_p50: 1200, quality_score: 95.0 });
+
+  const order = (tilt, list) =>
+    [...list].sort((a, b) => overallScore(b, tilt) - overallScore(a, tilt)).map((r) => r.run_id);
+
+  assert.deepEqual(order("speed", [ds3, cf35, dseaq, glm]), ["ds-3bpw", "cf-35b", "ds-eaq", "glm-m1e"]);
+  assert.deepEqual(order("balanced", [ds3, cf35, dseaq, glm]), ["ds-3bpw", "cf-35b", "glm-m1e", "ds-eaq"]);
+  assert.deepEqual(order("quality", [ds3, cf35, dseaq, glm]), ["glm-m1e", "ds-3bpw", "cf-35b", "ds-eaq"]);
+
+  // Anti-gaming: 350 tok/s toy with Tool-Eval 30 loses to every real run on EVERY tilt.
+  for (const tilt of ["speed", "balanced", "quality"]) {
+    const toyScore = overallScore(toy3b, tilt);
+    for (const real of [ds3, cf35, dseaq, glm]) {
+      assert.ok(overallScore(real, tilt) > toyScore, `${real.run_id} should beat toy-3b on ${tilt}`);
+    }
+  }
+
+  // Quality tilt still penalizes ultra-slow 4 tok/s runs below interactive frontier models.
+  assert.ok(overallScore(glm, "quality") > overallScore(slow405b, "quality"));
+});
+
+test("ranking: missing, zero, legacy partial, and hostile metrics never produce NaN or Infinity", () => {
+  assert.equal(overallScore(makeRun("no-q", { c1_draftable_toks: 80, c4_agg_toks: 200, ttft_ms_p50: 50, quality_score: null })), null);
+  assert.equal(overallScore(makeRun("zero-q", { c1_draftable_toks: 80, quality_score: 0 })), null);
+  assert.equal(overallScore(makeRun("neg-q", { c1_draftable_toks: 80, quality_score: -10 })), null);
+  assert.equal(overallScore(makeRun("nan-q", { c1_draftable_toks: 80, quality_score: Number.NaN })), null);
+  assert.equal(overallScore(makeRun("no-speed", { c1_draftable_toks: 0, quality_score: 90 })), null);
+
+  // Legacy run without c1_adv, c8, or ttft still computes a finite score cleanly.
+  const legacy = makeRun("legacy", { c1_draftable_toks: 100, c4_agg_toks: 200, quality_score: 80 });
+  const score = overallScore(legacy, "balanced");
+  assert.ok(typeof score === "number" && Number.isFinite(score) && score > 0);
+
+  // Quality above 100 is clamped to 100.
+  const clamped = makeRun("over100", { c1_draftable_toks: 100, c1_adversarial_toks: 100, c4_agg_toks: 200, c8_agg_toks: 400, ttft_ms_p50: 0, quality_score: 150 });
+  assert.ok(Math.abs(overallScore(clamped, "balanced") - 100) < 1e-9);
+});
+
+test("ranking: Pareto frontierIds matches Speed vs Tool-Eval non-dominance and respects cert level", () => {
+  const ds3 = makeRun("ds-3bpw", { c1_draftable_toks: 88.38, quality_score: 87.0 });
+  const cf35 = makeRun("cf-35b", { c1_draftable_toks: 69.51, quality_score: 87.0 });
+  const dseaq = makeRun("ds-eaq", { c1_draftable_toks: 84.4, quality_score: 82.0 });
+  const glm = makeRun("glm-m1e", { c1_draftable_toks: 69.67, quality_score: 91.0 });
+  const unrankedSuper = makeRun("unranked", { c1_draftable_toks: 999, quality_score: 99.0 }, { cert_level: "submitted" });
+  const missingQ = makeRun("missing-q", { c1_draftable_toks: 500, quality_score: null });
+
+  // Unranked Submitted runs cannot knock ranked runs off the frontier.
+  const f = frontierIds([ds3, cf35, dseaq, glm, unrankedSuper, missingQ]);
+  assert.deepEqual([...f].sort(), ["ds-3bpw", "glm-m1e"]);
+
+  // Exact ties at the frontier are both retained.
+  const twin = makeRun("glm-twin", { c1_draftable_toks: 69.67, quality_score: 91.0 });
+  assert.deepEqual([...frontierIds([ds3, glm, twin])].sort(), ["ds-3bpw", "glm-m1e", "glm-twin"]);
+
+  // Fewer than 2 comparable runs with both C1 and Tool-Eval produces no frontier badge.
+  assert.deepEqual([...frontierIds([ds3, missingQ])], []);
+});
+
+test("ranking: overallNoise and rankOverallWithTies assign honest competition ranks", () => {
+  const a = makeRun(
+    "a",
+    { c1_draftable_toks: 100, c1_adversarial_toks: 100, c4_agg_toks: 200, c8_agg_toks: 400, ttft_ms_p50: 100, quality_score: 90 },
+    { repeat_values: { c1_draftable_toks: [99, 100, 101] } },
+  );
+  const b = makeRun(
+    "b",
+    { c1_draftable_toks: 99, c1_adversarial_toks: 99, c4_agg_toks: 198, c8_agg_toks: 396, ttft_ms_p50: 100, quality_score: 90 },
+    { repeat_values: { c1_draftable_toks: [98, 99, 100] } },
+  );
+  const c = makeRun(
+    "c",
+    { c1_draftable_toks: 60, c1_adversarial_toks: 60, c4_agg_toks: 120, c8_agg_toks: 240, ttft_ms_p50: 200, quality_score: 80 },
+    { repeat_values: { c1_draftable_toks: [59, 60, 61] } },
+  );
+  assert.equal(tiedOverall(a, b, "balanced"), true);
+  assert.equal(tiedOverall(a, c, "balanced"), false);
+  assert.deepEqual(rankOverallWithTies([a, b, c], "balanced"), [
+    { rank: 1, tied: true },
+    { rank: 1, tied: true },
+    { rank: 3, tied: false },
+  ]);
+
+  const noisy = makeRun("noisy", { c1_draftable_toks: 100, quality_score: 90 }, { repeat_values: { c1_draftable_toks: [90, 100, 110] } });
+  assert.ok(overallNoise(noisy, "speed") > overallNoise(noisy, "quality"));
+});
+
+test("ranking: URL parsers sanitize tilt and minq strictly", () => {
+  assert.equal(parseTilt("speed"), "speed");
+  assert.equal(parseTilt("balanced"), "balanced");
+  assert.equal(parseTilt("quality"), "quality");
+  assert.equal(parseTilt("invalid"), "balanced");
+  assert.equal(parseTilt(null), "balanced");
+
+  assert.equal(parseMinQuality("70"), 70);
+  assert.equal(parseMinQuality("80"), 80);
+  assert.equal(parseMinQuality("85"), 85);
+  assert.equal(parseMinQuality("99"), 0);
+  assert.equal(parseMinQuality("NaN"), 0);
+  assert.equal(parseMinQuality(undefined), 0);
 });

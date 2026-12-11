@@ -10,6 +10,7 @@ import { getRuns } from "@/lib/data";
 import { modelName, num } from "@/lib/format";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
+import { overallScore } from "@/lib/ranking";
 import { SITE } from "@/lib/site";
 import { delta } from "@/lib/stats";
 import type { Run } from "@/lib/types";
@@ -29,7 +30,9 @@ type Metric = {
 };
 
 const METRICS: Metric[] = [
+  { id: "overall", label: "Overall (Balanced)", short: "Overall", get: (r) => overallScore(r, "balanced"), digits: 1, better: "desc", unit: "" },
   { id: "c1", label: "C1 decode", short: "C1 tok/s", get: (r) => r.metrics.c1_draftable_toks, better: "desc", unit: "tok/s", hero: true },
+  { id: "c1_adv", label: "C1 adversarial", short: "C1 adv", get: (r) => r.metrics.c1_adversarial_toks, better: "desc", unit: "tok/s" },
   { id: "c4", label: "C4 aggregate estimate", short: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s", hero: true },
   { id: "c8", label: "C8 aggregate estimate", short: "C8 tok/s", get: (r) => r.metrics.c8_agg_toks, better: "desc", unit: "tok/s" },
   { id: "ttft", label: "TTFT p50", short: "TTFT ms", get: (r) => r.metrics.ttft_ms_p50, better: "asc", unit: "ms", hero: true },

@@ -46,7 +46,7 @@ export default async function Home() {
               <Icon name="upload" size={16} />
               Submit the first run
             </Link>
-            <Link href="/standard" className="btn-secondary">How ranking works</Link>
+            <Link href="/standard#ranking" className="btn-secondary">How ranking works</Link>
             {submittedCount > 0 ? (
               <Link href="/submit#status" className="btn-ghost text-sm">
                 Track submissions
