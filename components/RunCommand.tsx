@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { UVX } from "@/lib/site";
 import { Command } from "./Command";
-import { QUANT_RE, REPO_RE, SHA40_RE, commandValuesOk, shellQuote } from "@/lib/rowcheck";
+import { QUANT_RE, REPO_RE, SHA40_RE, commandValuesOk, ENGINES, portableCommandValue, shellQuote } from "@/lib/rowcheck";
 
 export type RunFields = {
   baseUrl: string;
@@ -25,15 +25,14 @@ type Field = {
 };
 
 const FIELDS: Field[] = [
-  { key: "baseUrl", flag: "--base-url", label: "Engine URL", placeholder: "http://localhost:8000", tokenPlaceholder: "<engine-url>", hint: "OpenAI-compatible endpoint" },
+  { key: "baseUrl", flag: "--base-url", label: "Engine URL", placeholder: "http://localhost:8000", tokenPlaceholder: "<engine-url>", hint: "optional; auto-detects local server", optional: true },
   { key: "modelRepo", flag: "--model-repo", label: "Model repo", placeholder: "Qwen/Qwen3-32B", tokenPlaceholder: "<model-repo>" },
   { key: "revision", flag: "--revision", label: "Revision", placeholder: "auto-resolved from HF HEAD", tokenPlaceholder: "<40-char-revision>", hint: "optional 40-char SHA", optional: true },
   { key: "engine", flag: "--engine", label: "Engine", placeholder: "vllm", tokenPlaceholder: "<engine>" },
   { key: "quant", flag: "--quant", label: "Quant", placeholder: "Q4_K_M", tokenPlaceholder: "<quant>" },
-  { key: "cooling", flag: "--cooling", label: "Cooling", placeholder: "stock air", tokenPlaceholder: "<cooling>", hint: "required for Check #6", optional: true },
+  { key: "cooling", flag: "--cooling", label: "Cooling", placeholder: "stock air", tokenPlaceholder: "<cooling>", hint: "required for an explicit submission" },
 ];
 
-const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other"];
 const QUANT_PRESETS = ["BF16", "FP8", "Q8_0", "Q4_K_M", "EXL3-3.0bpw", "AWQ-4bit"];
 
 export function buildRunCommand(values: RunFields, submit: boolean, extra: string[] = []) {
@@ -43,17 +42,18 @@ export function buildRunCommand(values: RunFields, submit: boolean, extra: strin
     if (f.key === "cooling" && !submit && !values.cooling.trim()) continue;
     const v = values[f.key].trim();
     if (f.optional && !v) continue;
-    lines.push("  " + f.flag + " " + (v ? shellQuote(v) : shellQuote(f.tokenPlaceholder)));
+    lines.push("  " + f.flag + " " + (portableCommandValue(v) ?? shellQuote(f.tokenPlaceholder)));
   }
-  return [head, ...lines, ...extra.map((e) => "  " + e)].join(" \\\n");
+  return [head, ...lines, ...extra.map((e) => "  " + e)].join(" ");
 }
 
 function fieldError(key: keyof RunFields, value: string): string | null {
   const v = value.trim();
   if (!v) return null;
+  if (!portableCommandValue(v)) return "Use plain text without shell punctuation, or leave the field blank if optional.";
   if (key === "modelRepo" && !REPO_RE.test(v)) return "Use org/model format (letters, digits, dot, dash, underscore).";
   if (key === "revision" && !SHA40_RE.test(v)) return "Leave blank to auto-resolve HEAD, or enter a 40-character hex commit SHA.";
-  if (key === "quant" && !QUANT_RE.test(v)) return "Use letters, digits, dot, dash, underscore, or plus (no spaces).";
+  if (key === "quant" && !QUANT_RE.test(v)) return "Use 1–32 letters, digits, dots, dashes, underscores, or plus signs (no spaces).";
   return null;
 }
 
@@ -87,7 +87,7 @@ export function RunCommand({
   const visibleFields = submit ? FIELDS : FIELDS.filter((f) => f.key !== "cooling");
   const missing = visibleFields.filter((f) => !f.optional && !values[f.key].trim());
   const revTrim = values.revision.trim();
-  const ok = commandValuesOk({
+  const ok = !visibleFields.some((f) => fieldError(f.key, values[f.key])) && commandValuesOk({
     modelRepo: values.modelRepo.trim(),
     revision: revTrim,
     engine: values.engine.trim(),
