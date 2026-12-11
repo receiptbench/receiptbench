@@ -161,7 +161,7 @@ kbd,
 }
 
 :focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--gold-text);
   outline-offset: 2px;
 }
 
@@ -379,31 +379,23 @@ kbd,
   }
   .table-scroll {
     position: relative;
-    overflow-x: auto;
+    overflow: clip;
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--panel);
   }
   .table-scroll[data-overflow="true"] {
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+    overflow: auto;
+    max-height: min(75dvh, 720px);
   }
-  .head-stick {
+  .lb-table thead th {
     position: sticky;
     top: var(--filterbar-h);
-    z-index: 15;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-bottom: 0;
-    border-radius: 12px 12px 0 0;
+    z-index: 4;
     background: var(--panel);
   }
-  .head-stick[data-overflow="true"] {
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
-  }
-  .head-stick table { width: max-content; min-width: 100%; }
-  .table-scroll { border-top: 0; border-radius: 0 0 12px 12px; }
+  .table-scroll[data-overflow="true"] thead th { top: 0; }
+  .lb-table thead :is(.pin-1, .pin-2, .pin-3) { z-index: 6; }
   .pin-1, .pin-2 {
     position: sticky;
     left: 0;
@@ -411,15 +403,12 @@ kbd,
     background: var(--panel);
   }
   .pin-2 { left: 56px; }
-  .clone-pin { position: relative; left: auto; z-index: 2; }
-  .sr-only-head { visibility: collapse; }
-  th.pin-1, th.pin-2 { z-index: 6; }
   .lb-row { position: relative; }
   .lb-row:hover td, .lb-row:hover th, .lb-row:focus-within td, .lb-row:focus-within th { background: var(--panel2); }
   .lb-row:hover .pin-1 { box-shadow: inset 2px 0 0 var(--gold); }
   .row-link::after { content: ""; position: absolute; inset: 0; }
   .row-link:focus-visible { outline: none; }
-  .lb-row:has(.row-link:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .lb-row:has(.row-link:focus-visible) { outline: 2px solid var(--gold-text); outline-offset: -2px; }
   .sort-btn {
     display: inline-flex;
     min-height: 44px;
@@ -511,8 +500,6 @@ kbd,
     background: var(--panel);
   }
   .pin-1, .pin-2 { background: var(--panel); }
-  .clone-pin { position: relative; left: auto; z-index: 3; background: var(--panel); }
-  th.pin-3 { z-index: 6; }
   .pin-3::after {
     content: "";
     position: absolute;
@@ -555,7 +542,7 @@ kbd,
     .podium-card:hover { transform: translateY(-3px); }
   }
   .podium-link::after { content: ""; position: absolute; inset: 0; }
-  .podium-card:has(.podium-link:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .podium-card:has(.podium-link:focus-visible) { outline: 2px solid var(--gold-text); outline-offset: 2px; }
   .podium-link:focus-visible { outline: none; }
   .podium-empty {
     border: 1px dashed var(--line-strong);
@@ -794,7 +781,7 @@ kbd,
   }
   .sort-face-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sort-ctl select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-  .sort-ctl:focus-within .sort-face { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .sort-ctl:focus-within .sort-face { outline: 2px solid var(--gold-text); outline-offset: 2px; }
   .sort-ctl:hover .sort-face { border-color: var(--muted); }
 
   .popover { width: 280px; }
@@ -819,7 +806,6 @@ kbd,
   /* Tooltip */
   .tip { position: relative; display: inline-flex; }
   .tip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--muted); flex: none; }
-  .tip-spacer { display: inline-block; width: 20px; height: 20px; flex: none; }
   .tip-btn:hover { color: var(--ink); }
   .tip-body {
     position: absolute; top: calc(100% + 6px); right: -8px; z-index: 30; width: max-content; max-width: 240px;
@@ -828,9 +814,15 @@ kbd,
     visibility: hidden; opacity: 0; transition: opacity 120ms; pointer-events: none;
   }
   .tip:hover .tip-body, .tip:focus-within .tip-body { visibility: visible; opacity: 1; }
-  .head-stick { overflow: visible; }
-  .head-stick > div { overflow: hidden; border-radius: 12px 12px 0 0; }
-  .head-stick:has(.tip:hover, .tip:focus-within) > div { overflow: visible; }
+  .tip-floating:popover-open {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .tip-floating::before { content: ""; position: absolute; inset: -7px 0; z-index: -1; }
 
   /* Table folding 1024 to 1234: Engine and Quant become a subline under Model */
   .fold-sub { display: none; font-size: 14px; color: var(--muted); }
@@ -1048,21 +1040,20 @@ kbd,
   @media (pointer: coarse) { .social-btn { width: 44px; height: 44px; } .social-pill { min-height: 44px; } }
 
   /* Receipt Inspector slide-over drawer */
-  .drawer-backdrop {
+  .drawer::backdrop { background: rgb(0 0 0 / 0.65); }
+  .drawer[open] {
     position: fixed;
-    inset: 0;
-    z-index: 50;
+    inset: 0 0 0 auto;
     display: flex;
-    justify-content: flex-end;
-    background: rgb(0 0 0 / 0.65);
-  }
-  .drawer {
-    display: flex;
+    max-width: none;
+    max-height: none;
+    margin: 0;
     width: min(100%, 560px);
     height: 100dvh;
     flex-direction: column;
     border-left: 1px solid var(--line-strong);
     background: var(--panel);
+    color: var(--ink);
     box-shadow: var(--shadow);
   }
   .drawer-head {
@@ -1337,10 +1328,8 @@ kbd,
 }
 /* S3: meta row wraps with gaps (no "·"), social links stay left aligned */
 .trust { gap: 6px 16px; }
-.trust-pins { gap: 0 16px; }
 .trust-pin-list { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
 .trust-pin-list > svg { flex: none; }
-.trust-pins > svg { margin-right: 8px; }
 .trust-social { margin-left: 0; }
 /* S3 nit: the About link is plain inline text, so it keeps the paragraph's line spacing; the 44px tap area comes from a pseudo element */
 .why-more { position: relative; display: inline; line-height: inherit; white-space: nowrap; }
@@ -1363,7 +1352,7 @@ kbd,
 @media (max-width: 1365px) {
   .fbar-d .ctl-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 }
-/* N2: reserve column widths so the sticky header clone and the body table match from first paint (font swap no longer moves columns) */
+/* Reserve column widths so sorting and filtering keep the table stable. */
 @media (min-width: 1024px) {
   .lb-table:not(.lb-dense) { table-layout: fixed; }
   .lb-table:not(.lb-dense) .c-rank { width: 56px; }
@@ -1382,6 +1371,11 @@ kbd,
   .lb-table:not(.lb-dense) .c-metric { width: 9.8%; }
   .lb-table:not(.lb-dense) .c-compare { width: 13.5%; }
 }
+@media (min-width: 1024px) and (max-width: 1120px) {
+  .lb-table:not(.lb-dense) .th-metric { padding-inline: 4px; }
+  .lb-table:not(.lb-dense) .th-metric > span, .lb-table:not(.lb-dense) .sort-btn { gap: 2px; }
+  .lb-table:not(.lb-dense) .sort-btn svg { width: 12px; height: 12px; }
+}
 @media (min-width: 1235px) {
   .lb-table:not(.lb-dense) .c-model { width: 19%; }
   .lb-table:not(.lb-dense) .c-cert { width: 10%; }
@@ -1392,10 +1386,7 @@ kbd,
 }
 /* S3: phones and tablets. Harness pins flow inline with the other meta items; rows are 32px visually, the 44px tap area is a pseudo element */
 @media (max-width: 1023px) {
-  .trust { row-gap: 2px; column-gap: 16px; padding-block: 2px; }
-  .trust-pins { display: contents; }
-  .trust { column-gap: 12px; }
-  .trust-pins > svg { margin-right: -4px; align-self: center; }
+  .trust { row-gap: 2px; column-gap: 12px; padding-block: 2px; }
   .trust > span, .trust > a { min-height: 32px; }
   .trust a, .trust a.prose-link.font-mono { position: relative; min-height: 32px; }
   .trust a::after { content: ""; position: absolute; inset: -6px 0; }
@@ -1423,6 +1414,13 @@ kbd,
 /* post-launch: at 360 the two pinned harness links stacked; 13px lets them share one line with an 8px gap */
 @media (max-width: 389px) {
   .trust-pin-list { font-size: 13px; }
+}
+@media (max-width: 359px) {
+  .fbar-m { gap: 6px; }
+  .fbar-m .run-count { min-width: 0; font-size: 12px; }
+  .fbar-m .sort-m { width: 116px; }
+  .fbar-m .sort-unit { display: none; }
+  .footer-group:last-child > span { white-space: normal; display: block; }
 }
 /* S3: keep the About link inline on touch screens too (the 44px tap area is the ::after box) */
 [aria-labelledby="why-h"] a.why-more { display: inline; min-height: 0; line-height: inherit; }

@@ -14,6 +14,7 @@ import { Icon } from "./Icon";
 import { ModelLabel } from "./ModelLabel";
 import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
+import { Tip } from "./Tip";
 
 type Key = "q" | "hw" | "engine" | "quant" | "cert" | "sort" | "dir" | "view";
 type State = { q: string; hw: string[]; engine: string[]; quant: string[]; cert: string; sort: SortKey; dir: "asc" | "desc"; view: "table" | "chart" };
@@ -45,14 +46,14 @@ const CERTS = [
 
 const SORTS: { key: SortKey; label: string; short: string; unit: string; field: MetricField; best: "asc" | "desc"; tip: string }[] = [
   { key: "c1", label: "C1 tok/s", short: "C1", unit: "tok/s", field: "c1_draftable_toks", best: "desc", tip: "C1: single-user speed on the draftable workload (text that speculative decoding can guess), tokens per second, higher is better. See C1 adversarial for the hard case" },
-  { key: "c4", label: "C4 tok/s", short: "C4", unit: "tok/s", field: "c4_agg_toks", best: "desc", tip: "C4: total speed with 4 users at once, tokens per second, higher is better" },
+  { key: "c4", label: "C4 tok/s", short: "C4", unit: "tok/s", field: "c4_agg_toks", best: "desc", tip: "Estimated throughput for 4 concurrent users: median per-stream speed from API usage × 4. Older runs may use total tokens over the measurement window." },
   { key: "ttft", label: "TTFT ms", short: "TTFT", unit: "ms", field: "ttft_ms_p50", best: "asc", tip: "TTFT: time to first token, median, milliseconds, lower is better" },
-  { key: "quality", label: "Tool-Eval", short: "Tool-Eval", unit: "pts", field: "quality_score", best: "desc", tip: "Tool-Eval (self-reported): tool-eval-bench Hard Mode score from the submitter's own bundle, not re-run by us, higher is better" },
+  { key: "quality", label: "Tool-Eval", short: "Tool-Eval", unit: "pts", field: "quality_score", best: "desc", tip: "Hard Mode score from the submitter’s harness reports. Verified receipts also have independent reruns." },
 ];
 
 const EXTRA: { label: string; field: MetricField; tip: string }[] = [
   { label: "C1 adversarial", field: "c1_adversarial_toks", tip: "C1 adversarial: single-user speed on text that defeats speculative decoding, higher is better" },
-  { label: "C8 tok/s", field: "c8_agg_toks", tip: "C8: total speed with 8 users at once, tokens per second, higher is better" },
+  { label: "C8 tok/s", field: "c8_agg_toks", tip: "Estimated throughput for 8 concurrent users: median per-stream speed from API usage × 8. Older runs may use total tokens over the measurement window." },
 ];
 
 const DEFAULTS: Record<Key, string> = { q: "", hw: "", engine: "", quant: "", cert: "valid", sort: "c1", dir: "desc", view: "table" };
@@ -265,18 +266,6 @@ function SortControl({ className, state, set, id }: { className?: string; state:
   );
 }
 
-function Tip({ text, label }: { text: string; label: string }) {
-  const id = useId();
-  return (
-    <span className="tip">
-      <button type="button" className="tip-btn" aria-label={"About " + label} aria-describedby={id}>
-        <Icon name="info" size={14} />
-      </button>
-      <span role="tooltip" id={id} className="tip-body">{text}</span>
-    </span>
-  );
-}
-
 function Cols({ moreMetrics }: { moreMetrics: boolean }) {
   return (
     <colgroup>
@@ -292,20 +281,20 @@ function Cols({ moreMetrics }: { moreMetrics: boolean }) {
   );
 }
 
-function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: boolean; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
+function HeadRow({ moreMetrics, state, onSort }: { moreMetrics: boolean; state: State; onSort: (k: SortKey) => void }) {
   return (
     <tr>
-      <th scope="col" className={"th pin-1 w-14" + (clone ? " clone-pin" : "")}>Rank</th>
-      <th scope="col" className={"th pin-2" + (clone ? " clone-pin" : "")}>Model <span className="sr-only">(declared by the submitter)</span></th>
-      <th scope="col" className={"th pin-3" + (clone ? " clone-pin" : "")}>Cert</th>
+      <th scope="col" className="th pin-1 w-14">Rank</th>
+      <th scope="col" className="th pin-2">Model <span className="sr-only">(declared by the submitter)</span></th>
+      <th scope="col" className="th pin-3">Cert</th>
       <th scope="col" className="th">Hardware</th>
       <th scope="col" className="th col-wide">Engine</th>
-      {SORTS.map((s) => <SortHeader key={s.key} k={s.key} label={s.label} tip={s.tip} state={state} onSort={onSort} clone={clone} />)}
+      {SORTS.map((s) => <SortHeader key={s.key} k={s.key} label={s.label} tip={s.tip} state={state} onSort={onSort} />)}
       {moreMetrics ? EXTRA.map((x) => (
         <th key={x.field} scope="col" className="th th-metric text-right">
           <span className="inline-flex items-center justify-end gap-1">
             {x.label}
-            {clone ? <Tip text={x.tip} label={x.label} /> : <span className="tip-spacer" aria-hidden="true" />}
+            <Tip text={x.tip} label={x.label} floating />
           </span>
         </th>
       )) : null}
@@ -314,33 +303,24 @@ function HeadRow({ moreMetrics, state, onSort, clone = false }: { moreMetrics: b
   );
 }
 
-function SortHeader({ k, label, tip, state, onSort, clone = false }: { k: SortKey; label: string; tip: string; state: State; onSort: (k: SortKey) => void; clone?: boolean }) {
+function SortHeader({ k, label, tip, state, onSort }: { k: SortKey; label: string; tip: string; state: State; onSort: (k: SortKey) => void }) {
   return (
-    <th scope="col" aria-sort={state.sort === k ? (state.dir === "asc" ? "ascending" : "descending") : "none"} className="th th-metric text-right">
+    <th scope="col" aria-sort={state.sort === k ? (state.dir === "asc" ? "ascending" : "descending") : undefined} className="th th-metric text-right">
       <span className="inline-flex items-center justify-end gap-1">
-        <button type="button" tabIndex={clone ? -1 : undefined} className="sort-btn" data-sorted={state.sort === k} onClick={() => onSort(k)}>
+        <button type="button" className="sort-btn" data-sorted={state.sort === k} onClick={() => onSort(k)}>
           {label}
           <Icon name={state.sort === k && state.dir === "asc" ? "chevron-up" : "chevron-down"} className={state.sort === k ? "" : "opacity-40"} />
         </button>
-        {clone ? <Tip text={tip} label={label} /> : <span className="tip-spacer" aria-hidden="true" />}
+        <Tip text={tip} label={label} floating />
       </span>
     </th>
   );
 }
 
-type MedalPlace = 1 | 2 | 3 | null;
-const PLACE_WORDS = ["1st", "2nd", "3rd"];
-
-/** Rank column only: gold, silver and bronze outlines on the top 3. */
-function Medal({ m, children }: { m: MedalPlace; children: React.ReactNode }) {
-  if (!m) return <>{children}</>;
-  return <span className={"medal medal-" + m}>{children}<span className="sr-only">{" (" + PLACE_WORDS[m - 1] + " on this sort)"}</span></span>;
-}
-
-/** Every other metric column: a small gold crown on the single best value. */
+/** Every other metric column highlights its best measured value without assigning rank. */
 function Best({ on, children }: { on: boolean; children: React.ReactNode }) {
   if (!on) return <>{children}</>;
-  return <span className="best"><Icon name="crown" size={12} className="best-icon" />{children}<span className="sr-only"> (best in this column)</span></span>;
+  return <span className="best"><Icon name="crown" size={12} className="best-icon" />{children}<span className="sr-only"> (best measured value in this column)</span></span>;
 }
 
 function Value({ v, digits = 0 }: { v: number | null | undefined; digits?: number }) {
@@ -362,8 +342,6 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const mSearchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
-  const headRef = useRef<HTMLDivElement>(null);
-  const headInnerRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const tableSlotRef = useRef<HTMLDivElement>(null);
@@ -448,6 +426,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement;
+      if (e.defaultPrevented || t.closest("dialog[open]")) return;
       if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable) {
         e.preventDefault();
         if (window.matchMedia("(min-width: 1024px)").matches) searchRef.current?.focus();
@@ -463,68 +442,24 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   }, [searchOpen]);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const update = () => setOverflow(el.scrollWidth > el.clientWidth + 1);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [moreMetrics, state]);
-
-  // Sticky header clone: copy widths from the real table and follow its horizontal scroll.
-  useEffect(() => {
     const scroller = scrollRef.current;
     const table = tableRef.current;
-    const inner = headInnerRef.current;
-    if (!scroller || !table || !inner || !headRef.current) return;
-    const cloneTable = inner.querySelector("table");
-    const source = [...table.querySelectorAll<HTMLElement>("thead th")];
-    const target = [...inner.querySelectorAll<HTMLElement>("thead th")];
-    // Columns never get narrower while you filter at one width, so cells don't slide sideways.
-    const lockKey = window.innerWidth + ":" + moreMetrics;
-    if (table.dataset.lock !== lockKey) {
-      source.forEach((th) => (th.style.minWidth = ""));
-      table.dataset.lock = lockKey;
-    }
-    const syncWidths = () => {
-      source.forEach((th) => {
-        const w = th.getBoundingClientRect().width;
-        if (w > (parseFloat(th.style.minWidth) || 0)) th.style.minWidth = w + "px";
-      });
-      source.forEach((th, i) => {
-        const w = th.getBoundingClientRect().width + "px";
-        if (target[i]) {
-          target[i].style.width = w;
-          target[i].style.minWidth = w;
-          target[i].style.maxWidth = w;
-        }
-      });
-      if (cloneTable) cloneTable.style.width = table.getBoundingClientRect().width + "px";
-      const p1 = table.querySelector<HTMLElement>("tbody .pin-1");
-      const p2 = table.querySelector<HTMLElement>("tbody .pin-2");
-      if (p1 && p2) document.documentElement.style.setProperty("--pin-3-left", p1.getBoundingClientRect().width + p2.getBoundingClientRect().width + "px");
+    if (!scroller || !table) return;
+    const pins = Array.from(table.querySelectorAll("thead .pin-1, thead .pin-2"));
+    const update = () => {
+      const overflowing = scroller.scrollWidth > scroller.clientWidth + 1;
+      setOverflow(overflowing);
+      if (overflowing) {
+        const width = pins.reduce((total, cell) => total + cell.getBoundingClientRect().width, 0);
+        table.style.setProperty("--pin-3-left", width + "px");
+      }
     };
-    const syncX = () => {
-      const x = scroller.scrollLeft;
-      inner.style.transform = "translateX(" + -x + "px)";
-      inner.querySelectorAll<HTMLElement>(".clone-pin").forEach((c) => {
-        c.style.transform = "translateX(" + x + "px)";
-      });
-    };
-    const all = () => {
-      syncWidths();
-      syncX();
-    };
-    all();
-    scroller.addEventListener("scroll", syncX, { passive: true });
-    const ro = new ResizeObserver(all);
-    ro.observe(table);
+    update();
+    const ro = new ResizeObserver(update);
     ro.observe(scroller);
-    return () => {
-      scroller.removeEventListener("scroll", syncX);
-      ro.disconnect();
-    };
+    ro.observe(table);
+    pins.forEach((cell) => ro.observe(cell));
+    return () => ro.disconnect();
   }, [moreMetrics, state]);
 
   useEffect(() => {
@@ -596,23 +531,10 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const better = (f: MetricField): "asc" | "desc" => (f === "ttft_ms_p50" ? "asc" : "desc");
   const rankedRows = useMemo(() => rows.filter((r) => isRanked(r.cert_level)), [rows]);
   const rankMap = useMemo(() => {
-    const computed = rankWithTies(rankedRows, sortDef.field);
-    const m = new Map<string, { rank: number; tied: boolean }>();
-    rankedRows.forEach((r, i) => m.set(r.run_id, computed[i]));
-    return m;
+    const measured = rankedRows.filter((r) => typeof r.metrics[sortDef.field] === "number");
+    const ranks = rankWithTies(measured, sortDef.field);
+    return new Map(measured.map((r, i) => [r.run_id, ranks[i]]));
   }, [rankedRows, sortDef.field]);
-
-  // Top 3 places on the column that decides rank (ranked runs only).
-  const placeOf = useMemo(() => {
-    const m = new Map<string, MedalPlace>();
-    const vals = [...new Set(rankedRows.map((r) => r.metrics[sortDef.field]).filter((v): v is number => typeof v === "number"))].sort((a, b) => (sortDef.best === "asc" ? a - b : b - a));
-    for (const r of rankedRows) {
-      const v = r.metrics[sortDef.field];
-      const i = typeof v === "number" ? vals.indexOf(v) : -1;
-      m.set(r.run_id, i >= 0 && i < 3 ? ((i + 1) as MedalPlace) : null);
-    }
-    return m;
-  }, [rankedRows, sortDef]);
   // Single best value in every other column (ranked runs only).
   const bestOf = useMemo(() => {
     const out = new Map<MetricField, number | null>();
@@ -625,7 +547,12 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const cell = (r: Run, f: MetricField, digits = 0) => {
     const v = r.metrics[f];
     if (!isRanked(r.cert_level)) return <Value v={v} digits={digits} />;
-    if (f === sortDef.field) return <Medal m={placeOf.get(r.run_id) ?? null}><Value v={v} digits={digits} /></Medal>;
+    if (f === sortDef.field) {
+      const rank = rankMap.get(r.run_id)?.rank;
+      return rank && rank <= 3
+        ? <span className={"medal medal-" + rank}><Value v={v} digits={digits} /></span>
+        : <Value v={v} digits={digits} />;
+    }
     return <Best on={typeof v === "number" && bestOf.get(f) === v}><Value v={v} digits={digits} /></Best>;
   };
 
@@ -714,7 +641,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           {submittedCount > 0 ? (
             <Link href="/submit#status" className="ctl h-10 px-3 text-sm">
               <Icon name="upload" size={14} />
-              <span>In review</span>
+              <span>Legacy unranked</span>
               <span className="quickpick-count">{submittedCount}</span>
             </Link>
           ) : null}
@@ -799,7 +726,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
               {activeCount ? <button type="button" className="btn-secondary" onClick={clearAll}>Clear all</button> : null}
               {submittedCount > 0 ? (
                 <Link href="/submit#status" className="btn-ghost text-sm">
-                  {submittedCount} {submittedCount === 1 ? "submission" : "submissions"} waiting review
+                  {submittedCount} legacy unranked {submittedCount === 1 ? "receipt" : "receipts"}
                 </Link>
               ) : null}
             </div>
@@ -850,22 +777,12 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
             </div>
 
             <div className="hidden lg:block">
-              <div ref={headRef} className="head-stick" data-overflow={overflow}>
-                <div ref={headInnerRef}>
-                  <table className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
-                    <Cols moreMetrics={moreMetrics} />
-                    <thead>
-                      <HeadRow clone moreMetrics={moreMetrics} state={state} onSort={sortBy} />
-                    </thead>
-                  </table>
-                </div>
-              </div>
               {overflow && <span className="scroll-chevron" aria-hidden="true"><Icon name="chevron-right" /></span>}
               <div ref={scrollRef} className="table-scroll" data-overflow={overflow} role="region" aria-labelledby={tableId} tabIndex={overflow ? 0 : undefined}>
                 <table ref={tableRef} className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
                   <Cols moreMetrics={moreMetrics} />
                   <caption id={tableId} className="sr-only">{countText}, ranked by {sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}</caption>
-                  <thead className="sr-only-head" aria-hidden="true">
+                  <thead>
                     <HeadRow moreMetrics={moreMetrics} state={state} onSort={sortBy} />
                   </thead>
                   <tbody className="num">
@@ -929,12 +846,12 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                 {moreMetrics ? "Hide 2 metrics" : "+2 metrics"}
                 <span className="sr-only">: C1 adversarial and C8</span>
               </button>
-              <p className="mt-3 text-sm text-muted">Model, hardware, engine and quant are declared by the submitter, and Tool-Eval is self-reported. A rank marked = is a tie: the gap is smaller than the runs&apos; own repeat spread.</p>
+              <p className="mt-3 text-sm text-muted">Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. Ties marked = fall within the runs&apos; repeat noise.</p>
             </div>
           </>
         )}
       </div>
-      <ReceiptDrawer run={inspected} datasetBase={datasetBase} onClose={() => setInspected(null)} />
+      <ReceiptDrawer key={inspected?.run_id} run={inspected} datasetBase={datasetBase} onClose={() => setInspected(null)} />
     </div>
   );
 }

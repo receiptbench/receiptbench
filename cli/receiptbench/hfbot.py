@@ -4,8 +4,8 @@ For every open pull request on a results dataset, oldest first:
   1. enforce limits: at most MAX_PRS_PER_RUN pull requests per run, at most MAX_OPEN_PER_AUTHOR open
      pull requests per author (newer extras are closed), skip a pull request after MAX_ERRORS
      consecutive errors on the same head,
-  2. look only at submissions/<run_id>.rbz files in the pull request head that are new or different
-     compared with main. Other paths in the pull request are never applied, because the bot never
+  2. look only at submissions/<run_id>.rbz files changed by the pull request and present in its head.
+     Other paths in the pull request are never applied, because the bot never
      merges the pull request: it commits the verified bundle bytes and an allowlisted row to main
      itself, then closes the pull request,
   3. before downloading, check the trusted bot marker against the file's blob id and the head, so a
@@ -16,8 +16,9 @@ For every open pull request on a results dataset, oldest first:
      already on main, that the raw data is not copied from an existing row, and that the declared
      model repo and revision exist on the Hub,
   5. commit to main with parent_commit = the main commit that was read, so a concurrent change makes
-     the commit fail instead of racing. The commit only adds bundle files,
-  6. close the pull request and comment the result.
+     the commit fail instead of racing. Retry against a new snapshot on a conflict. The same commit
+     publishes the signed bundle, ranks its row as Harness-valid, and records the first-use key,
+  6. comment the outcome and close the pull request. If feedback fails, reconcile it from the published row.
 
 Errors on one pull request are logged and the next one is processed. The process exits non-zero at
 the end if any pull request errored.
@@ -43,9 +44,11 @@ MAX_BYTES = 50 * 1024 * 1024
 MAX_PRS_PER_RUN = 20
 MAX_OPEN_PER_AUTHOR = 2
 MAX_ERRORS = 3
+MAX_COMMIT_ATTEMPTS = 3
+QUEUE_WARNING = timedelta(hours=1)
 MAX_FUTURE = timedelta(days=1)
 KEYS = "keys.json"
-SUBMISSION = re.compile(r"^submissions/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.rbz$")
+OBJECT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 MD_SPECIAL = "([\\\\" + chr(96) + "*_\\[\\]()#|!~{}+\\-.])"
 
 
@@ -64,9 +67,11 @@ def marker(blob, head, decision):
     return MARK + "blob:" + blob + " head:" + head + " decision:" + decision + " -->"
 
 
-def comment(report, name, outcome, blob="", head="", decision="rejected"):
-    level = report.level if report else "rejected"
+def comment(report, name, outcome, blob="", head="", decision="rejected", receipt_url=None):
+    level = report.level if report else decision
     lines = [marker(blob, head, decision), "**ReceiptBench bot: " + md(outcome) + "** for " + md(name) + " (checks: " + md(level) + ")", ""]
+    if receipt_url:
+        lines.extend(["[Open your receipt](" + receipt_url + ")", ""])
     for c in (report.checks if report else []):
         note = (" (" + md(c["note"]) + ")") if c["note"] and not c["ok"] else ""
         lines.append(("- [x] " if c["ok"] else "- [ ] ") + md(c["label"]) + note)
@@ -111,6 +116,10 @@ class KeysError(Exception):
     """A keys file exists but cannot be read. Fail closed."""
 
 
+class WriteConflict(Exception):
+    """A concurrent write invalidated the dataset snapshot."""
+
+
 def load_registry(path=None):
     """Maintainer-pinned keys from the repo: {"users": {"hf-username": ["key-id", ...]}}. Missing file: {}. Invalid: KeysError."""
     p = Path(path or os.environ.get("RECEIPTBENCH_KEYS") or "registry/keys.json")
@@ -126,12 +135,13 @@ def load_registry(path=None):
         raise KeysError("registry " + str(p) + " is unreadable: " + type(e).__name__)
 
 
-def load_tofu(api, dataset):
+def load_tofu(api, dataset, revision="main"):
     """Trust-on-first-use keys from the dataset. Missing file: {}. Invalid: KeysError (fail closed, N8)."""
-    if not api.file_exists(dataset, KEYS, repo_type="dataset"):
+    if not api.file_exists(dataset, KEYS, repo_type="dataset", revision=revision):
         return {}
+    path = api.hf_hub_download(dataset, KEYS, repo_type="dataset", revision=revision)
     try:
-        with open(api.hf_hub_download(dataset, KEYS, repo_type="dataset"), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError("keys.json must be an object")
@@ -199,12 +209,16 @@ def _csv_hashes(h):
     return {v for k, v in (h or {}).items() if isinstance(k, str) and k.endswith(".csv") and isinstance(v, str)}
 
 
+def _http_status(e):
+    return getattr(getattr(e, "response", None), "status_code", None) or getattr(e, "code", None)
+
+
 def is_transient_error(e):
     """True for errors that say nothing about the bundle: network trouble, timeouts, HTTP 429 and 5xx.
 
     Hugging Face's HTTP errors (HfHubHTTPError) are OSError subclasses, so an HTTP status decides first.
     """
-    status = getattr(getattr(e, "response", None), "status_code", None) or getattr(e, "code", None)
+    status = _http_status(e)
     if isinstance(status, int):
         return status == 429 or status >= 500
     if isinstance(e, (OSError, TimeoutError)):
@@ -223,7 +237,7 @@ def _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_ma
     try:
         return _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
     except Exception as e:
-        if is_transient_error(e):
+        if is_transient_error(e) or _http_status(e) in (401, 403):
             raise
         outcome = "not accepted, the bundle could not be checked (" + type(e).__name__ + ")"
         return False, [(("", head), comment(None, "pull request #" + str(pr.num), outcome, "", head, "rejected"))], []
@@ -302,24 +316,69 @@ def _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree,
             ok = False
             comments.append(((blob, head), comment(report, name, outcome, blob, head, "rejected")))
         else:
+            row["cert_level"] = report.level
+            row["submission_head"] = head
+            row["submission_blob"] = blob
             accepted.append({"name": name, "data": data, "row": row, "blob": blob})
-            comments.append(((blob, head), comment(report, name, "accepted as Submitted", blob, head, "accepted")))
+            comments.append(((blob, head), _published_comment(report, dataset, row, blob, head)))
     return ok, comments, accepted
+
+
+def _published_comment(report, dataset, row, blob, head):
+    name = row["bundle_path"]
+    run_id = row["run_id"]
+    if row.get("hidden"):
+        outcome, url = "the dataset contains this receipt, which is hidden from public rankings", None
+    elif dataset == hub.PROD:
+        outcome = ("published to the leaderboard as Harness-valid" if row.get("cert_level") in ("valid", "verified", "reference")
+                   else "accepted into the dataset as Submitted")
+        url = "https://receiptbench.dev/run/" + run_id
+    else:
+        outcome = "published on the " + dataset + " dataset"
+        url = "https://huggingface.co/datasets/" + dataset + "/blob/main/" + name
+    return comment(report, name, outcome, blob, head, "accepted", receipt_url=url)
+
+
+def _report_queue(dataset, prs, closed, feedback_pending, stats, dry_run, log):
+    still_open = [p for p in prs if p.num not in closed]
+    pending = [p for p in still_open if p.num not in feedback_pending]
+    oldest = min((p.created_at for p in pending if isinstance(getattr(p, "created_at", None), datetime)), default=None)
+    age = datetime.now(timezone.utc) - oldest if oldest else None
+    tracked = {
+        "dataset": dataset, "dry_run": dry_run, "open_at_start": len(prs),
+        "still_open": len(still_open), "awaiting_publication": len(pending), "feedback_pending": len(feedback_pending),
+        "published": stats["published"], "previously_published": stats["previously_published"], "errors": stats["errors"],
+    }
+    if age is not None:
+        tracked["oldest_open_minutes"] = max(0, int(age.total_seconds() // 60))
+        if age >= QUEUE_WARNING and not dry_run:
+            log(f"::warning::{dataset} has a submission open for {tracked['oldest_open_minutes']} minutes.")
+    log(json.dumps(tracked))
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        mode = " (dry run)" if dry_run else ""
+        oldest_line = f"- Oldest pending submission: {tracked['oldest_open_minutes']} minutes\n" if age is not None else ""
+        with open(summary_path, "a", encoding="utf-8") as f:
+            f.write(f"### `{dataset}`{mode}\n\n- Open at start: {len(prs)}\n- Still open: {len(still_open)}\n"
+                    f"- Awaiting publication: {len(pending)}\n- Published this pass: {stats['published']}\n"
+                    f"- Previously published: {stats['previously_published']}\n"
+                    f"- Published with feedback pending: {len(feedback_pending)}\n"
+                    f"- Processing errors: {stats['errors']}\n{oldest_line}\n")
 
 
 def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model_exists=None):
     hubmod = hub._hub()
     model_exists = model_exists or hub_model_exists
-    stats = {"errors": 0}
+    stats = {"errors": 0, "published": 0, "previously_published": 0}
     try:
         prs = list(api.get_repo_discussions(dataset, repo_type="dataset", discussion_type="pull_request", discussion_status="open"))
         bot = api.whoami().get("name", "")
         pinned = load_registry() if registry is None else registry
-        tofu = load_tofu(api, dataset)
     except Exception as e:
         log(json.dumps({"dataset": dataset, "error": "cannot start: " + type(e).__name__ + ": " + str(e)[:200]}))
         return [{"dataset": dataset, "errors": 1}]
     prs.sort(key=lambda p: p.num)
+    closed, feedback_pending = set(), set()
     per_author, kept = {}, []
     for pr in prs:
         a = _name(getattr(pr, "author", None)).lower()
@@ -329,7 +388,8 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
             if not dry_run:
                 try:
                     api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
-                                                 comment="Closed by the ReceiptBench bot: at most " + str(MAX_OPEN_PER_AUTHOR) + " open submission pull requests per author. Please combine them into one.")
+                                                 comment="Closed by the ReceiptBench bot: at most " + str(MAX_OPEN_PER_AUTHOR) + " open submission pull requests per author, with one bundle per PR. Close or correct your older PRs, then try again.")
+                    closed.add(pr.num)
                 except Exception as e:
                     stats["errors"] += 1
                     log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__}))
@@ -350,17 +410,35 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
             deferred += 1
             log(json.dumps({"dataset": dataset, "pr": pr.num, "deferred": "another pull request from this author was handled in this pass"}))
             continue
-        if author:
-            served.add(author)
         try:
-            action = _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists)
+            action = _process_pr(api, hubmod, dataset, pr, bot, pinned, dry_run, log, model_exists)
             actions.append(action)
+            if action.get("closed"):
+                closed.add(pr.num)
+            if action.get("feedback_pending"):
+                feedback_pending.add(pr.num)
+                stats["errors"] += 1
+            stats["published"] += bool(action.get("published"))
+            stats["previously_published"] += bool(action.get("previously_published"))
             attempted += 1
             if action.get("evaluated"):
+                if author:
+                    served.add(author)
                 evaluated += 1
         except Exception as e:
             stats["errors"] += 1
             log(json.dumps({"dataset": dataset, "pr": pr.num, "error": type(e).__name__ + ": " + str(e)[:200]}))
+            if isinstance(e, (KeysError, hub.DatasetRowsError)):
+                attempted += 1
+                log(json.dumps({"dataset": dataset, "pr": pr.num, "deferred": "dataset data invalid; strike count unchanged"}))
+                break
+            if isinstance(e, (WriteConflict, hub.DiscussionDiffError)):
+                attempted += 1
+                log(json.dumps({"dataset": dataset, "pr": pr.num, "deferred": "dataset changed or PR diff unavailable; strike count unchanged"}))
+                continue
+            if _http_status(e) in (401, 403):
+                log(json.dumps({"dataset": dataset, "pr": pr.num, "deferred": "bot lacks dataset access; strike count unchanged"}))
+                break
             if is_transient_error(e):
                 # A Hub or network hiccup says nothing about the bundle: no strike, no close. Defer this pull request
                 # (it stays open for the next scheduled run) and carry on with the rest of the pass.
@@ -369,9 +447,11 @@ def process_dataset(api, dataset, dry_run=False, log=print, registry=None, model
                 continue
             attempted += 1
             if not dry_run:
-                _record_error(api, dataset, pr, bot, log)
+                if _record_error(api, dataset, pr, bot, log):
+                    closed.add(pr.num)
     if deferred:
         log(json.dumps({"dataset": dataset, "deferred": deferred}))
+    _report_queue(dataset, prs, closed, feedback_pending, stats, dry_run, log)
     if stats["errors"]:
         t = stats.get("transient", 0)
         summary = {"dataset": dataset, "errors": stats["errors"], "transient": t}
@@ -393,45 +473,104 @@ def _record_error(api, dataset, pr, bot, log):
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
                                          comment="Closed by the ReceiptBench bot after " + str(n) + " internal errors in a row while processing this pull request. This does not mean your bundle was rejected; ask a maintainer to reopen it.")
             log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "errored " + str(n) + " times"}))
+            return True
     except Exception:
         pass
+    return False
 
 
-def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model_exists):
+def _process_pr(api, hubmod, dataset, pr, bot, pinned, dry_run, log, model_exists):
+    for attempt in range(1, MAX_COMMIT_ATTEMPTS + 1):
+        try:
+            return _process_pr_snapshot(api, hubmod, dataset, pr, bot, pinned, dry_run, log, model_exists)
+        except WriteConflict:
+            if attempt == MAX_COMMIT_ATTEMPTS:
+                raise
+            log(json.dumps({"dataset": dataset, "pr": pr.num, "retry": "dataset main changed", "attempt": attempt + 1}))
+
+
+def _finish_publication(api, dataset, pr, head, seen, comments, action, log):
+    action = dict(action)
+    try:
+        current_head = api.repo_info(dataset, repo_type="dataset", revision="refs/pr/" + str(pr.num)).sha
+        moved = current_head != head
+        suffix = "\n\nThis receipt is for the validated revision. Open a fresh submission PR for your latest changes." if moved else ""
+        for (blob, comment_head), body in comments:
+            if (blob, comment_head, "accepted") not in seen:
+                api.comment_discussion(dataset, pr.num, body + suffix, repo_type="dataset")
+        api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                     comment="Closed by the ReceiptBench bot after publication. See the result above.")
+        action["closed"] = True
+    except Exception as e:
+        action.update(feedback_pending=True, feedback_error=type(e).__name__)
+    log(json.dumps(action))
+    return action
+
+
+def _process_pr_snapshot(api, hubmod, dataset, pr, bot, pinned, dry_run, log, model_exists):
     rev = "refs/pr/" + str(pr.num)
     head = api.repo_info(dataset, repo_type="dataset", revision=rev).sha
     details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
+    if details.status != "open":
+        return {"dataset": dataset, "pr": pr.num, "skipped": "PR is no longer open", "evaluated": False, "closed": True}
     author = _name(getattr(pr, "author", None))
+    seen = trusted_markers(details, bot)
+    m_sha = main_sha(api, dataset)
+    main_tree = tree(api, dataset, m_sha)
+    pr_tree = tree(api, dataset, head)
+    rows_main = hub.load_rows(api, dataset, revision=m_sha)
+    for row in rows_main:
+        if row.get("pr") != pr.num or _name(row.get("submitter")).lower() != author.lower():
+            continue
+        name, run_id = row.get("bundle_path"), row.get("run_id")
+        if not rows.run_id_ok(run_id, hub.is_test_dataset(dataset)) or name != f"submissions/{run_id}.rbz":
+            continue
+        if name not in main_tree:
+            continue
+        published_head, blob = row.get("submission_head"), row.get("submission_blob")
+        if not all(isinstance(oid, str) and OBJECT_ID.fullmatch(oid) for oid in (published_head, blob)):
+            # Older rows don't have the accepted head and blob. Recover only when the PR still has those bundle bytes.
+            blob = blob_of(pr_tree.get(name))
+            if not blob or blob != blob_of(main_tree[name]):
+                continue
+            published_head = head
+        comments = [((blob, published_head), _published_comment(None, dataset, row, blob, published_head))]
+        action = {"dataset": dataset, "pr": pr.num, "previously_published": True, "evaluated": False}
+        if dry_run:
+            return action
+        return _finish_publication(api, dataset, pr, published_head, seen, comments, action, log)
+    if any(decision == "accepted" for _, _, decision in seen):
+        if not dry_run:
+            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
+                                         comment="Closed by the ReceiptBench bot. This pull request previously published a receipt. See the earlier result.")
+        return {"dataset": dataset, "pr": pr.num, "previously_published": True, "evaluated": False, "closed": not dry_run}
     errs = error_count(details, bot, head)
     if errs >= MAX_ERRORS:
         log(json.dumps({"dataset": dataset, "pr": pr.num, "closed": "errored " + str(errs) + " times on this head"}))
         if not dry_run:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
                                          comment="Closed by the ReceiptBench bot after " + str(errs) + " internal errors in a row while processing this version. This does not mean your bundle was rejected; ask a maintainer to reopen it.")
-        return {"dataset": dataset, "pr": pr.num, "skipped": "too many errors", "evaluated": False}
-    seen = trusted_markers(details, bot)
-    m_sha = main_sha(api, dataset)
-    main_tree = tree(api, dataset, m_sha)
-    pr_tree = tree(api, dataset, head)
-    names = sorted(p for p, f in pr_tree.items() if SUBMISSION.match(p)
-                   and (p not in main_tree or blob_of(main_tree[p]) != blob_of(f)))
+        return {"dataset": dataset, "pr": pr.num, "skipped": "too many errors", "evaluated": False, "closed": not dry_run}
+    changed = hub.changed_submission_paths(api, dataset, pr.num, details)
+    if api.repo_info(dataset, repo_type="dataset", revision=rev).sha != head:
+        return {"dataset": dataset, "pr": pr.num, "skipped": "head moved during diff retrieval", "evaluated": False}
+    names = sorted(changed & pr_tree.keys())
     if not names:
-        already = [p for p in pr_tree if SUBMISSION.match(p) and p in main_tree]
-        if already and not dry_run:
+        if not dry_run:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
-                                         comment="Closed by the ReceiptBench bot: this bundle is already on the dataset.")
-        return {"dataset": dataset, "pr": pr.num, "skipped": "no new bundles", "evaluated": False}
+                                         comment="Closed by the ReceiptBench bot: this pull request does not add or update a receipt bundle. Submit one .rbz under submissions/ in a new pull request.")
+        return {"dataset": dataset, "pr": pr.num, "skipped": "no changed bundle", "evaluated": False, "closed": not dry_run}
     decided = [(blob_of(pr_tree[n]), head) for n in names]
     if all((b, h, "rejected") in seen for b, h in decided):
         log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "already rejected at this head"}))
         if not dry_run:
             api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
                                          comment="Closed by the ReceiptBench bot: already rejected. Open a new pull request with a fixed bundle.")
-        return {"dataset": dataset, "pr": pr.num, "skipped": "already rejected", "evaluated": False}
+        return {"dataset": dataset, "pr": pr.num, "skipped": "already rejected", "evaluated": False, "closed": not dry_run}
     problems = []
     if len(names) > MAX_FILES:
         problems.append("one bundle per pull request")
-    rows_main = hub.load_rows(api, dataset)
+    tofu = load_tofu(api, dataset, revision=m_sha)
     new_keys = {}
     if problems:
         ok, accepted = False, []
@@ -439,13 +578,18 @@ def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model
     else:
         ok, comments, accepted = _evaluate(api, dataset, pr, head, author, names, pr_tree, main_tree, rows_main, pinned, tofu, new_keys, model_exists)
     action = {"dataset": dataset, "pr": pr.num, "files": names, "accepted": ok, "evaluated": True, "new_rows": [a["row"]["run_id"] for a in accepted]}
-    log(json.dumps(action))
     if dry_run:
+        log(json.dumps({**action, "dry_run": True}))
+        return action
+    if api.get_discussion_details(dataset, pr.num, repo_type="dataset").status != "open":
+        action = {"dataset": dataset, "pr": pr.num, "evaluated": True, "skipped": "PR closed during checks", "closed": True}
+        log(json.dumps(action))
+        return action
+    if api.repo_info(dataset, repo_type="dataset", revision=rev).sha != head:
+        action = {"dataset": dataset, "pr": pr.num, "evaluated": True, "skipped": "head moved during checks"}
+        log(json.dumps(action))
         return action
     if ok and accepted:
-        if api.repo_info(dataset, repo_type="dataset", revision=rev).sha != head:
-            log(json.dumps({"dataset": dataset, "pr": pr.num, "skipped": "head moved during checks"}))
-            return action
         ops = []
         for a in accepted:
             if a["name"] in main_tree:
@@ -456,15 +600,21 @@ def _process_pr(api, hubmod, dataset, pr, bot, pinned, tofu, dry_run, log, model
             for u, ks in new_keys.items():
                 tofu[u] = sorted(set(tofu.get(u, [])) | set(ks))
             ops.append(hubmod.CommitOperationAdd(path_in_repo=KEYS, path_or_fileobj=(json.dumps(tofu, indent=2, sort_keys=True) + "\n").encode()))
-        api.create_commit(dataset, repo_type="dataset", operations=ops, parent_commit=m_sha,
-                          commit_message="Add " + str(len(accepted)) + " submitted run(s) from PR #" + str(pr.num))
+        try:
+            api.create_commit(dataset, repo_type="dataset", operations=ops, parent_commit=m_sha,
+                              commit_message="Publish Harness-valid run from PR #" + str(pr.num))
+        except Exception as e:
+            if _http_status(e) in (409, 412):
+                raise WriteConflict("dataset main changed during publication") from e
+            raise
+        return _finish_publication(api, dataset, pr, head, seen, comments, {**action, "published": True}, log)
     for key, body in comments:
-        decision = "accepted" if ok else "rejected"
-        if (key[0], key[1], decision) not in seen:
+        if (key[0], key[1], "rejected") not in seen:
             api.comment_discussion(dataset, pr.num, body, repo_type="dataset")
     api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset",
-                                 comment=("Closed by the ReceiptBench bot. The run is on the dataset as Submitted; it is listed publicly once a maintainer promotes it."
-                                          if ok else "Closed by the ReceiptBench bot: not accepted. Open a new pull request with a fixed bundle."))
+                                 comment="Closed by the ReceiptBench bot: not accepted. Open a new pull request with a fixed bundle.")
+    action["closed"] = True
+    log(json.dumps(action))
     return action
 
 

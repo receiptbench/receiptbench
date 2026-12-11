@@ -60,7 +60,7 @@ uvx --from "receiptbench[hub]" receiptbench run --submit \
   --cooling "describe your cooling"
 ```
 
-The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.7#subdirectory=cli"`.
+The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.10#subdirectory=cli"`.
 
 **Certified window & preflight.** Before fetching harnesses, the CLI checks Hugging Face auth, `/v1/models`, a 1-token streaming `/v1/chat/completions` probe (fails in ~1s on 404/auth errors), and tokenizer availability (with automatic `cardData.base_model` fallback for GGUF repos). Certified `sparklab` runs use `10s` warmup + `45s` measurement windows across 3 repeats of C1/C4/C8 (enforced as `window_s >= 45s` by the validator), plus `tool-eval-bench` Hard Mode (thinking on and off). Throughput repeat noise must stay under 10%.
 
@@ -77,12 +77,12 @@ Before uploading, the CLI prints every file in the bundle and the full text of `
 
 | Level | Meaning | Ranked |
 | --- | --- | --- |
-| Submitted | Signed bundle passed the bot checks and is public. | No |
-| Harness-valid | Passed every automated bot check, then a maintainer reviewed and promoted it. | Yes |
+| Submitted | Public historical receipt accepted under the previous checks. | No |
+| Harness-valid | The automated bot checks passed and the bot published the receipt. | Yes |
 | Verified | A different account re-ran it and matched within tolerance. A maintainer records this by hand; hardware is not checked. | Yes |
 | Reference | Maintainers ran it on reference hardware, checked by an outside verifier. | Yes |
 
-Tool-Eval scores come from the submitter's own harness output and are labeled "self-reported" on the site.
+The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for both thinking modes. The results remain self-reported until independently reproduced.
 
 ## How a submission is checked
 
@@ -90,14 +90,15 @@ Tool-Eval scores come from the submitter's own harness output and are labeled "s
 flowchart LR
   A[You: receiptbench run --submit] --> B[Signed bundle]
   B --> C[Pull request on the results dataset]
-  C --> D{Bot checks, every 30 minutes}
-  D -- passes --> E[Bot commits the verified bundle and row to main as Submitted]
+  C --> D{Bot checks twice an hour}
+  D -- passes --> E[Bot commits the verified bundle and row to main as Harness-valid]
   D -- fails --> F[Pull request closed with the failed checks]
-  E --> G[Maintainer reviews and promotes to Harness-valid]
-  G --> H[Ranked on receiptbench.dev]
+  E --> G[Bot posts the receipt link and closes the pull request]
+  E --> H[Ranked on receiptbench.dev]
 ```
 
-- The scheduled workflow [Check submissions](.github/workflows/submissions.yml) runs every 30 minutes.
+- The [Check submissions](.github/workflows/submissions.yml) workflow is scheduled at :07 and :37 UTC each hour. GitHub can delay scheduled jobs.
+- Track a PR number at [Submission status](https://receiptbench.dev/submit#status) or open the Hugging Face PR printed by the CLI for the bot checklist.
 - The bot never merges contributor pull requests. It verifies the bundle, commits the verified bytes and an allowlisted row to the dataset itself, and closes the pull request.
 - A pull request that hits a transient Hub error (network, timeout, HTTP 429 or 5xx) is deferred: no strike, no close, and it stays open for the next run. The pass continues with the other pull requests, including the second dataset. The run exits 1 at the end if anything was transient, and it only stops early if every pull request that dataset tried was transient.
 - Datasets: [receiptbench/results](https://huggingface.co/datasets/receiptbench/results) (production) and [receiptbench/results-test](https://huggingface.co/datasets/receiptbench/results-test) (test fixtures).
@@ -130,7 +131,7 @@ RECEIPTBENCH_EXAMPLES=1 npm run dev   # shows labeled example rows outside produ
 npm run check                        # lint, typecheck, site tests, build
 node tests/e2e-hostile.mjs           # hostile dataset end-to-end check
 
-# CLI (Python 3.10+)
+# CLI (use Python 3.11+ for Certified runs)
 pip install "./cli[hub]"
 cd cli && python3 -m unittest discover -s tests
 ```

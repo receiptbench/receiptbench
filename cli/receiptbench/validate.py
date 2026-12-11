@@ -1,15 +1,19 @@
+import csv
 import json
 import re
 
 from . import bundle
-from .metrics import parse_csv, spread, summarize
-from .pins import (BUNDLE_FORMAT, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
-                   QUALITY_TOLERANCE_POINTS, REPEATS, SPEC_VERSION, TOLERANCE, WORKLOADS)
+from .metrics import finite_number, parse_csv, summarize, workload_worst_spread
+from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
+                   QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
+                   TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, WORKLOADS)
+from .rows import MAX_REPEATS
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 MULTI_BOX = {"spark-2x", "spark-3x", "spark-4x"}
 LEVELS = ("submitted", "valid", "verified", "reference")
-THROUGHPUT_REPEAT_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks")
+TOOL_EVAL_POINTS = {"pass": 2, "partial": 1, "fail": 0}
+TOOL_EVAL_INFRA_ERRORS = {"timeout", "connection_error", "server_error"}
 
 
 class Report:
@@ -62,7 +66,7 @@ def validate_members(members, registered_keys=None):
         rep.add("integrity", "Signing key registered to the submitter", manifest["signer_key_id"] in registered_keys)
     try:
         result = json.loads(members["result.json"])
-    except (KeyError, ValueError):
+    except (KeyError, ValueError, RecursionError):
         rep.add("integrity", "result.json readable", False)
         return rep, None
     if not isinstance(result, dict):
@@ -86,35 +90,20 @@ def check_rank(rep, r, members):
     add("Spec version " + SPEC_VERSION, r.get("spec_version") == SPEC_VERSION)
     for name, pin in HARNESSES.items():
         h = _dict(_dict(r.get("harnesses", {})).get(name, {}))
-        add(f"Official {name} at pinned commit", h.get("head") == pin["commit"] and h.get("clean"), f"expected {pin['commit'][:12]}")
+        add(f"Official {name} at pinned commit", h.get("head") == pin["commit"] and h.get("clean") is True,
+            f"expected clean checkout at {pin['commit'][:12]}")
     add("Model pinned to a commit revision", bool(SHA40.match(_text(r.get("model_revision")))))
     hw = _dict(r.get("hardware", {}))
     add("Hardware class recognized", hw.get("hardware_class") in HARDWARE_CLASSES)
     add("Cooling declared", bool(_text(hw.get("cooling")).strip()), "the only field you type by hand")
     if hw.get("hardware_class") in MULTI_BOX:
         add("Cable declared for a multi-box rig", bool(_text(hw.get("cable")).strip()))
-    raw = [v for n, v in members.items() if n.startswith("raw/") and n.endswith(".csv")]
-    rows = [row for text in raw for row in parse_csv(text.decode())]
-    s = summarize(rows)
     m = _dict(r.get("metrics", {}))
-    add(f"{REPEATS}+ repeats", s["repeats"] >= REPEATS, f"found {s['repeats']}")
-    min_w = s.get("min_window_s")
-    add(
-        f"Measurement window >= {MEASURE_SECONDS}s",
-        min_w is not None and min_w >= MEASURE_SECONDS,
-        f"found {min_w:g}s" if min_w is not None else "missing window_s",
-    )
-    add("Zero request errors", bool(rows) and s["error_count"] == 0, f"{s['error_count']} errors" if rows else "no raw CSV")
-    add("Draftable and adversarial both ran", all(w in s["workloads"] for w in WORKLOADS))
-    drift = [k for k in TOLERANCE if not _close(s.get(k), m.get(k))]
-    add("Metrics recomputed from raw CSV match", bool(rows) and not drift, ", ".join(drift))
-    worst = max((spread(s["repeat_values"].get(k) or []) for k in THROUGHPUT_REPEAT_KEYS), default=0.0)
-    add("Throughput repeat noise under 10%", worst <= NOISE_FAIL, f"worst {worst:.1%}" + (", flagged over 5%" if worst > NOISE_FLAG else ""))
-    sources = [t for t in s["token_sources"] if t]
-    add("Tokens from the API usage field", bool(sources) and all("usage" in t for t in sources), ", ".join(sources))
+    engine = _dict(r.get("software")).get("engine")
+    model = _check_sparklab(add, members, m, _dict(r.get("repeat_values")), engine)
     retok = _dict(r.get("retokenized", {}))
     add("Tokens re-counted on the client, matched", retok.get("match") is True, retok.get("reason", "") if isinstance(retok.get("reason", ""), str) else "")
-    add("Tool-eval Hard Mode ran, thinking on and off", all(f"raw/tool-eval-{k}.json" in members for k in ("think", "no_think")))
+    _check_tool_eval(add, members, m, model)
     p = _dict(r.get("provenance", {}))
     add("Idle-port proof captured", bool(_dict(_dict(p.get("idle", {})).get("listening", {})).get("available")))
     hw_cls = str(hw.get("hardware_class") or "")
@@ -129,10 +118,161 @@ def check_rank(rep, r, members):
     add("Weights hashed", bool(_dict(p.get("weights", {})).get("files")))
 
 
-def _close(a, b, rel=0.005):
-    if a is None or b is None:
-        return False
-    return abs(a - b) <= rel * max(abs(a), 1e-9)
+def _matches_number(value, expected):
+    return type(value) in (float, int) and value == expected
+
+
+def _integer_csv(value, minimum=0):
+    value = finite_number(value)
+    return int(value) if value is not None and value.is_integer() and value >= minimum else None
+
+
+def _check_sparklab(add, members, metrics, repeats, engine):
+    raw = [v for n, v in members.items() if n.startswith("raw/") and n.endswith(".csv")]
+    max_rows = MAX_REPEATS * len(WORKLOADS) * len(CONCURRENCY)
+    rows = []
+    try:
+        for data in raw:
+            rows.extend(parse_csv(data.decode(), max_rows=max_rows - len(rows)))
+    except (csv.Error, UnicodeError):
+        add("SparkLab CSV evidence readable", False, f"expected UTF-8 CSV with up to {max_rows} total measurement rows")
+        return None
+    add("SparkLab CSV evidence readable", bool(rows), "expected measurement rows")
+    if not rows:
+        return None
+
+    models = {row.get("model") for row in rows}
+    model = next(iter(models)) if len(models) == 1 else None
+    add("One served model in all SparkLab rows", bool(model and model.strip()))
+    pin = HARNESSES["sparklab"]["commit"]
+    commits = [_text(row.get("git_hash")) for row in rows]
+    add("SparkLab CSV records the pinned commit", all(len(commit) >= 7 and pin.startswith(commit) for commit in commits),
+        f"expected a Git abbreviation of {pin[:12]}")
+    add("SparkLab engine matches the signed result", engine in ENGINES and all(row.get("engine") == engine for row in rows))
+    add("SparkLab CSV records the pinned sampling settings",
+        all(finite_number(row.get(field)) == value for row in rows for field, value in SPARKLAB_SAMPLING.items()),
+        ", ".join(f"{field}={value}" for field, value in SPARKLAB_SAMPLING.items()))
+    grid = {(row.get("workload"), _integer_csv(row.get("concurrency")), _integer_csv(row.get("repeat"), 1)) for row in rows}
+    repeat_count = len({repeat for _, _, repeat in grid})
+    expected = {(w, c, n) for w in WORKLOADS for c in CONCURRENCY for n in range(1, repeat_count + 1)}
+    add(f"{REPEATS}+ distinct repeats per workload and concurrency",
+        repeat_count >= REPEATS and grid == expected and len(grid) == len(rows),
+        "expected one row per workload, C1/C4/C8, and consecutive repeat number")
+
+    windows = [finite_number(row.get("window_s")) for row in rows]
+    add(f"Measurement window >= {MEASURE_SECONDS}s for every repeat",
+        all(w is not None and w >= MEASURE_SECONDS for w in windows))
+    add("Successful requests and zero errors in every repeat",
+        all(_integer_csv(row.get("requests_ok"), 1) is not None and _integer_csv(row.get("requests_err")) == 0 for row in rows))
+    add("Tokens from the API usage field in every repeat", all(row.get("token_source") == "usage" for row in rows))
+
+    measurements = [(finite_number(row.get("per_stream_wall_tok_s_median")), finite_number(row.get("ttft_p50_ms"))) for row in rows]
+    readable = all(tps is not None and 0 < tps <= 1e7 and ttft is not None and 0 <= ttft <= 1e7 for tps, ttft in measurements)
+    add("SparkLab throughput and latency values are finite", readable)
+    if not readable:
+        return model
+
+    summary = summarize(rows)
+    drift = [k for k in (*TOLERANCE, "repeats", "error_count") if not _matches_number(metrics.get(k), summary[k])]
+    for key, values in summary["repeat_values"].items():
+        claimed = repeats.get(key)
+        if not isinstance(claimed, list) or len(claimed) != len(values) or not all(_matches_number(a, b) for a, b in zip(claimed, values)):
+            drift.append(f"repeat_values.{key}")
+    add("Metrics and repeat values recomputed from raw CSV match", not drift, ", ".join(drift))
+    worst = workload_worst_spread(rows)
+    add("Throughput repeat noise at or below 10% in each workload and concurrency",
+        worst <= NOISE_FAIL, f"worst {worst:.1%}" + (", flagged over 5%" if worst > NOISE_FLAG else ""))
+    return model
+
+
+def _tool_eval_report_score(report, model, thinking):
+    scenario_count = len(TOOL_EVAL_SCENARIOS)
+    version = HARNESSES["tool-eval-bench"]["tag"].removeprefix("v")
+    if report.get("schema_version") != "1" or report.get("tool_eval_bench_version") != version or report.get("status") != "completed":
+        raise ValueError(f"expected completed Tool-Eval {version} report, schema 1")
+    config = _dict(report.get("config"))
+    metadata = _dict(report.get("metadata"))
+    if not model or config.get("model") != model or metadata.get("model") != model:
+        raise ValueError("report model must match the SparkLab model")
+    if any(config.get(key) is not None for key in ("reviewer", "decision_judge")):
+        raise ValueError("expected a solo Tool-Eval run without reviewer or judge")
+    if any(config.get(key) is not None for key in ("system_prompt", "context_pressure", "reference_date", "scenario_variants", "scenario_packs")):
+        raise ValueError("expected Tool-Eval's default prompts and scenarios")
+    settings = {"temperature": 0, "max_turns": 8, "concurrency": 1, "error_rate": 0}
+    if config.get("weight_by_difficulty") is not False or not all(_matches_number(config.get(key), expected) for key, expected in settings.items()):
+        raise ValueError("expected Tool-Eval's pinned run settings")
+    expected_params = None if thinking else {"chat_template_kwargs": {"enable_thinking": False}}
+    params = config.get("extra_params")
+    # Equality alone treats false and zero as the same. Preserve the boolean mode contract.
+    if metadata.get("thinking_enabled") is not thinking or params != expected_params or (
+        not thinking and params["chat_template_kwargs"]["enable_thinking"] is not False
+    ):
+        raise ValueError("report does not use the requested thinking mode")
+    scenario_ids = config.get("scenario_ids")
+    if (
+        config.get("seed") != 42
+        or config.get("scenario_count") != scenario_count
+        or report.get("total_scenarios") != scenario_count
+        or not _exact_scenario_ids(scenario_ids, TOOL_EVAL_SCENARIOS)
+    ):
+        raise ValueError("expected all 109 pinned Hard Mode scenarios with seed 42")
+
+    scores = _dict(report.get("scores"))
+    outcomes = scores.get("scenario_results")
+    if not isinstance(outcomes, list) or not _exact_scenario_ids([_dict(outcome).get("scenario_id") for outcome in outcomes], TOOL_EVAL_SCENARIOS):
+        raise ValueError("expected exactly one result for each Hard Mode scenario")
+
+    points = 0
+    excluded = set()
+    for outcome in outcomes:
+        status = _text(outcome.get("status"))
+        earned = outcome.get("points")
+        if status not in TOOL_EVAL_POINTS or not _matches_number(earned, TOOL_EVAL_POINTS[status]):
+            raise ValueError("scenario status and points disagree")
+        if status == "fail" and _text(outcome.get("failure_kind")) in TOOL_EVAL_INFRA_ERRORS:
+            excluded.add(outcome["scenario_id"])
+        else:
+            points += earned
+
+    graded = scenario_count - len(excluded)
+    if graded / scenario_count < TOOL_EVAL_MIN_COMPLETION:
+        raise ValueError(f"only {graded}/{scenario_count} scenarios were scored; at least {TOOL_EVAL_MIN_COMPLETION:.0%} required")
+    if not _exact_scenario_ids(scores.get("excluded_scenarios", []), excluded):
+        raise ValueError("excluded scenarios do not match reported infrastructure failures")
+    max_points = graded * 2
+    score = round(points / max_points * 100)
+    if not (
+        _matches_number(scores.get("total_points"), points)
+        and _matches_number(scores.get("max_points"), max_points)
+        and _matches_number(scores.get("final_score"), score)
+        and _matches_number(report.get("final_score"), score)
+    ):
+        raise ValueError("report score does not match scenario points")
+    return score
+
+
+def _exact_scenario_ids(values, expected):
+    return isinstance(values, list) and len(values) == len(expected) and all(isinstance(v, str) for v in values) and set(values) == expected
+
+
+def _check_tool_eval(add, members, metrics, model):
+    reported_modes = _dict(metrics.get("tool_eval_hard_score"))
+    for mode, thinking in (("think", True), ("no_think", False)):
+        label = f"Tool-Eval Hard Mode evidence and score match ({'thinking on' if thinking else 'thinking off'})"
+        try:
+            data = json.loads(members[f"raw/tool-eval-{mode}.json"])
+        except (KeyError, ValueError, RecursionError):
+            add(label, False, "missing or unreadable JSON report")
+            continue
+        try:
+            score = _tool_eval_report_score(_dict(data), model, thinking)
+        except ValueError as e:
+            add(label, False, str(e))
+            continue
+        ok = _matches_number(reported_modes.get(mode), score)
+        if not thinking:
+            ok = ok and _matches_number(metrics.get("quality_score"), score)
+        add(label, ok, "signed summary differs from report score" if not ok else "")
 
 
 def compare(original, rerun):

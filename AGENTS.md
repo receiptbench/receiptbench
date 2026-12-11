@@ -49,6 +49,8 @@ The CLI detects the hardware class automatically (including multi-GPU RTX 3090/4
 
 If the checklist shows a failed check, report it with its fix. Do not submit a bundle that failed integrity checks. Dry runs (`--dry-run`) are never submitted.
 
+Track the pull request number at [Submission status](https://receiptbench.dev/submit#status). Once the bundle passes the scheduled checks, the bot publishes the receipt as Harness-valid and posts its link on the pull request before closing it.
+
 To submit a bundle made earlier:
 
 ```

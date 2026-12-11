@@ -15,13 +15,8 @@ export function examplesEnabled() {
   return process.env.RECEIPTBENCH_EXAMPLES === "1" && process.env.VERCEL_ENV !== "production";
 }
 
-async function get(url: string) {
-  try {
-    const res = await fetch(url, { next: { revalidate: REVALIDATE }, signal: AbortSignal.timeout(8000) });
-    return res.ok ? res : null;
-  } catch {
-    return null;
-  }
+function get(url: string) {
+  return fetch(url, { next: { revalidate: REVALIDATE }, signal: AbortSignal.timeout(8000) });
 }
 
 function isRun(x: unknown): x is Run {
@@ -30,7 +25,9 @@ function isRun(x: unknown): x is Run {
 
 async function getDatasetRuns(): Promise<Run[]> {
   const res = await get(`${HF}/datasets/${datasetId()}/resolve/main/runs.jsonl`);
-  if (!res) return [];
+  if (res.status === 404 && res.headers.get("x-error-code") === "EntryNotFound") return [];
+  // A failed regeneration keeps the last good ISR page. An empty response would overwrite it.
+  if (!res.ok) throw new Error(`Results dataset unavailable (${res.status})`);
   const rows: Run[] = [];
   const seen = new Set<string>();
   for (const line of (await res.text()).split("\n")) {
@@ -53,8 +50,8 @@ async function getDatasetRuns(): Promise<Run[]> {
 
 /** Real rows from the dataset. On Preview with examples on, the example runs are added after them. */
 export async function getRuns(): Promise<Run[]> {
-  const rows = await getDatasetRuns();
-  if (!examplesEnabled()) return rows;
+  if (!examplesEnabled()) return getDatasetRuns();
+  const rows = await getDatasetRuns().catch(() => [] as Run[]);
   const ids = new Set(rows.map((r) => r.run_id));
   return [...rows, ...EXAMPLE_RUNS.filter((r) => !ids.has(r.run_id))];
 }
@@ -65,20 +62,37 @@ export async function getRun(id: string) {
 
 /** Untrusted text from the Hub: no control characters, one line, capped. React escapes it on render. */
 function clip(s: unknown, max: number): string {
-  const t = String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  const t = (typeof s === "string" ? s : "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
   return t.length > max ? t.slice(0, max - 3).trimEnd() + "..." : t || "untitled";
 }
 
-export async function getSubmissions(): Promise<Submission[]> {
-  const res = await get(`${HF}/api/datasets/${datasetId()}/discussions`);
-  if (!res) return [];
-  try {
-    const data = (await res.json()) as { discussions?: { num: number; title: string; isPullRequest: boolean; status: string; createdAt: string; author?: { name?: string } }[] };
-    return (data.discussions ?? [])
-      .filter((d) => d.isPullRequest && d.status === "open")
-      .filter((d) => Number.isInteger(d.num) && d.num > 0)
-      .map((d) => ({ num: d.num, title: clip(d.title, 120), author: clip(d.author?.name ?? "unknown", 40), createdAt: d.createdAt, url: datasetUrl() + "/discussions/" + d.num }));
-  } catch {
-    return [];
+function parseDiscussion(value: unknown): Submission | null {
+  if (!value || typeof value !== "object") return null;
+  const d = value as { num: number; title: unknown; isPullRequest: unknown; status: unknown; createdAt: unknown; author?: { name?: unknown } };
+  if (d.isPullRequest !== true || !Number.isSafeInteger(d.num) || d.num < 1) return null;
+  if (d.status !== "open" && d.status !== "closed" && d.status !== "merged" && d.status !== "draft") return null;
+  const createdAt = typeof d.createdAt === "string" && Number.isFinite(Date.parse(d.createdAt)) ? d.createdAt : undefined;
+  return { num: d.num, title: clip(d.title, 120), author: clip(d.author?.name ?? "unknown", 40), createdAt, status: d.status, url: `${datasetUrl()}/discussions/${d.num}` };
+}
+
+/** A PR lookup includes older submissions. The default view also shows open PRs outside the recent page. */
+export async function getSubmissions(pr?: number): Promise<Submission[]> {
+  const endpoint = `${HF}/api/datasets/${datasetId()}/discussions`;
+  if (pr !== undefined) {
+    const res = await get(`${endpoint}/${pr}`);
+    if (res.status === 404) return [];
+    if (!res.ok) throw new Error(`Submission status unavailable (${res.status})`);
+    const d = parseDiscussion(await res.json());
+    return d?.num === pr ? [d] : [];
   }
+
+  const load = async (query: string) => {
+    const res = await get(endpoint + query);
+    if (!res.ok) throw new Error(`Submission status unavailable (${res.status})`);
+    const data = await res.json();
+    if (!Array.isArray(data?.discussions)) throw new Error("Submission status response is invalid");
+    return (data.discussions as unknown[]).map(parseDiscussion).filter((d): d is Submission => d !== null);
+  };
+  const [open, recent] = await Promise.all([load("?type=pull_request&status=open"), load("?type=pull_request")]);
+  return [...new Map([...open, ...recent].map((d) => [d.num, d])).values()];
 }

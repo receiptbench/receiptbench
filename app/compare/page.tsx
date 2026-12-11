@@ -30,8 +30,8 @@ type Metric = {
 
 const METRICS: Metric[] = [
   { id: "c1", label: "C1 decode", short: "C1 tok/s", get: (r) => r.metrics.c1_draftable_toks, better: "desc", unit: "tok/s", hero: true },
-  { id: "c4", label: "C4 aggregate", short: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s", hero: true },
-  { id: "c8", label: "C8 aggregate", short: "C8 tok/s", get: (r) => r.metrics.c8_agg_toks, better: "desc", unit: "tok/s" },
+  { id: "c4", label: "C4 aggregate estimate", short: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s", hero: true },
+  { id: "c8", label: "C8 aggregate estimate", short: "C8 tok/s", get: (r) => r.metrics.c8_agg_toks, better: "desc", unit: "tok/s" },
   { id: "ttft", label: "TTFT p50", short: "TTFT ms", get: (r) => r.metrics.ttft_ms_p50, better: "asc", unit: "ms", hero: true },
   { id: "tool", label: "Tool-Eval Hard", short: "Tool-Eval", get: (r) => r.metrics.quality_score, digits: 1, better: "desc", unit: "pts", hero: true },
 ];
@@ -189,8 +189,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
             </div>
             <h2 className="text-xl font-bold text-ink">No ranked runs to compare yet</h2>
             <p className="max-w-prose text-sm leading-relaxed text-muted">
-              Once at least two runs pass maintainer review to{" "}
-              <span className="font-mono text-xs text-ink">Harness-valid</span>, pick any two runs here to diff engines, quants, or rigs with one-click Reddit Markdown export.
+              When at least two receipts rank as <span className="font-mono text-xs text-ink">Harness-valid</span> or higher, pick any pair to compare engines, quants, or rigs and export the result to Markdown.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link href="/submit" className="btn-primary">

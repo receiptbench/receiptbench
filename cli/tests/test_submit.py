@@ -81,6 +81,7 @@ class SubmitTests(unittest.TestCase):
         self.assertEqual(call["repo_type"], "dataset")
         self.assertTrue(call["path_in_repo"].startswith("submissions/"))
         self.assertIn("discussions/7", out)
+        self.assertIn("https://receiptbench.dev/submit?pr=7#status", out)
 
     def test_submit_logged_out_without_tty_uploads_nothing_and_never_uses_generic_oauth(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

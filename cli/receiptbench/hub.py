@@ -9,8 +9,9 @@ PROD = "receiptbench/results"
 TEST = "receiptbench/results-test"
 DATASET = PROD
 RUNS = "runs.jsonl"
+BUNDLE_DIFF_HEADER = re.compile(r"^diff --git [^\r\n]+ b/(submissions/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.rbz)\r?$", re.MULTILINE)
 # The one place to bump the CLI version people install. Must be a tag or a full commit SHA, never a branch.
-CLI_REF = "cli-v0.2.7"
+CLI_REF = "cli-v0.2.10"
 GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli"
 
 
@@ -286,19 +287,62 @@ def open_submission_pr(path, run_id, message, dataset=DATASET):
     return getattr(commit, "pr_url", None) or str(commit)
 
 
+class DatasetRowsError(Exception):
+    """The dataset index cannot safely be rewritten."""
+
+
+class DiscussionDiffError(Exception):
+    """The changed paths on a pull request could not be confirmed."""
+
+
+def _discussion_files_diff(api, dataset, num):
+    from huggingface_hub.utils import build_hf_headers, get_session, hf_raise_for_status
+
+    # Older SDKs request an inline diff, but the Hub can return only a diff URL.
+    # Build the canonical URL on the configured Hub so auth stays on that origin.
+    repo = urllib.parse.quote(dataset, safe="/")
+    url = f"{api.endpoint.rstrip('/')}/datasets/{repo}/discussions/{num}/files.diff"
+    headers = build_hf_headers(token=api.token)
+    response = get_session().get(url, headers=headers, timeout=15, follow_redirects=False)
+    hf_raise_for_status(response)
+    if response.headers.get("content-type", "").split(";", 1)[0] != "text/plain":
+        raise DiscussionDiffError(f"PR #{num}: the Hub did not return a text diff")
+    return response.text
+
+
+def changed_submission_paths(api, dataset, num, details):
+    """Return receipt paths changed by the PR itself. Callers must check that its head was stable."""
+    diff = details.diff
+    if diff is None:
+        try:
+            diff = _discussion_files_diff(api, dataset, num)
+        except Exception as e:
+            raise DiscussionDiffError(f"PR #{num}: unable to read the changed files ({type(e).__name__})") from e
+    if not isinstance(diff, str) or (diff.strip() and not diff.startswith("diff --git ")):
+        raise DiscussionDiffError(f"PR #{num}: unrecognized file diff")
+    return set(BUNDLE_DIFF_HEADER.findall(diff))
+
+
+def _invalid_json_constant(value):
+    raise ValueError(f"{value} is not a JSON number")
+
+
 def load_rows(api, dataset, revision="main"):
     if not api.file_exists(dataset, RUNS, repo_type="dataset", revision=revision):
         return []
     path = api.hf_hub_download(dataset, RUNS, repo_type="dataset", revision=revision)
     rows = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
+    with open(path, "rb") as f:
+        for n, line in enumerate(f, start=1):
             line = line.strip()
             if line:
                 try:
-                    rows.append(json.loads(line))
-                except ValueError:
-                    continue
+                    row = json.loads(line.decode("utf-8"), parse_constant=_invalid_json_constant)
+                except (ValueError, RecursionError) as e:
+                    raise DatasetRowsError(f"{dataset}/{RUNS} line {n} is not valid UTF-8 JSON") from e
+                if not isinstance(row, dict):
+                    raise DatasetRowsError(f"{dataset}/{RUNS} line {n} must be a JSON object")
+                rows.append(row)
     return rows
 
 

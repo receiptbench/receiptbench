@@ -18,7 +18,7 @@ import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { datasetUrl, UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
-import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
+import { delta, range, rankWithTies, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
 export const revalidate = 60;
@@ -108,11 +108,12 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
   const ranked = isRanked(run.cert_level);
 
-  const byC1 = (rs: Run[]) => [...rs].sort((a, b) => (b.metrics.c1_draftable_toks ?? -1) - (a.metrics.c1_draftable_toks ?? -1));
-  const overall = byC1(pool);
+  const overall = pool.filter((r) => typeof r.metrics.c1_draftable_toks === "number")
+    .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
   const rig = overall.filter((r) => r.hardware.hardware_class === hw.hardware_class);
-  const rankAll = overall.findIndex((r) => r.run_id === run.run_id) + 1;
-  const rankRig = rig.findIndex((r) => r.run_id === run.run_id) + 1;
+  const rankOf = (rows: Run[]) => rankWithTies(rows, "c1_draftable_toks")[rows.findIndex((r) => r.run_id === run.run_id)];
+  const rankAll = rankOf(overall);
+  const rankRig = rankOf(rig);
 
   // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
   const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: sw.engine, quant: run.quant, hardwareClass: hw.hardware_class });
@@ -125,7 +126,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     "  --hardware-class " + shellQuote(hw.hardware_class),
   ].join(" \\\n");
 
-  const manifestJson = JSON.stringify(
+  const receiptJson = JSON.stringify(
     {
       run_id: run.run_id,
       cert_level: run.cert_level,
@@ -172,9 +173,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const history: { who: string; when: string; what: string; icon: IconName; tone: string }[] = [
     ...(run.verifications ?? []).map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: "user-check" as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
     ...(ranked
-      ? [{ who: "ReceiptBench bot", when: run.submitted_at, what: "Every automated check passed.", icon: "bot" as IconName, tone: "text-muted" }]
+      ? [{ who: "ReceiptBench bot", when: run.accepted_at ?? run.submitted_at, what: "Automated validation accepted this receipt.", icon: "bot" as IconName, tone: "text-muted" }]
       : run.accepted_at
-        ? [{ who: "ReceiptBench bot", when: run.accepted_at, what: "Every automated check passed" + (run.pr ? ", merged pull request #" + run.pr : "") + ". Not ranked yet.", icon: "bot" as IconName, tone: "text-muted" }]
+        ? [{ who: "ReceiptBench bot", when: run.accepted_at, what: (run.pr ? "Accepted pull request #" + run.pr : "Accepted this receipt") + " under the previous review policy.", icon: "bot" as IconName, tone: "text-muted" }]
         : []),
     { who: run.submitter, when: run.submitted_at, what: "Uploaded one signed bundle.", icon: "upload" as IconName, tone: "text-muted" },
   ];
@@ -230,11 +231,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <p className="flex flex-wrap items-center gap-2 text-base">
             {ranked && rankAll ? (
               <>
-                <span className={"rank-tile" + (rankAll <= 3 ? " rank-tile-" + rankAll : " rank-tile-plain")} aria-hidden="true">#{rankAll}</span>
-                <span><span className="sr-only">Rank {rankAll} </span>of {overall.length} overall{rankRig ? <> · #{rankRig} on {hardwareLabel(hw.hardware_class)}</> : null}</span>
+                <span className={"rank-tile" + (rankAll.rank <= 3 ? " rank-tile-" + rankAll.rank : " rank-tile-plain")} aria-hidden="true">{rankAll.tied ? "=" : "#"}{rankAll.rank}</span>
+                <span><span className="sr-only">{rankAll.tied ? "Tied for rank" : "Rank"} {rankAll.rank} </span>of {overall.length} overall by C1{rankRig ? <> · {rankRig.tied ? "Tied at #" : "#"}{rankRig.rank} on {hardwareLabel(hw.hardware_class)}</> : null}</span>
               </>
             ) : (
-              <span className="inline-flex items-center gap-2 text-muted"><Icon name="upload" />Submitted, not ranked yet</span>
+              <span className="inline-flex items-center gap-2 text-muted"><Icon name="upload" />{ranked ? "C1 rank unavailable" : "Legacy unranked receipt"}</span>
             )}
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
@@ -339,7 +340,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       </div>
 
       <RunProofTabs
-        manifestJson={manifestJson}
+        receiptJson={receiptJson}
         markdown={mdText}
         post={oneLinePost}
         verifyCmd={verifyCmd}

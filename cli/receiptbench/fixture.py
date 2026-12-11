@@ -13,11 +13,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from . import bundle
 from .metrics import parse_csv, summarize
-from .pins import HARNESS_VERSION, HARNESSES, MEASURE_SECONDS, SPEC_VERSION
+from .pins import HARNESS_VERSION, HARNESSES, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION, TOOL_EVAL_SCENARIOS
 
 FIXTURE_REPO = "receiptbench/test-fixture"
 FIXTURE_NOTE = "Test fixture. Not a real benchmark run."
-FIELDS = ["workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
+FIELDS = ["model", "git_hash", "engine", *SPARKLAB_SAMPLING, "workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s",
+          "per_stream_wall_tok_s_median", "ttft_p50_ms", "token_source"]
 
 
 def _csv(workload, scale):
@@ -26,9 +27,43 @@ def _csv(workload, scale):
     w.writeheader()
     for rep, jitter in enumerate([0.99, 1.0, 1.01], start=1):
         for c in (1, 4, 8):
-            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "window_s": MEASURE_SECONDS, "requests_ok": 10, "requests_err": 0,
-                        "aggregate_tok_s": round(scale * c * jitter, 3), "ttft_p50_ms": round(300 * jitter, 3), "token_source": "usage"})
+            w.writerow({"model": FIXTURE_REPO, "git_hash": HARNESSES["sparklab"]["commit"][:7], "engine": "other", **SPARKLAB_SAMPLING,
+                        "workload": workload, "concurrency": c, "repeat": rep, "window_s": MEASURE_SECONDS,
+                        "requests_ok": 10, "requests_err": 0, "aggregate_tok_s": round(scale * c * jitter, 3),
+                        "per_stream_wall_tok_s_median": round(scale * jitter, 3),
+                        "ttft_p50_ms": round(300 * jitter, 3), "token_source": "usage"})
     return buf.getvalue().encode()
+
+
+def tool_eval_fixture(model, thinking, score):
+    scenarios = sorted(TOOL_EVAL_SCENARIOS)
+    max_points = len(scenarios) * 2
+    points = round(score / 100 * max_points)
+    results = []
+    for index, scenario_id in enumerate(scenarios):
+        earned = min(2, max(0, points - index * 2))
+        results.append({"scenario_id": scenario_id, "points": earned, "status": ("fail", "partial", "pass")[earned]})
+    return json.dumps({
+        "schema_version": "1",
+        "tool_eval_bench_version": HARNESSES["tool-eval-bench"]["tag"].removeprefix("v"),
+        "status": "completed",
+        "final_score": score,
+        "total_scenarios": len(scenarios),
+        "config": {
+            "model": model,
+            "seed": 42,
+            "temperature": 0.0,
+            "max_turns": 8,
+            "concurrency": 1,
+            "error_rate": 0.0,
+            "weight_by_difficulty": False,
+            "scenario_count": len(scenarios),
+            "scenario_ids": scenarios,
+            "extra_params": None if thinking else {"chat_template_kwargs": {"enable_thinking": False}},
+        },
+        "metadata": {"model": model, "thinking_enabled": thinking},
+        "scores": {"final_score": score, "total_points": points, "max_points": max_points, "scenario_results": results},
+    }).encode()
 
 
 def is_fixture(result):
@@ -39,7 +74,8 @@ def make_fixture(out, run_id=None, key=None, submitter="receiptbench-test", crea
     key = key or Ed25519PrivateKey.generate()
     created_at = created_at or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     files = {"raw/draftable.csv": _csv("draftable", 100), "raw/adversarial.csv": _csv("adversarial", 80),
-             "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
+             "raw/tool-eval-think.json": tool_eval_fixture(FIXTURE_REPO, True, 82),
+             "raw/tool-eval-no_think.json": tool_eval_fixture(FIXTURE_REPO, False, 80)}
     s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
     result = {
         "run_id": run_id or "test-" + uuid.uuid4().hex[:12],
@@ -56,7 +92,11 @@ def make_fixture(out, run_id=None, key=None, submitter="receiptbench-test", crea
         "context_window": None,
         "hardware": {"hardware_class": "rtx-4090", "cooling": "test fixture"},
         "software": {"engine": "other", "engine_version": "fixture", "spec_decoding": "none", "launch_args": []},
-        "metrics": {**{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")}, "quality_score": None},
+        "metrics": {
+            **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")},
+            "quality_score": 80,
+            "tool_eval_hard_score": {"think": 82, "no_think": 80},
+        },
         "repeat_values": s["repeat_values"],
         "retokenized": {"match": True, "reason": "fixture"},
         "provenance": {"clocks_before": {"available": True}, "clocks_after": {"available": True},

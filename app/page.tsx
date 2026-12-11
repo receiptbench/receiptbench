@@ -21,7 +21,7 @@ export default async function Home() {
       <div className="home-hero">
         <div className="hero-title">
           <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em] xl:whitespace-nowrap lg:text-[40px]">Comparable numbers. Actual receipts.</h1>
-          <p className="mt-2 text-base text-muted">Open standard for local AI. Pick your rig, compare verified throughput and Tool-Eval, inspect every signed receipt.</p>
+          <p className="mt-2 text-base text-muted">Open standard for local AI. Pick your rig, compare throughput and Tool-Eval, and inspect every signed receipt.</p>
         </div>
         <div className="hero-why">
           <WhyThisExists variant="home" />
@@ -49,7 +49,7 @@ export default async function Home() {
             <Link href="/standard" className="btn-secondary">How ranking works</Link>
             {submittedCount > 0 ? (
               <Link href="/submit#status" className="btn-ghost text-sm">
-                {submittedCount} {submittedCount === 1 ? "submission" : "submissions"} waiting review
+                Track submissions
               </Link>
             ) : null}
           </div>

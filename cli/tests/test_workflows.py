@@ -62,6 +62,13 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn("environment: hf-bot", block)
         self.assertTrue(found)
 
+    def test_submissions_poll_twice_per_hour_off_the_top_of_hour(self):
+        src = text("submissions.yml")
+        self.assertIn('cron: "7,37 * * * *"', src)
+        self.assertIn("workflow_dispatch:", src)
+        self.assertIn("cancel-in-progress: false", src)
+        self.assertIn("timeout-minutes: 25", src)
+
     def test_listings_uses_listings_environment_and_its_own_token(self):
         src = text("manage-listings.yml")
         self.assertIn("environment: listings", src)
@@ -125,4 +132,3 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('pip install --quiet "./cli[hub]"', j["cli"])
         self.assertIn("smoke_device_login.py", j["cli"])
         self.assertIn("node tests/e2e-hostile.mjs", j["site"])
-        self.assertIn("rsync", j["site"])

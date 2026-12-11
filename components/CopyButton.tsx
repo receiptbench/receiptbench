@@ -25,14 +25,13 @@ export function CopyButton({ text, label = "Copy command", primary = false }: { 
     }
   }
 
-  const width = Math.max(label.length, 6) + 5 + "ch";
   return (
     <>
-      <button type="button" onClick={copy} className={(primary ? "btn-primary" : "btn-secondary") + " copy-btn"} style={{ minWidth: width }}>
+      <button type="button" onClick={copy} aria-label={label} className={(primary ? "btn-primary" : "btn-secondary") + " copy-btn min-w-0 max-w-full"}>
         <Icon name={state === "done" ? "check" : "copy"} />
-        <span className="grid">
+        <span className="grid min-w-0 break-words text-left" aria-hidden="true">
           <span className="col-start-1 row-start-1" style={{ visibility: state === "done" ? "hidden" : "visible" }}>{label}</span>
-          <span className="col-start-1 row-start-1" aria-hidden="true" style={{ visibility: state === "done" ? "visible" : "hidden" }}>Copied</span>
+          <span className="col-start-1 row-start-1" style={{ visibility: state === "done" ? "visible" : "hidden" }}>Copied</span>
         </span>
       </button>
       <span role="status" aria-live="polite" className="sr-only">

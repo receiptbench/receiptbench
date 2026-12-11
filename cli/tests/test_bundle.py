@@ -8,39 +8,50 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from receiptbench import bundle
+from receiptbench.fixture import tool_eval_fixture
 from receiptbench.metrics import summarize, parse_csv
-from receiptbench.pins import HARNESSES, MEASURE_SECONDS, SPEC_VERSION
+from receiptbench.pins import HARNESSES, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
 from receiptbench.validate import check_dataset_rows, compare, validate_members
 
-FIELDS = ["workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s", "ttft_p50_ms", "token_source"]
+FIELDS = ["model", "git_hash", "engine", *SPARKLAB_SAMPLING, "workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s",
+          "per_stream_wall_tok_s_median", "ttft_p50_ms", "token_source"]
 
 
-def fixture_csv(workload, scale, window_s=MEASURE_SECONDS):
+def fixture_csv(workload, scale, window_s=MEASURE_SECONDS, samples=None):
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=FIELDS)
     w.writeheader()
-    for rep, jitter in enumerate([0.99, 1.0, 1.01], start=1):
+    for rep, (jitter, ttft) in enumerate(samples or [(0.99, 297), (1.0, 300), (1.01, 303)], start=1):
         for c in (1, 4, 8):
-            w.writerow({"workload": workload, "concurrency": c, "repeat": rep, "window_s": window_s, "requests_ok": 10, "requests_err": 0,
-                        "aggregate_tok_s": round(scale * c * jitter, 3), "ttft_p50_ms": 300 * jitter, "token_source": "usage"})
+            w.writerow({"model": "org/model", "git_hash": HARNESSES["sparklab"]["commit"][:7], "engine": "vllm", **SPARKLAB_SAMPLING,
+                        "workload": workload, "concurrency": c, "repeat": rep, "window_s": window_s,
+                        "requests_ok": 10, "requests_err": 0, "aggregate_tok_s": round(scale * c * jitter, 3),
+                        "per_stream_wall_tok_s_median": round(scale * jitter, 3), "ttft_p50_ms": ttft, "token_source": "usage"})
     return buf.getvalue().encode()
 
 
-def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, **overrides):
-    if window_s == MEASURE_SECONDS:
-        files = {"raw/draftable.csv": fixture_csv("draftable", 100), "raw/adversarial.csv": fixture_csv("adversarial", 80),
-                 "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
-    else:
-        files = {"raw/draftable.csv": fixture_csv("draftable", 100, window_s=window_s), "raw/adversarial.csv": fixture_csv("adversarial", 80, window_s=window_s),
-                 "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
+def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, evidence=None, **overrides):
+    files = {
+        "raw/draftable.csv": fixture_csv("draftable", 100, window_s=window_s),
+        "raw/adversarial.csv": fixture_csv("adversarial", 80, window_s=window_s),
+        "raw/tool-eval-think.json": tool_eval_fixture("org/model", True, 82),
+        "raw/tool-eval-no_think.json": tool_eval_fixture("org/model", False, 80),
+    }
+    files.update(evidence or {})
     s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
     result = {
         "run_id": "test", "submitter": submitter, "spec_version": SPEC_VERSION, "dry_run": False,
         "signer_key_id": bundle.key_id(bundle.raw_public(key)),
         "harnesses": {n: {"head": p["commit"], "clean": True} for n, p in HARNESSES.items()},
         "model_repo": "org/model", "model_revision": "a" * 40,
+        "software": {"engine": "vllm"},
         "hardware": {"hardware_class": "rtx-4090", "cooling": "air"},
-        "metrics": {k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")},
+        "metrics": {
+            **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")},
+            "quality_score": 80,
+            "tool_eval_hard_score": {"think": 82, "no_think": 80},
+        },
+        "repeat_values": s["repeat_values"],
         "retokenized": {"match": True},
         "provenance": {"clocks_before": {"available": True}, "clocks_after": {"available": True},
                        "idle": {"listening": {"available": True}}, "kernel_errors": {"available": True, "lines": []},
@@ -61,6 +72,15 @@ class BundleTests(unittest.TestCase):
         make_bundle(self.tmp / "a.rbz", self.key)
         rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
         self.assertEqual(rep.level, "valid", [c for c in rep.checks if not c["ok"]])
+
+    def test_harness_clean_flag_must_be_boolean_true(self):
+        path = self.tmp / "dirty.rbz"
+        harnesses = {name: {"head": pin["commit"], "clean": True} for name, pin in HARNESSES.items()}
+        harnesses["sparklab"]["clean"] = "false"
+        make_bundle(path, self.key, harnesses=harnesses)
+        rep, _ = validate_members(bundle.read(path))
+        self.assertEqual(rep.level, "submitted")
+        self.assertTrue(any(c["label"] == "Official sparklab at pinned commit" for c in rep.checks if not c["ok"]))
 
     def test_edited_result_fails_integrity(self):
         make_bundle(self.tmp / "a.rbz", self.key)
@@ -100,35 +120,142 @@ class BundleTests(unittest.TestCase):
         failed = [c["label"] for c in rep.checks if not c["ok"]]
         self.assertTrue(any("window" in lbl.lower() for lbl in failed), failed)
 
+    def test_duplicate_repeat_does_not_fill_grid(self):
+        draftable = fixture_csv("draftable", 100)
+        lines = draftable.splitlines(keepends=True)
+        lines[-1] = lines[-4]  # Same C8 repeat occupies two rows.
+        path = self.tmp / "duplicate.rbz"
+        make_bundle(path, self.key, evidence={"raw/draftable.csv": b"".join(lines)})
+        rep, _ = validate_members(bundle.read(path))
+        self.assertEqual(rep.level, "submitted")
+        self.assertTrue(any("distinct repeats" in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_sparklab_evidence_cannot_exceed_the_published_repeat_cap(self):
+        from receiptbench.rows import MAX_REPEATS
+        too_many = [(1.0, 300)] * (MAX_REPEATS + 1)
+        evidence = {f"raw/{w}.csv": fixture_csv(w, 100, samples=too_many) for w in ("draftable", "adversarial")}
+        path = self.tmp / "oversized-grid.rbz"
+        make_bundle(path, self.key, evidence=evidence)
+        rep, _ = validate_members(bundle.read(path))
+        self.assertEqual(rep.level, "submitted")
+        self.assertTrue(any("SparkLab CSV evidence" in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_sparklab_settings_must_match_pin_and_signed_result_in_each_row(self):
+        cases = [
+            ("git_hash", "b0b2f3a", "pinned commit"),
+            ("engine", "sglang", "engine matches"),
+            ("max_tokens", "128", "sampling settings"),
+            ("temperature", "0.5", "sampling settings"),
+            ("top_p", "1.0", "sampling settings"),
+        ]
+        for field, changed, label in cases:
+            with self.subTest(field=field):
+                rows = parse_csv(fixture_csv("draftable", 100).decode())
+                rows[-1][field] = changed
+                output = io.StringIO()
+                writer = csv.DictWriter(output, fieldnames=FIELDS)
+                writer.writeheader()
+                writer.writerows(rows)
+                path = self.tmp / "sparklab-settings.rbz"
+                make_bundle(path, self.key, evidence={"raw/draftable.csv": output.getvalue().encode()})
+                rep, _ = validate_members(bundle.read(path))
+                self.assertEqual(rep.level, "submitted")
+                self.assertTrue(any(label in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_invalid_or_missing_window_on_one_repeat_fails_rank(self):
+        draftable = fixture_csv("draftable", 100)
+        for window in (b"", b"NaN"):
+            with self.subTest(window=window):
+                path = self.tmp / "missing-window.rbz"
+                evidence = {"raw/draftable.csv": draftable.replace(b",45,10,", b"," + window + b",10,", 1)}
+                make_bundle(path, self.key, evidence=evidence)
+                rep, _ = validate_members(bundle.read(path))
+                self.assertEqual(rep.level, "submitted")
+                self.assertTrue(any("Measurement window" in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_throughput_noise_is_checked_before_averaging_workloads(self):
+        evidence = {}
+        for workload, rates in (("draftable", (80, 100, 120)), ("adversarial", (120, 100, 80))):
+            rows = parse_csv(fixture_csv(workload, 100).decode())
+            for row in rows:
+                if row["concurrency"] == "4":
+                    row["per_stream_wall_tok_s_median"] = rates[int(row["repeat"]) - 1]
+            output = io.StringIO()
+            writer = csv.DictWriter(output, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+            evidence[f"raw/{workload}.csv"] = output.getvalue().encode()
+        path = self.tmp / "noisy.rbz"
+        result = make_bundle(path, self.key, evidence=evidence)
+        self.assertEqual(result["repeat_values"]["c4_agg_toks"], [400, 400, 400])
+        rep, _ = validate_members(bundle.read(path))
+        self.assertEqual(rep.level, "submitted")
+        self.assertTrue(any("Throughput repeat noise" in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_tool_eval_rejects_incomplete_wrong_mode_or_wrong_model(self):
+        incomplete = json.loads(tool_eval_fixture("org/model", False, 80))
+        incomplete["scores"]["scenario_results"].pop()
+        for evidence in (
+            b"{}",
+            json.dumps(incomplete).encode(),
+            tool_eval_fixture("org/model", True, 80),
+            tool_eval_fixture("org/other", False, 80),
+        ):
+            with self.subTest(evidence=evidence[:125]):
+                path = self.tmp / "tool-eval.rbz"
+                make_bundle(path, self.key, evidence={"raw/tool-eval-no_think.json": evidence})
+                rep, _ = validate_members(bundle.read(path))
+                self.assertEqual(rep.level, "submitted")
+                self.assertTrue(any("thinking off" in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_tool_eval_report_must_match_scenario_points_and_signed_summary(self):
+        wrong_total = json.loads(tool_eval_fixture("org/model", False, 80))
+        wrong_total["scores"]["total_points"] -= 1
+        for evidence in (json.dumps(wrong_total).encode(), tool_eval_fixture("org/model", False, 79)):
+            with self.subTest(evidence=evidence[:125]):
+                path = self.tmp / "tool-eval-score.rbz"
+                make_bundle(path, self.key, evidence={"raw/tool-eval-no_think.json": evidence})
+                rep, _ = validate_members(bundle.read(path))
+                self.assertEqual(rep.level, "submitted")
+                self.assertTrue(any("thinking off" in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_tool_eval_report_requires_solo_pinned_settings(self):
+        cases = [
+            ("reviewer", {"model": "org/reviewer"}, "solo Tool-Eval"),
+            ("decision_judge", {"model": "org/judge"}, "solo Tool-Eval"),
+            ("max_turns", 12, "pinned run settings"),
+            ("system_prompt", "A different system prompt", "default prompts"),
+        ]
+        for field, changed, note in cases:
+            with self.subTest(field=field):
+                report = json.loads(tool_eval_fixture("org/model", False, 80))
+                report["config"][field] = changed
+                path = self.tmp / "tool-eval-settings.rbz"
+                make_bundle(path, self.key, evidence={"raw/tool-eval-no_think.json": json.dumps(report).encode()})
+                rep, _ = validate_members(bundle.read(path))
+                self.assertEqual(rep.level, "submitted")
+                self.assertTrue(any(note in c["note"] for c in rep.checks if not c["ok"]))
+
+    def test_tool_eval_report_requires_at_least_95_percent_graded(self):
+        report = json.loads(tool_eval_fixture("org/model", False, 80))
+        scores = report["scores"]
+        failed = [outcome for outcome in scores["scenario_results"] if outcome["status"] == "fail"][:6]
+        for outcome in failed:
+            outcome["failure_kind"] = "timeout"
+        scores["excluded_scenarios"] = [outcome["scenario_id"] for outcome in failed]
+        scores["max_points"] -= 2 * len(failed)
+        scores["final_score"] = report["final_score"] = round(100 * scores["total_points"] / scores["max_points"])
+        path = self.tmp / "tool-eval-completion.rbz"
+        make_bundle(path, self.key, evidence={"raw/tool-eval-no_think.json": json.dumps(report).encode()})
+        rep, _ = validate_members(bundle.read(path))
+        self.assertEqual(rep.level, "submitted")
+        self.assertTrue(any("at least 95% required" in c["note"] for c in rep.checks if not c["ok"]))
+
     def test_ttft_jitter_does_not_fail_throughput_repeat_noise(self):
         # Tight throughput repeats (~2% spread), wide KV-cache TTFT swing (150ms vs 600ms) -> still Harness-valid.
         path = self.tmp / "ttft.rbz"
-        buf_d, buf_a = io.StringIO(), io.StringIO()
-        for buf, wl, scale in ((buf_d, "draftable", 100), (buf_a, "adversarial", 80)):
-            w = csv.DictWriter(buf, fieldnames=FIELDS)
-            w.writeheader()
-            for rep, (jit, ttft) in enumerate([(0.99, 600.0), (1.0, 150.0), (1.01, 390.0)], start=1):
-                for c in (1, 4, 8):
-                    w.writerow({"workload": wl, "concurrency": c, "repeat": rep, "window_s": MEASURE_SECONDS,
-                                "requests_ok": 10, "requests_err": 0, "aggregate_tok_s": round(scale * c * jit, 3),
-                                "ttft_p50_ms": ttft, "token_source": "usage"})
-        files = {"raw/draftable.csv": buf_d.getvalue().encode(), "raw/adversarial.csv": buf_a.getvalue().encode(),
-                 "raw/tool-eval-think.json": b"{}", "raw/tool-eval-no_think.json": b"{}"}
-        s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
-        result = {
-            "run_id": "test", "submitter": "alice", "spec_version": SPEC_VERSION, "dry_run": False,
-            "signer_key_id": bundle.key_id(bundle.raw_public(self.key)),
-            "harnesses": {n: {"head": p["commit"], "clean": True} for n, p in HARNESSES.items()},
-            "model_repo": "org/model", "model_revision": "a" * 40,
-            "hardware": {"hardware_class": "rtx-4090", "cooling": "air"},
-            "metrics": {k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")},
-            "retokenized": {"match": True},
-            "provenance": {"clocks_before": {"available": True}, "clocks_after": {"available": True},
-                           "idle": {"listening": {"available": True}}, "kernel_errors": {"available": True, "lines": []},
-                           "weights": {"files": {"model.safetensors": "b" * 64}}},
-        }
-        files["result.json"] = json.dumps(result).encode()
-        bundle.write(files, path, self.key, "2026-12-09T00:00:00+00:00")
+        samples = [(0.99, 600.0), (1.0, 150.0), (1.01, 390.0)]
+        make_bundle(path, self.key, evidence={"raw/draftable.csv": fixture_csv("draftable", 100, samples=samples)})
         rep, _ = validate_members(bundle.read(path))
         self.assertEqual(rep.level, "valid", [c for c in rep.checks if not c["ok"]])
 

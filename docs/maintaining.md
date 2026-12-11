@@ -20,13 +20,13 @@ Use the GitHub Actions workflow `Manage listings` (Actions tab, Run workflow). I
 - **Beast sets this up:** create a Hugging Face token for the listing job (write access to the two results datasets only, nothing else), store it as the environment secret `HF_TOKEN` in the `listings` environment (an environment secret overrides a repository secret of the same name), add Robert as required reviewer and restrict deployments to `main`. The bot's own `HF_TOKEN` lives only in the `hf-bot` environment and must not also exist as a repository-level secret: GitHub falls back to a repository secret with the same name when the environment has none, and the job cannot tell the two apart.
 - Every action appends a line to `audit.jsonl` in the dataset (action, run_id, dataset, actor, reason, UTC time, before, after). The job summary shows it.
 - Hidden rows stay in `runs.jsonl` but the site does not show them.
-- Promote sets cert_level to `valid` (Harness-valid), which ranks the run. Submitted rows are not shown on the homepage or in share images until a maintainer promotes them.
+- The submission bot publishes passing runs directly as `valid` (Harness-valid). The manual promote action remains available for legacy `submitted` rows. Review their evidence against the current validator before promoting.
 
 Local equivalent: `receiptbench admin manage <action> --run-id ... --dataset results-test --reason ... --actor beastllama`.
 
 ## Scheduled bot and inactivity
 
-GitHub disables scheduled workflows in public repositories after 60 days without repository activity. If the submission bot stops running, re-enable it on the Actions tab. Any push to the default branch resets the timer. No keepalive workflow is added, to avoid automated commits.
+The bot is scheduled at :07 and :37 UTC each hour to avoid the top-of-hour load. Each run summarizes the queue and warns when a submission is still open after an hour. Review the `Check submissions` history if new jobs stop appearing. Use **Run workflow** for immediate processing, or **dry run** to inspect decisions without writing. GitHub can delay or drop scheduled runs and disables public schedules after 60 days without repository activity. Re-enable the workflow on the Actions tab if needed.
 
 ## Releasing the CLI to PyPI
 

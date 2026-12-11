@@ -20,7 +20,7 @@ export function datasetUrl(id: string = datasetId()): string {
 
 // The one place to bump the CLI version the site tells people to install. Must be a tag or a full commit SHA,
 // never a branch. Keep it equal to CLI_REF in cli/receiptbench/hub.py.
-export const CLI_REF = "cli-v0.2.7";
+export const CLI_REF = "cli-v0.2.10";
 export const GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli";
 export const UVX = `uvx --from "receiptbench[hub]"`;
 export const RUN_SUBMIT = `uvx --from "receiptbench[hub]" receiptbench run --submit`;

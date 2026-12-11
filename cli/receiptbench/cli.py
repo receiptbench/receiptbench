@@ -286,6 +286,8 @@ def cmd_run(args):
         sys.exit("--quick is a local Tier 1 check (~2 min, unranked) and cannot be submitted to the leaderboard. Drop --quick for a Certified ranked run (~20-35 min).")
     if is_quick and args.dry_run:
         sys.exit("Pass either --quick or --dry-run, not both.")
+    if not (is_quick or args.dry_run) and sys.version_info < (3, 11):
+        sys.exit("Certified runs require Python 3.11 or newer for Tool-Eval. Try uvx --python 3.11.")
     submit_user = None
     if args.submit and not args.dry_run:
         hub.sign_in()
@@ -614,6 +616,10 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
     confirm_upload(members, dataset, yes)
     url = hub.open_submission_pr(path, result["run_id"], f"Submit {result['model_repo']} on {result['hardware']['hardware_class']}", dataset)
     print(f"Submitted as a pull request: {url}")
+    if dataset == hub.PROD:
+        pr = re.fullmatch(r"https://huggingface\.co/datasets/receiptbench/results/discussions/([1-9][0-9]*)/?", url)
+        if pr:
+            print(f"Track on ReceiptBench: https://receiptbench.dev/submit?pr={pr[1]}#status")
 
 
 def cmd_submit(args):
@@ -628,22 +634,51 @@ def delete_run(run_id, dataset, yes_prod=False, test_only=False, api=None):
         sys.exit(f"Refusing to delete from the production dataset {hub.PROD}. Add --yes-prod if you really mean it.")
     api = api or hub._hub().HfApi()
     ops_mod = hub._hub()
-    rows = hub.load_rows(api, dataset)
+    parent = api.repo_info(dataset, repo_type="dataset", revision="main").sha
+    try:
+        rows = hub.load_rows(api, dataset, revision=parent)
+    except hub.DatasetRowsError as e:
+        sys.exit("Not changed: " + str(e))
     keep = [r for r in rows if r.get("run_id") != run_id]
+    source_prs = {r["pr"] for r in rows if r.get("run_id") == run_id and type(r.get("pr")) is int}
     path = f"submissions/{run_id}.rbz"
-    files = set(api.list_repo_files(dataset, repo_type="dataset"))
     ops = []
     if len(keep) != len(rows):
         ops.append(ops_mod.CommitOperationAdd(path_in_repo=hub.RUNS, path_or_fileobj=hub.dump_rows(keep)))
-    if path in files:
+    if api.file_exists(dataset, path, repo_type="dataset", revision=parent):
         ops.append(ops_mod.CommitOperationDelete(path_in_repo=path))
-    closed = []
+    pending = []
     for pr in api.get_repo_discussions(dataset, repo_type="dataset", discussion_type="pull_request", discussion_status="open"):
-        if path in api.list_repo_files(dataset, repo_type="dataset", revision=f"refs/pr/{pr.num}"):
-            api.change_discussion_status(dataset, pr.num, "closed", repo_type="dataset", comment=f"Closed: run {run_id} was deleted.")
-            closed.append(pr.num)
+        if pr.num in source_prs:
+            pending.append((pr.num, None))
+            continue
+        ref = f"refs/pr/{pr.num}"
+        head = api.repo_info(dataset, repo_type="dataset", revision=ref).sha
+        if not api.file_exists(dataset, path, repo_type="dataset", revision=head):
+            continue
+        details = api.get_discussion_details(dataset, pr.num, repo_type="dataset")
+        try:
+            paths = hub.changed_submission_paths(api, dataset, pr.num, details) if details.status == "open" else set()
+        except hub.DiscussionDiffError as e:
+            sys.exit("Not changed: " + str(e))
+        if path in paths and api.repo_info(dataset, repo_type="dataset", revision=ref).sha == head:
+            pending.append((pr.num, head))
     if ops:
-        api.create_commit(dataset, repo_type="dataset", operations=ops, commit_message=f"Delete run {run_id}")
+        try:
+            api.create_commit(dataset, repo_type="dataset", operations=ops, parent_commit=parent, commit_message=f"Delete run {run_id}")
+        except Exception as e:
+            if getattr(getattr(e, "response", None), "status_code", None) in (409, 412):
+                sys.exit("Not changed: the dataset changed during deletion. Retry against the new dataset state.")
+            raise
+    elif pending and api.repo_info(dataset, repo_type="dataset", revision="main").sha != parent:
+        sys.exit("Not changed: the dataset changed during deletion. Retry against the new dataset state.")
+    closed = []
+    for num, head in pending:
+        if head and api.repo_info(dataset, repo_type="dataset", revision=f"refs/pr/{num}").sha != head:
+            print(f"PR #{num} changed during deletion and was left open.", file=sys.stderr)
+            continue
+        api.change_discussion_status(dataset, num, "closed", repo_type="dataset", comment=f"Closed: run {run_id} was deleted.")
+        closed.append(num)
     if not ops and not closed:
         print(f"Nothing to delete: {run_id} is not in {dataset}.")
         return False

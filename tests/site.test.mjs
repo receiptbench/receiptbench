@@ -96,6 +96,10 @@ test("N1: tool_eval_hard_score, cli_version, and raw_sha256 validate strictly", 
   badSha.raw_sha256 = { "raw/run.csv": "not-a-sha" };
   assert.equal(checkRow(badSha), false);
 
+  const splitEvidence = good();
+  splitEvidence.raw_sha256 = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`raw/run-${i}.csv`, "a".repeat(64)]));
+  assert.equal(checkRow(splitEvidence), true);
+
   const okRecipe = good();
   okRecipe.recipe_url = "https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe";
   assert.equal(checkRow(okRecipe), true);

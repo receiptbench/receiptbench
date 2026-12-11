@@ -1,7 +1,8 @@
 name: Check submissions
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # Avoid GitHub's top-of-hour scheduling congestion.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       dataset:
@@ -20,6 +21,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     environment: hf-bot
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -32,7 +34,7 @@ jobs:
         run: |
           pip install --require-hashes --only-binary ":all:" -r cli/requirements-bot.txt
           pip install --no-deps --no-build-isolation ./cli
-      - name: Validate open submissions and commit accepted ones to main
+      - name: Validate and publish passing submissions
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           RECEIPTBENCH_KEYS: registry/keys.json

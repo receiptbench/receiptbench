@@ -98,7 +98,7 @@ class AdversarialBotTests(Base):
         for k in ("verifications", "notes"):
             self.assertNotIn(k, rows[0])
         self.assertNotIn("cooling", rows[0]["hardware"])
-        self.assertEqual(rows[0]["cert_level"], "submitted")
+        self.assertEqual(rows[0]["cert_level"], "valid")
 
     def test_n1_malformed_result_json(self):
         m = self.fixture_members("test-mal")
@@ -488,7 +488,10 @@ class TransientErrorTests(SentinelReauditTests):
             rid = str(uuid.uuid4())
             p = self.tmp / (d.repo.replace("/", "_") + who + ".rbz")
             # give each bundle its own raw CSV values, otherwise the second is rejected as a duplicate of the first
-            with mock.patch.object(test_bundle, "fixture_csv", lambda w, scale, n=num: _orig_fixture_csv(w, scale + 10 * n + (0 if d.repo == hub.PROD else 100))):
+            def shifted_csv(workload, scale, **kwargs):
+                return _orig_fixture_csv(workload, scale + 10 * num + (0 if d.repo == hub.PROD else 100), **kwargs)
+
+            with mock.patch.object(test_bundle, "fixture_csv", shifted_csv):
                 test_bundle.make_bundle(p, Ed25519PrivateKey.generate(), submitter=who, run_id=rid, software={"engine": "vllm"}, submitted_at="2026-12-09T00:00:00+00:00", harness_version="0.1.0", quant="FP8")
             self.put_pr(d, num, "submissions/" + rid + ".rbz", p.read_bytes(), author=who)
             ids[num] = rid

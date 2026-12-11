@@ -37,6 +37,11 @@ REPEATS = 3
 WARMUP_SECONDS = 10
 MEASURE_SECONDS = 45
 WORKLOADS = ["draftable", "adversarial"]
+SPARKLAB_SAMPLING = {"max_tokens": 512, "temperature": 1.0, "top_p": 0.95}
+
+# Scenario coverage for the Tool-Eval Hard Mode suite at the pin above.
+TOOL_EVAL_SCENARIOS = frozenset(f"TC-{n:02}" for n in range(1, 110))
+TOOL_EVAL_MIN_COMPLETION = 0.95
 
 QUICK_CONCURRENCY = [1, 4]
 QUICK_REPEATS = 1

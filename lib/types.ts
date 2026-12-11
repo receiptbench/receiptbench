@@ -85,6 +85,7 @@ export type Submission = {
   num: number;
   title: string;
   author: string;
-  createdAt: string;
+  createdAt?: string;
+  status: "open" | "closed" | "merged" | "draft";
   url: string;
 };
