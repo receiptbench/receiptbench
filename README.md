@@ -97,7 +97,7 @@ flowchart LR
   E --> H[Ranked on receiptbench.dev]
 ```
 
-- The [Check submissions](.github/workflows/submissions.yml) workflow is scheduled at :07 and :37 UTC each hour. GitHub can delay scheduled jobs.
+- The [Check submissions](.github/workflows/submissions.yml) workflow is scheduled at :20 and :50 UTC each hour. GitHub can delay scheduled jobs.
 - Track a PR number at [Submission status](https://receiptbench.dev/submit#status) or open the Hugging Face PR printed by the CLI for the bot checklist.
 - The bot never merges contributor pull requests. It verifies the bundle, commits the verified bytes and an allowlisted row to the dataset itself, and closes the pull request.
 - A pull request that hits a transient Hub error (network, timeout, HTTP 429 or 5xx) is deferred: no strike, no close, and it stays open for the next run. The pass continues with the other pull requests, including the second dataset. The run exits 1 at the end if anything was transient, and it only stops early if every pull request that dataset tried was transient.

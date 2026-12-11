@@ -64,7 +64,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_submissions_poll_twice_per_hour_off_the_top_of_hour(self):
         src = text("submissions.yml")
-        self.assertIn('cron: "7,37 * * * *"', src)
+        self.assertEqual(re.findall(r'(?m)^    - cron: "([^"]+)"$', src), ["20 * * * *", "50 * * * *"])
         self.assertIn("workflow_dispatch:", src)
         self.assertIn("cancel-in-progress: false", src)
         self.assertIn("timeout-minutes: 25", src)
