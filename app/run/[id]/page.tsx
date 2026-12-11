@@ -128,13 +128,18 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const rankRig = rankOf(rig);
   const rankBasis = hasOverall ? "overall (Balanced)" : "overall by C1";
 
+  const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
+  const independentPasses = (run.verifications ?? []).filter(
+    (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== run.submitter.trim().toLowerCase(),
+  ).length;
+
   // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
-  const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: sw.engine, quant: run.quant, hardwareClass: hw.hardware_class });
+  const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: reproduceEngine, quant: run.quant, hardwareClass: hw.hardware_class });
   const reproduce = [
     UVX + " receiptbench run",
     "  --model-repo " + (run.example ? "'<model-repo>'" : shellQuote(run.model_repo)),
     "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
-    "  --engine " + shellQuote(sw.engine),
+    "  --engine " + shellQuote(reproduceEngine),
     "  --quant " + shellQuote(run.quant),
     "  --hardware-class " + shellQuote(hw.hardware_class),
   ].join(" \\\n");
@@ -238,7 +243,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             {run.example ? <ExampleTag /> : null}
           </div>
           <p className="text-sm text-muted">
-            Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
+            Submitted by{" "}
+            <Link href={"/?submitter=" + encodeURIComponent(run.submitter)} className="prose-link font-mono font-medium text-ink">
+              @{run.submitter}
+            </Link>
+            {independentPasses > 0 ? (
+              <>
+                {" "}
+                <span className="inline-flex items-center rounded bg-panel2 px-1.5 py-0.5 font-mono text-xs font-medium text-gold">
+                  +{independentPasses} verified
+                </span>
+              </>
+            ) : null}{" "}
+            · Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
             at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine, sw.engine_version)} · {run.quant} · {day(run.submitted_at)}
             {run.recipe_url ? (
               <> · Recipe: <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="prose-link font-mono font-medium text-gold">{recipeLabel(run.recipe_url)}</a></>
@@ -381,7 +398,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Leave Engine URL blank in the CLI to auto-detect your local server.</p>
         <RunCommand
           submit={false}
-          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: sw.engine, quant: run.quant }}
+          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
           extra={["--hardware-class " + shellQuote(hw.hardware_class), ...(/^spark-[234]x$/.test(hw.hardware_class) ? ["--cable <cable>"] : [])]}
         />
       </details>

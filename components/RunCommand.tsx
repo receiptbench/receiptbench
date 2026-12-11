@@ -33,7 +33,7 @@ const FIELDS: Field[] = [
   { key: "cooling", flag: "--cooling", label: "Cooling", placeholder: "stock air", tokenPlaceholder: "<cooling>", hint: "required for Check #6", optional: true },
 ];
 
-const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other"];
+const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other"];
 const QUANT_PRESETS = ["BF16", "FP8", "Q8_0", "Q4_K_M", "EXL3-3.0bpw", "AWQ-4bit"];
 
 export function buildRunCommand(values: RunFields, submit: boolean, extra: string[] = []) {

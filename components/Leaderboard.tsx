@@ -3,7 +3,7 @@
 import { rankWithTies } from "@/lib/stats";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { modelName, num, recipeLabel } from "@/lib/format";
@@ -26,12 +26,13 @@ import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
 import { Tip } from "./Tip";
 
-type Key = "q" | "hw" | "engine" | "quant" | "cert" | "minq" | "sort" | "tilt" | "dir" | "view";
+type Key = "q" | "hw" | "engine" | "quant" | "submitter" | "cert" | "minq" | "sort" | "tilt" | "dir" | "view";
 type State = {
   q: string;
   hw: string[];
   engine: string[];
   quant: string[];
+  submitter: string[];
   cert: string;
   minq: number;
   sort: SortKey;
@@ -158,6 +159,7 @@ const DEFAULTS: Record<Key, string> = {
   hw: "",
   engine: "",
   quant: "",
+  submitter: "",
   cert: "valid",
   minq: "",
   sort: "overall",
@@ -178,7 +180,7 @@ function readState(): State {
   const cert = CERTS.some((c) => c.value === p.get("cert")) ? (p.get("cert") as string) : "valid";
   const minq = parseMinQuality(p.get("minq"));
   const view = p.get("view") === "chart" ? "chart" : "table";
-  return { q: p.get("q") ?? "", hw, engine: list("engine"), quant: list("quant"), cert, minq, sort, tilt, dir, view };
+  return { q: p.get("q") ?? "", hw, engine: list("engine"), quant: list("quant"), submitter: list("submitter"), cert, minq, sort, tilt, dir, view };
 }
 
 function metricValue(r: Run, def: SortDef, tilt: RankTilt): number | null | undefined {
@@ -216,17 +218,25 @@ function hwMatches(cls: string, sel: string[]) {
   return !sel.length || sel.includes(cls) || sel.includes(family(cls));
 }
 
-function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant" | "minq") {
+function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant" | "submitter" | "minq") {
   if (skip !== "hw" && !hwMatches(r.hardware.hardware_class, s.hw)) return false;
   if (skip !== "engine" && s.engine.length && !s.engine.includes(r.software.engine)) return false;
   if (skip !== "quant" && s.quant.length && !s.quant.includes(r.quant)) return false;
+  if (skip !== "submitter" && s.submitter.length && !s.submitter.includes(r.submitter)) return false;
   if (skip !== "minq" && s.minq > 0 && !(typeof r.metrics.quality_score === "number" && r.metrics.quality_score >= s.minq)) return false;
   if (LEVELS[r.cert_level].tier < (LEVELS[s.cert as Level]?.tier ?? 1)) return false;
   if (s.q.trim()) {
-    const hay = [modelName(r), r.model_repo, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant, recipeLabel(r.recipe_url)].join(" ").toLowerCase();
+    const hay = [modelName(r), r.model_repo, r.submitter, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant, recipeLabel(r.recipe_url)].join(" ").toLowerCase();
     if (!hay.includes(s.q.trim().toLowerCase())) return false;
   }
   return true;
+}
+
+function independentVerifierCount(r: Run): number {
+  const sub = r.submitter.trim().toLowerCase();
+  return (r.verifications ?? []).filter(
+    (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== sub,
+  ).length;
 }
 
 function summary(labels: string[]) {
@@ -462,6 +472,16 @@ function Value({ v, digits = 0 }: { v: number | null | undefined; digits?: numbe
   return s === null ? <span className="text-muted">not recorded</span> : <>{s}</>;
 }
 
+function subscribeWideDesktop(cb: () => void) {
+  const mql = window.matchMedia("(min-width: 1440px)");
+  mql.addEventListener("change", cb);
+  return () => mql.removeEventListener("change", cb);
+}
+
+function getWideDesktop() {
+  return window.matchMedia("(min-width: 1440px)").matches;
+}
+
 export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: Run[]; submittedCount?: number; datasetBase: string }) {
   const router = useRouter();
   const [state, setState] = useState<State>({
@@ -469,6 +489,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
     hw: [],
     engine: [],
     quant: [],
+    submitter: [],
     cert: "valid",
     minq: 0,
     sort: "overall",
@@ -480,7 +501,10 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const [qInput, setQInput] = useState("");
   const [sheet, setSheet] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [moreMetrics, setMoreMetrics] = useState(false);
+  const [moreMetricsPref, setMoreMetricsPref] = useState<boolean | null>(null);
+  const isWideDesktop = useSyncExternalStore(subscribeWideDesktop, getWideDesktop, () => false);
+  const moreMetrics = moreMetricsPref ?? isWideDesktop;
+  const setMoreMetrics = (v: boolean) => setMoreMetricsPref(v);
   const [overflow, setOverflow] = useState(false);
   const [inspected, setInspected] = useState<Run | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -551,7 +575,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
       const s = readState();
       setState(s);
       setQInput(s.q);
-      if (s.sort === "c1_adv" || s.sort === "c8") setMoreMetrics(true);
+      if (s.sort === "c1_adv" || s.sort === "c8") setMoreMetricsPref(true);
     };
     sync();
     window.addEventListener("popstate", sync);
@@ -670,18 +694,25 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
     (state.hw.length ? 1 : 0) +
     (state.engine.length ? 1 : 0) +
     (state.quant.length ? 1 : 0) +
+    (state.submitter.length ? 1 : 0) +
     (state.cert !== "valid" ? 1 : 0) +
     (state.minq > 0 ? 1 : 0);
   const activeCount = filterCount + (state.q.trim() ? 1 : 0);
   const hwSummary = summary(state.hw.map(hwLabelOf));
   const engineSummary = summary(state.engine.map((e) => engineLabel(e)));
   const quantSummary = summary(state.quant);
+  const submitterSummary = summary(state.submitter.map((u) => "@" + u));
   const certSummary = { value: CERTS.find((c) => c.value === state.cert)!.short, active: state.cert !== "valid" };
   const countText = rows.length === 1 ? "1 run" : rows.length + " runs";
 
   function clearAll() {
-    set({ q: "", hw: "", engine: "", quant: "", cert: "", minq: "" });
+    set({ q: "", hw: "", engine: "", quant: "", submitter: "", cert: "", minq: "" });
     setQInput("");
+  }
+
+  function toggleSubmitter(handle: string) {
+    const solo = state.submitter.length === 1 && state.submitter[0] === handle;
+    set({ submitter: solo ? "" : handle });
   }
 
   const rankedRows = useMemo(() => rows.filter((r) => isRanked(r.cert_level)), [rows]);
@@ -741,7 +772,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
         <div className="fbar-d">
           <div className="search fbar-search">
             <Icon name="search" />
-            <input ref={searchRef} type="search" aria-label="Search model or rig" placeholder="Search model or rig" value={qInput} onChange={(e) => onSearch(e.target.value)} />
+            <input ref={searchRef} type="search" aria-label="Search model, rig, or submitter" placeholder="Search model, rig, or @user" value={qInput} onChange={(e) => onSearch(e.target.value)} />
             <kbd aria-hidden="true">/</kbd>
           </div>
           <Dropdown name="Hardware" value={hwSummary.value} active={hwSummary.active}>
@@ -752,6 +783,9 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           </Dropdown>
           <Dropdown name="Quant" value={quantSummary.value} active={quantSummary.active}>
             <FilterGroups part="quant" runs={pool} state={state} set={set} />
+          </Dropdown>
+          <Dropdown name="Submitter" value={submitterSummary.value} active={submitterSummary.active}>
+            <FilterGroups part="submitter" runs={pool} state={state} set={set} />
           </Dropdown>
           <Dropdown name="Cert" value={certSummary.value} active={certSummary.active} wide>
             <FilterGroups part="cert" runs={pool} state={state} set={set} />
@@ -891,6 +925,10 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           <span aria-hidden="true">·</span>
           <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
           <span aria-hidden="true">·</span>
+          <button type="button" className="prose-link whitespace-nowrap font-mono" onClick={() => toggleSubmitter(newest.submitter)} title={"Filter by @" + newest.submitter}>
+            by @{newest.submitter}
+          </button>
+          <span aria-hidden="true">·</span>
           <RelativeTime iso={newest.submitted_at} />
         </p>
       ) : null}
@@ -917,7 +955,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
               </div>
             </div>
             <div className="sheet-body">
-              {(["hw", "engine", "quant", "minq", "cert"] as const).map((part) => {
+              {(["hw", "engine", "quant", "submitter", "minq", "cert"] as const).map((part) => {
                 const heading =
                   part === "hw"
                     ? "Hardware"
@@ -925,9 +963,11 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                       ? "Engine"
                       : part === "quant"
                         ? "Quant"
-                        : part === "minq"
-                          ? "Min Tool-Eval"
-                          : "Certification";
+                        : part === "submitter"
+                          ? "Submitter"
+                          : part === "minq"
+                            ? "Min Tool-Eval"
+                            : "Certification";
                 return (
                   <section key={part} className="border-b border-line py-3" aria-label={heading}>
                     <h3 className="mb-1 text-sm font-semibold text-muted">{heading}</h3>
@@ -983,7 +1023,17 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                         </div>
                       </div>
                       <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link mt-2 block text-base font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
-                      <p className="text-sm text-muted">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</p>
+                      <p className="text-sm text-muted">
+                        {hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)} · {engineLabel(r.software.engine, r.software.engine_version)} · {r.quant} ·{" "}
+                        <button
+                          type="button"
+                          onClick={() => toggleSubmitter(r.submitter)}
+                          className="relative z-10 font-mono text-ink hover:underline"
+                          title={"Filter runs by @" + r.submitter}
+                        >
+                          by @{r.submitter}
+                        </button>
+                      </p>
                       <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
                         <div className="col-span-2 flex items-center justify-between rounded-lg bg-panel2 px-3 py-2 text-left">
                           <dt className="text-xs font-semibold text-muted">Overall ({tiltDef.short})</dt>
@@ -1051,30 +1101,50 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           </td>
                           <th scope="row" className="td pin-2 whitespace-normal text-left font-normal">
                             <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link block font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
-                            {(onFrontier || r.recipe_url) ? (
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                {onFrontier ? <FrontierTag /> : null}
-                                {r.recipe_url ? (
-                                  <a
-                                    href={r.recipe_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={"Recipe: " + r.recipe_url}
-                                    className="relative z-10 inline-flex max-w-full items-center gap-1 rounded bg-gold/10 px-1.5 py-0.5 font-mono text-xs font-medium text-gold hover:underline"
-                                  >
-                                    <Icon name="folder-git-2" size={12} className="shrink-0" />
-                                    <span className="truncate">{recipeLabel(r.recipe_url)}</span>
-                                  </a>
-                                ) : null}
-                              </div>
-                            ) : null}
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              {onFrontier ? <FrontierTag /> : null}
+                              {r.recipe_url ? (
+                                <a
+                                  href={r.recipe_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={"Recipe: " + r.recipe_url}
+                                  className="relative z-10 inline-flex max-w-full items-center gap-1 rounded bg-gold/10 px-1.5 py-0.5 font-mono text-xs font-medium text-gold hover:underline"
+                                >
+                                  <Icon name="folder-git-2" size={12} className="shrink-0" />
+                                  <span className="truncate">{recipeLabel(r.recipe_url)}</span>
+                                </a>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => toggleSubmitter(r.submitter)}
+                                title={"Filter runs submitted by @" + r.submitter}
+                                className={
+                                  "relative z-10 inline-flex max-w-full items-center rounded px-1.5 py-0.5 font-mono text-xs hover:underline " +
+                                  (state.submitter.includes(r.submitter)
+                                    ? "bg-panel2 font-semibold text-ink ring-1 ring-line-strong"
+                                    : "bg-panel2 text-muted hover:text-ink")
+                                }
+                              >
+                                <span className="truncate">by @{r.submitter}</span>
+                              </button>
+                              {independentVerifierCount(r) > 0 ? (
+                                <span
+                                  className="relative z-10 inline-flex items-center rounded bg-panel2 px-1.5 py-0.5 font-mono text-xs font-medium text-gold"
+                                  title="Independently verified by another contributor with a different signing key"
+                                >
+                                  +{independentVerifierCount(r)} verified
+                                </span>
+                              ) : null}
+                            </div>
                             <span className="fold-sub">{engineLabel(r.software.engine, r.software.engine_version)} · {r.quant}</span>
                           </th>
                           <td className="td pin-3"><Badge level={r.cert_level} /></td>
                           <td className="td">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
                           <td className="td col-wide whitespace-normal">
-                            <span className="block font-medium text-ink">{engineLabel(r.software.engine, r.software.engine_version)}</span>
-                            <span className="block font-mono text-xs text-muted">{r.quant}</span>
+                            <span className="block font-medium leading-snug text-ink">{engineLabel(r.software.engine, r.software.engine_version)}</span>
+                            <span className="sr-only"> · </span>
+                            <span className="mt-0.5 block font-mono text-xs leading-snug text-muted">{r.quant}</span>
                           </td>
                           {PRIMARY_SORTS.map((s) => (
                             <td key={s.key} className={"td text-right font-mono" + (s.key === state.sort ? " font-semibold" : "")}>{cell(r, s)}</td>
@@ -1135,21 +1205,22 @@ function RankMark({ rank, tied, lg = false }: { rank: number; tied: boolean; lg?
   );
 }
 
-function FilterGroups({ part, runs, state, set, inSheet = false }: { part: "hw" | "engine" | "quant" | "minq" | "cert"; runs: Run[]; state: State; set: SetFn; inSheet?: boolean }) {
+function FilterGroups({ part, runs, state, set, inSheet = false }: { part: "hw" | "engine" | "quant" | "submitter" | "minq" | "cert"; runs: Run[]; state: State; set: SetFn; inSheet?: boolean }) {
   const id = useId();
-  const count = (skip: "hw" | "engine" | "quant" | "minq", pred: (r: Run) => boolean) => runs.filter((r) => matches(r, state, skip) && pred(r)).length;
+  const count = (skip: "hw" | "engine" | "quant" | "submitter" | "minq", pred: (r: Run) => boolean) => runs.filter((r) => matches(r, state, skip) && pred(r)).length;
   if (part === "hw") return <HardwareList runs={runs} state={state} set={set} count={count} inSheet={inSheet} />;
-  if (part === "engine" || part === "quant") {
-    const key = part === "engine" ? "engine" : "quant";
-    const get = (r: Run) => (key === "engine" ? r.software.engine : r.quant);
+  if (part === "engine" || part === "quant" || part === "submitter") {
+    const key = part;
+    const get = (r: Run) => (key === "engine" ? r.software.engine : key === "quant" ? r.quant : r.submitter);
     const values = [...new Set(runs.map(get))].sort();
     const sel = state[key];
     return (
       <fieldset>
-        <legend className="sr-only">{key === "engine" ? "Engine" : "Quant"}</legend>
+        <legend className="sr-only">{key === "engine" ? "Engine" : key === "quant" ? "Quant" : "Submitter"}</legend>
         {values.map((v) => {
           const c = count(key, (r) => get(r) === v);
-          return <CheckRow key={v} label={key === "engine" ? engineLabel(v) : v} checked={sel.includes(v)} count={c} disabled={c === 0} onChange={() => set({ [key]: toggleIn(sel, v).join(",") })} />;
+          const lbl = key === "engine" ? engineLabel(v) : key === "submitter" ? "@" + v : v;
+          return <CheckRow key={v} label={lbl} checked={sel.includes(v)} count={c} disabled={c === 0} onChange={() => set({ [key]: toggleIn(sel, v).join(",") })} />;
         })}
       </fieldset>
     );
