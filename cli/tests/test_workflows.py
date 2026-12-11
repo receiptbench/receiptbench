@@ -108,7 +108,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("environment: pypi", j["publish"])
         self.assertNotIn("environment:", j["build"])
         self.assertNotRegex(src, r"(?i)secrets\.|password:|api[-_]token")
-        self.assertIn("needs: build", j["publish"])
+        self.assertIn("needs: build", j["smoke"])
+        self.assertIn("needs: smoke", j["publish"])
+        self.assertNotIn("id-token", j["smoke"])
+        self.assertNotIn("environment:", j["smoke"])
+        self.assertIn("smoke_site_commands.py", j["smoke"])
         self.assertRegex(j["publish"], r"pypa/gh-action-pypi-publish@[0-9a-f]{40} # v\d+\.\d+\.\d+")
 
     def test_release_checks_tag_version_before_building(self):

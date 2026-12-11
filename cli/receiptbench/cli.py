@@ -725,16 +725,19 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
     if rep.level == "rejected":
         _print_report(rep)
         sys.exit("The bundle failed integrity checks, so it was not submitted.")
-    if rep.level != "valid" and not check_only:
+    if result.get("dry_run"):
+        sys.exit("Dry-run bundles are not submitted.")
+    if result.get("quick"):
+        sys.exit("Quick-check bundles (Tier 1) are local only and cannot be submitted. Run without --quick for a Certified ranked run.")
+    if rep.level != "valid":
         _print_report(rep)
         sys.exit(
             f"The bundle failed Certified rank checks (level: {rep.level}), so the ReceiptBench bot would reject it. "
             "Fix the failed checks above and re-run. Nothing was uploaded."
         )
-    if result.get("dry_run"):
-        sys.exit("Dry-run bundles are not submitted.")
-    if result.get("quick"):
-        sys.exit("Quick-check bundles (Tier 1) are local only and cannot be submitted. Run without --quick for a Certified ranked run.")
+    claimed = (result.get("submitter") or "").strip()
+    if not claimed:
+        sys.exit("This signed receipt has no Hugging Face username. Re-run with --submitter set to your Hugging Face username. Nothing was uploaded.")
     try:
         row_schema.check_result_size(members)
         if result.get("quant") is not None:
@@ -742,41 +745,40 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
                 row_schema._str(result.get("quant"), "quant", 32, row_schema.QUANT)
             except row_schema.RowError as e:
                 raise row_schema.RowError(f"{e} (use 1-32 chars of A-Za-z0-9._+- with no spaces, e.g. EXL3-4bpw or Q4_K_M)") from None
-        if result.get("submitted_at"):
-            author_probe = (result.get("submitter") or "").strip() or "submitter"
-            row_schema.build_row(
-                result,
-                f"submissions/{result.get('run_id', '')}.rbz",
-                "0" * 64,
-                1,
-                author_probe,
-                capture.now(),
-            )
+        row_schema.build_row(
+            result,
+            f"submissions/{result.get('run_id', '')}.rbz",
+            "0" * 64,
+            1,
+            claimed,
+            capture.now(),
+        )
     except row_schema.RowError as e:
         sys.exit(f"Bundle would be rejected by the ReceiptBench bot: {e}. Nothing was uploaded.")
     if check_only:
         _print_report(rep)
-        claimed = (result.get("submitter") or "").strip()
+        saved_user = ""
         try:
             if hub.current_token():
                 saved_user = (hub.whoami() or "").strip()
-                if saved_user and claimed.lower() != saved_user.lower():
-                    print(
-                        f"WARNING: bundle submitter {claimed or '(none)'!r} does not match your saved Hugging Face login {saved_user!r}. "
-                        "Upload will be rejected until re-run with --submitter matching your HF username.",
-                        file=sys.stderr,
-                    )
         except (SystemExit, Exception):
             pass
+        if saved_user and claimed.lower() != saved_user.lower():
+            sys.exit(
+                f"Bundle submitter {claimed!r} does not match your saved Hugging Face login {saved_user!r}. "
+                "Sign in as the named submitter, or re-run with your intended username. Nothing was uploaded."
+            )
         print("Check only: nothing was uploaded and no sign-in was requested.")
         print_target(dataset)
-        print(f"Would open a pull request adding submissions/{result['run_id']}.rbz")
+        if saved_user:
+            print("Local checks passed. Run submit without --check to open a pull request.")
+        else:
+            print(f"Local checks passed. Sign in to Hugging Face as {claimed!r} when you submit.")
         return
     if not hub.is_test_dataset(dataset):
         print(f"WARNING: target dataset {dataset} is the PRODUCTION results dataset.", file=sys.stderr)
     hub.sign_in()
     user = hub.whoami()
-    claimed = (result.get("submitter") or "").strip()
     if not user or claimed.lower() != user.lower():
         sys.exit(f"This bundle names submitter {claimed or '(none)'!r} but you are signed in to Hugging Face as {user or '(unknown)'!r}. "
                  "The bot only accepts a bundle whose submitter is the pull request author. Re-run with --submitter set to your Hugging Face username.")
