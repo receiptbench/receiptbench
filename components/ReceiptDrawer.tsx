@@ -43,28 +43,24 @@ export function ReceiptDrawer({
   onClose: () => void;
 }) {
   const titleId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<"receipt" | "manifest" | "bundle">("receipt");
+  const panelRef = useRef<HTMLDialogElement>(null);
+  const [tab, setTab] = useState<"receipt" | "json" | "bundle">("receipt");
 
   useEffect(() => {
-    if (!run) return;
+    const dialog = panelRef.current;
+    if (!run || !dialog) return;
+    const opener = document.activeElement;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const closeBtn = panelRef.current?.querySelector<HTMLElement>("[data-drawer-close]");
-    closeBtn?.focus();
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-drawer-close]")?.focus();
 
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    }
-    document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("keydown", onKey);
+      dialog.close();
       document.body.style.overflow = prevOverflow;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [run, onClose]);
+  }, [run]);
 
   if (!run) return null;
 
@@ -74,7 +70,7 @@ export function ReceiptDrawer({
     .map((n) => (h[n]?.head ? `${n} ${shortSha(h[n].head, 7)}` : null))
     .filter(Boolean)
     .join(", ");
-  const manifestJson = JSON.stringify(
+  const receiptJson = JSON.stringify(
     {
       run_id: run.run_id,
       cert_level: run.cert_level,
@@ -102,14 +98,31 @@ export function ReceiptDrawer({
     : `${UVX} receiptbench validate <bundle>.rbz`;
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div
+      <dialog
         ref={panelRef}
-        role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         className="drawer"
-        onClick={(e) => e.stopPropagation()}
+        onCancel={(event) => {
+          event.preventDefault();
+          onClose();
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) onClose();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          const controls = event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex="0"]');
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }}
       >
         <div className="drawer-head">
           <div className="min-w-0">
@@ -136,11 +149,10 @@ export function ReceiptDrawer({
         </div>
 
         <div className="drawer-body">
-          <div className="flex flex-wrap gap-2 border-b border-line pb-3" role="tablist" aria-label="Receipt views">
+          <div className="flex flex-wrap gap-2 border-b border-line pb-3" role="group" aria-label="Receipt views">
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === "receipt"}
+              aria-pressed={tab === "receipt"}
               onClick={() => setTab("receipt")}
               className={"ctl drawer-tab px-3 text-sm" + (tab === "receipt" ? "" : " opacity-80")}
               data-active={tab === "receipt"}
@@ -149,18 +161,16 @@ export function ReceiptDrawer({
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === "manifest"}
-              onClick={() => setTab("manifest")}
-              className={"ctl drawer-tab px-3 text-sm" + (tab === "manifest" ? "" : " opacity-80")}
-              data-active={tab === "manifest"}
+              aria-pressed={tab === "json"}
+              onClick={() => setTab("json")}
+              className={"ctl drawer-tab px-3 text-sm" + (tab === "json" ? "" : " opacity-80")}
+              data-active={tab === "json"}
             >
-              Signed JSON
+              Receipt JSON
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === "bundle"}
+              aria-pressed={tab === "bundle"}
               onClick={() => setTab("bundle")}
               className={"ctl drawer-tab px-3 text-sm" + (tab === "bundle" ? "" : " opacity-80")}
               data-active={tab === "bundle"}
@@ -221,13 +231,14 @@ export function ReceiptDrawer({
                 </div>
               ) : null}
             </div>
-          ) : tab === "manifest" ? (
+          ) : tab === "json" ? (
             <div className="mt-3 space-y-3">
-              <pre className="drawer-json" tabIndex={0} aria-label="Signed run manifest JSON">
-                <code>{manifestJson}</code>
+              <p className="text-sm text-muted">Dataset summary for this receipt. {dlUrl ? <a href={dlUrl} className="prose-link">Download the signed .rbz bundle</a> : null}</p>
+              <pre className="drawer-json" tabIndex={0} aria-label="Receipt JSON">
+                <code>{receiptJson}</code>
               </pre>
               <div className="flex flex-wrap items-center gap-2">
-                <CopyButton text={manifestJson} label="Copy JSON" />
+                <CopyButton text={receiptJson} label="Copy JSON" />
               </div>
             </div>
           ) : (
@@ -267,7 +278,6 @@ export function ReceiptDrawer({
             Compare
           </Link>
         </div>
-      </div>
-    </div>
+      </dialog>
   );
 }

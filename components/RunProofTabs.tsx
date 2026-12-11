@@ -6,13 +6,13 @@ import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 
 export function RunProofTabs({
-  manifestJson,
+  receiptJson,
   markdown,
   post,
   verifyCmd,
   bundleUrl,
 }: {
-  manifestJson: string;
+  receiptJson: string;
   markdown: string;
   post: string;
   verifyCmd: string;
@@ -27,21 +27,19 @@ export function RunProofTabs({
           <Icon name="file-signature" size={20} className="text-gold" />
           Signed proof &amp; share
         </h2>
-        <div className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto" role="tablist" aria-label="Proof and share views">
+        <div className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto" role="group" aria-label="Proof and share views">
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === "json"}
+            aria-pressed={tab === "json"}
             data-active={tab === "json"}
             onClick={() => setTab("json")}
             className="quickpick justify-center"
           >
-            Signed JSON
+            Receipt JSON
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === "verify"}
+            aria-pressed={tab === "verify"}
             data-active={tab === "verify"}
             onClick={() => setTab("verify")}
             className="quickpick justify-center"
@@ -50,8 +48,7 @@ export function RunProofTabs({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === "share"}
+            aria-pressed={tab === "share"}
             data-active={tab === "share"}
             onClick={() => setTab("share")}
             className="quickpick justify-center"
@@ -63,10 +60,11 @@ export function RunProofTabs({
 
       {tab === "json" ? (
         <div className="space-y-3">
-          <pre className="drawer-json" tabIndex={0} aria-label="Signed run manifest JSON">
-            <code>{manifestJson}</code>
+          <p className="text-sm text-muted">Dataset summary for this receipt. {bundleUrl ? <a href={bundleUrl} className="prose-link">Download the signed .rbz bundle</a> : null}</p>
+          <pre className="drawer-json" tabIndex={0} aria-label="Receipt JSON">
+            <code>{receiptJson}</code>
           </pre>
-          <CopyButton text={manifestJson} label="Copy JSON" />
+          <CopyButton text={receiptJson} label="Copy JSON" />
         </div>
       ) : tab === "verify" ? (
         <div className="space-y-3 text-sm text-muted">
