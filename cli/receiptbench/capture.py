@@ -97,6 +97,59 @@ def gpu_processes():
     return rows
 
 
+def active_external_clients(port):
+    """Count established non-loopback TCP connections to local `port` (best-effort; 0 if tools unavailable)."""
+    if not port:
+        return 0
+    try:
+        p = int(port)
+    except (TypeError, ValueError):
+        return 0
+    if p <= 0:
+        return 0
+
+    def _is_local_addr(addr):
+        h = addr.strip()
+        if h.startswith("[") and "]" in h:
+            h = h[1:h.index("]")]
+        else:
+            h = h.rsplit(":", 1)[0]
+        h = h.lower()
+        return h in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", "0.0.0.0", "::")
+
+    out = sh(["ss", "-tnH", "state", "established", f"sport = :{p}"], timeout=5)
+    if out is not None:
+        count = 0
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 4 and not _is_local_addr(parts[3]):
+                count += 1
+        return count
+
+    out = sh(["lsof", "-nP", f"-iTCP:{p}", "-sTCP:ESTABLISHED"], timeout=5)
+    if out is not None:
+        count = 0
+        for line in out.splitlines()[1:]:
+            if "->" in line:
+                peer = line.split("->", 1)[1].split()[0]
+                if not _is_local_addr(peer):
+                    count += 1
+        return count
+
+    out = sh(["netstat", "-ano", "-p", "tcp"], timeout=5)
+    if out is not None:
+        count = 0
+        for line in out.splitlines():
+            if "ESTABLISHED" not in line.upper():
+                continue
+            parts = line.split()
+            if len(parts) >= 4 and parts[1].endswith(f":{p}") and not _is_local_addr(parts[2]):
+                count += 1
+        return count
+
+    return 0
+
+
 def idle_proof(server_port):
     return {"at": now(), "server_port": server_port, "listening": listening_ports(), "gpu_processes": gpu_processes()}
 

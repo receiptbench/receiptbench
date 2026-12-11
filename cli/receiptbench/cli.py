@@ -207,8 +207,11 @@ def _fill_run_args(args, ask=input, interactive=None):
 
     if is_quick:
         args.cooling = args.cooling or "unspecified (quick)"
-    elif not args.cooling and is_tty and not args.dry_run:
-        args.cooling = _prompt_value("Cooling (required for Check #6, e.g. stock air)", default="stock air", ask=ask)
+    elif not args.cooling and not args.dry_run:
+        if is_tty:
+            args.cooling = _prompt_value("Cooling (required for Check #6, e.g. stock air)", default="stock air", ask=ask)
+        else:
+            sys.exit('Missing --cooling (required for Certified Check #6, e.g. --cooling "stock air").')
 
     if not (args.revision or "").strip():
         if is_quick:
@@ -278,8 +281,73 @@ def _low_parallel_warning(launch_args):
     return None
 
 
+def _resolve_out_path(raw_out, run_id):
+    """Resolve and validate the output bundle path BEFORE running harnesses so minute-55 writes never fail."""
+    default_name = f"receiptbench-{run_id[:8]}.rbz"
+    if not raw_out:
+        out_path = Path(default_name)
+    else:
+        raw_str = str(raw_out)
+        p = Path(raw_str)
+        if p.exists() and p.is_dir():
+            out_path = p / default_name
+            print(f"Note: --out '{raw_str}' is a directory; writing bundle to {out_path}", file=sys.stderr, flush=True)
+        elif raw_str.endswith(("/", "\\")):
+            out_path = p / default_name
+            print(f"Note: --out '{raw_str}' is a directory path; writing bundle to {out_path}", file=sys.stderr, flush=True)
+        else:
+            out_path = p
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=str(out_path.parent), prefix=".rb-write-check-", delete=True):
+            pass
+    except OSError as e:
+        sys.exit(f"Output path {out_path} is not writable: {e}")
+    return out_path
+
+
+def _preflight_saved_submitter(args, is_quick, is_tty, ask=input):
+    """Even without --submit, catch --submitter typos against a saved HF login at second 1 instead of minute 55."""
+    if is_quick or args.dry_run or args.submit:
+        return
+    saved_user = ""
+    try:
+        if hub.current_token():
+            saved_user = (hub.whoami() or "").strip()
+    except SystemExit:
+        return
+    except Exception:
+        return
+    claimed = (getattr(args, "submitter", "") or "").strip()
+    if saved_user:
+        if not claimed:
+            args.submitter = saved_user
+            print(f"Auto-detected --submitter {saved_user} from saved Hugging Face sign-in", file=sys.stderr, flush=True)
+        elif claimed.lower() != saved_user.lower():
+            sys.exit(
+                f"--submitter {claimed!r} does not match your saved Hugging Face login ({saved_user!r}). "
+                f"The bot only accepts bundles whose submitter is the pull request author. "
+                f"Re-run with --submitter {saved_user} or run 'hf auth logout' first."
+            )
+        else:
+            args.submitter = saved_user
+    elif not claimed:
+        if is_tty:
+            picked = ask("Hugging Face username for --submitter (optional, Enter to skip): ").strip()
+            if picked:
+                args.submitter = picked
+        else:
+            print(
+                "Warning: --submitter is empty and no saved Hugging Face sign-in was found; "
+                "a bundle without your HF username cannot be uploaded with 'receiptbench submit'.",
+                file=sys.stderr,
+                flush=True,
+            )
+
+
 def cmd_run(args):
     t0 = time.monotonic()
+    run_id = str(uuid.uuid4())
     is_quick = bool(getattr(args, "quick", False))
     is_tty = sys.stdin.isatty()
     if is_quick and args.submit:
@@ -288,6 +356,7 @@ def cmd_run(args):
         sys.exit("Pass either --quick or --dry-run, not both.")
     if not (is_quick or args.dry_run) and sys.version_info < (3, 11):
         sys.exit("Certified runs require Python 3.11 or newer for Tool-Eval. Try uvx --python 3.11.")
+    out_path = _resolve_out_path(getattr(args, "out", None), run_id)
     submit_user = None
     if args.submit and not args.dry_run:
         hub.sign_in()
@@ -297,6 +366,8 @@ def cmd_run(args):
         if args.submitter and args.submitter.strip().lower() != submit_user.lower():
             sys.exit(f"--submitter {args.submitter} does not match your Hugging Face sign-in ({submit_user}). The bot only accepts bundles whose submitter is the pull request author.")
         args.submitter = submit_user
+    else:
+        _preflight_saved_submitter(args, is_quick, is_tty)
     _fill_run_args(args)
     port = urlparse(args.base_url).port
     if not args.dry_run and _is_loopback(args.base_url):
@@ -340,6 +411,15 @@ def cmd_run(args):
                 file=sys.stderr,
                 flush=True,
             )
+        if not is_quick and _is_loopback(args.base_url) and port:
+            ext_clients = capture.active_external_clients(port)
+            if ext_clients > 0:
+                print(
+                    f"Warning: detected {ext_clients} active external connection(s) to port {port}. "
+                    "Background traffic (routers/gateways/agents) can push repeat noise above 10% and fail certification; pause external callers first.",
+                    file=sys.stderr,
+                    flush=True,
+                )
     tokenizer_repo = getattr(args, "tokenizer_repo", "") or ""
     retokenized = {"available": False, "reason": "quick check" if is_quick else "dry run", "match": None}
     if not args.dry_run and not is_quick:
@@ -415,7 +495,7 @@ def cmd_run(args):
     # Public bundle: keep only image content digests, never the container name, tag or registry host (N4).
     prov["container"] = image_digest(prov["container"])
     result = {
-        "run_id": str(uuid.uuid4()),
+        "run_id": run_id,
         "submitter": args.submitter,
         "submitted_at": started,
         "spec_version": SPEC_VERSION,
@@ -467,7 +547,6 @@ def cmd_run(args):
     files["result.json"] = json.dumps(result, indent=2).encode()
     for name, value in prov.items():
         files[f"provenance/{name}.json"] = json.dumps(value, indent=2).encode()
-    out_path = Path(args.out or f"receiptbench-{result['run_id'][:8]}.rbz")
     bundle.write(files, out_path, key, started)
     print(f"Finished in {_fmt_elapsed(time.monotonic() - t0)} -> {out_path}", file=sys.stderr, flush=True)
     print(out_path)
@@ -601,6 +680,18 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
         sys.exit("Quick-check bundles (Tier 1) are local only and cannot be submitted. Run without --quick for a Certified ranked run.")
     if check_only:
         _print_report(rep)
+        claimed = (result.get("submitter") or "").strip()
+        try:
+            if hub.current_token():
+                saved_user = (hub.whoami() or "").strip()
+                if saved_user and claimed.lower() != saved_user.lower():
+                    print(
+                        f"WARNING: bundle submitter {claimed or '(none)'!r} does not match your saved Hugging Face login {saved_user!r}. "
+                        "Upload will be rejected until re-run with --submitter matching your HF username.",
+                        file=sys.stderr,
+                    )
+        except (SystemExit, Exception):
+            pass
         print("Check only: nothing was uploaded and no sign-in was requested.")
         print_target(dataset)
         print(f"Would open a pull request adding submissions/{result['run_id']}.rbz")
