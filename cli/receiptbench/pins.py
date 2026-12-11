@@ -30,7 +30,7 @@ HARDWARE_CLASSES = [
     "custom",
 ]
 
-ENGINES = ("vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other")
+ENGINES = ("vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other")
 
 CONCURRENCY = [1, 4, 8]
 REPEATS = 3

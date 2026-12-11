@@ -54,6 +54,7 @@ export const ENGINES: Record<string, string> = {
   sglang: "SGLang",
   llamacpp: "llama.cpp",
   exllama: "ExLlama",
+  tensorfold: "TensorFold",
   ollama: "Ollama",
   mlx: "MLX",
   other: "Other",

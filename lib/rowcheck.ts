@@ -12,7 +12,7 @@ const SHA64_RE = /^[0-9a-f]{64}$/;
 const MAX_RAW_HASHES = 128;
 export const SHA40_RE = /^[0-9a-f]{40}$/;
 export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
-export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other"];
+export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other"];
 export const HW_CLASSES = [
   "spark-1x", "spark-2x", "spark-3x", "spark-4x",
   "rtx-3090", "rtx-3090-2x", "rtx-3090-4x",

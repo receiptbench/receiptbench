@@ -167,7 +167,9 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
                 <span className="podium-badge"><Badge level={r.cert_level} /></span>
               </div>
               <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="podium-link"><ModelLabel repo={r.model_repo} /></Link>
-              <p className="podium-hw">{hardwareLabel(r.hardware.hardware_class)}</p>
+              <p className="podium-hw" title={`${hardwareLabel(r.hardware.hardware_class)} · by @${r.submitter}`}>
+                {hardwareLabel(r.hardware.hardware_class)} · <span className="font-mono">by @{r.submitter}</span>
+              </p>
               <p className="podium-num num font-mono">
                 <Score value={vals[i]} digits={digits} animate={countUp} />
                 <span className="podium-unit"> {unit}</span>
@@ -185,6 +187,8 @@ export function Podium({ top, metricLabel, unit, metricField, better = "desc", d
             <Link href={"/run/" + encodeURIComponent(newest.run_id)} title={newest.model_repo} className="prose-link min-w-0 truncate"><ModelLabel repo={newest.model_repo} /></Link>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">{hardwareLabel(newest.hardware.hardware_class)}</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap font-mono">by @{newest.submitter}</span>
             <span aria-hidden="true">·</span>
             <RelativeTime iso={newest.submitted_at} />
           </>

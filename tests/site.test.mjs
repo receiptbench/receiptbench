@@ -262,3 +262,10 @@ test("ranking: URL parsers sanitize tilt and minq strictly", () => {
   assert.equal(parseMinQuality("NaN"), 0);
   assert.equal(parseMinQuality(undefined), 0);
 });
+
+test("engines: tensorfold is accepted by checkRow and commandValuesOk", () => {
+  const r = good();
+  r.software.engine = "tensorfold";
+  assert.equal(checkRow(r), true);
+  assert.equal(commandValuesOk({ modelRepo: "org/model-8B", revision: "a".repeat(40), engine: "tensorfold", quant: "FP8" }), true);
+});
