@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__, bundle, capture, harness, hub, retok
+from . import __version__, bundle, capture, harness, hub, retok, rows as row_schema
 from .metrics import summarize, parse_csv
 from .redact import image_digest, redact_args
 from .pins import ENGINES, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
@@ -397,6 +397,32 @@ def cmd_run(args):
             args.cable = _prompt_value("Cable (required for multi-box Check #11, e.g. QSFP 200G DAC 1m)", default=default_cable)
         else:
             sys.exit(f"Missing --cable for multi-box rig {hw_class} (e.g. --cable \"{default_cable}\").")
+    if not is_quick and not args.dry_run:
+        try:
+            row_schema.validate_run_metadata(
+                model_repo=args.model_repo,
+                model_revision=args.revision,
+                quant=args.quant,
+                engine=args.engine,
+                hardware_class=hw_class,
+                submitter=(args.submitter or "").strip(),
+                context_window=getattr(args, "context_window", None),
+                draft_model_repo=getattr(args, "draft_model_repo", None),
+                draft_model_revision=getattr(args, "draft_model_revision", None),
+                recipe_url=(getattr(args, "recipe_url", "") or "").strip() or None,
+                parallelism=getattr(args, "parallelism", None),
+                interconnect=getattr(args, "interconnect", None),
+                cable=getattr(args, "cable", None),
+                engine_version=getattr(args, "engine_version", None),
+                spec_decoding=getattr(args, "spec_decoding", "none"),
+                clock_cap_mhz=getattr(args, "clock_cap_mhz", None),
+                ambient_c=getattr(args, "ambient_c", None),
+            )
+        except row_schema.RowError as e:
+            sys.exit(
+                f"Preflight failed (would be rejected by the ReceiptBench submission bot): {e}. "
+                "Fix the flag and re-run."
+            )
     if not args.dry_run:
         try:
             capture.check_chat_completion(args.base_url, args.served_model or args.model_repo)
@@ -447,6 +473,27 @@ def cmd_run(args):
             if args.submit:
                 sys.exit(msg)
             print(f"Warning: {msg}", file=sys.stderr, flush=True)
+        sys_os = str((capture.system().get("os") or "")).lower()
+        is_nvidia_class = str(hw_class or "").startswith(("spark-", "rtx-", "h100", "l40s"))
+        if is_nvidia_class:
+            if not capture.clocks().get("available"):
+                sys.exit("Preflight failed: GPU clock snapshots (nvidia-smi) are unavailable, which fails Certified Check 'GPU clock snapshots before and after'.")
+            if sys_os != "windows" and not capture.kernel_errors(since=capture.now()).get("available"):
+                sys.exit(
+                    "Preflight failed: kernel error log (journalctl -k / dmesg) is not readable on this system, "
+                    "which fails Certified Check 'Kernel error log empty'. "
+                    "Add your user to the systemd-journal group ('sudo usermod -aG systemd-journal $USER') and re-login."
+                )
+        preflight_weights = capture.hf_weight_hashes(args.model_repo, args.revision)
+        if not preflight_weights.get("files"):
+            reason = preflight_weights.get("reason") or "no weight files listed on Hugging Face"
+            sys.exit(
+                f"Preflight failed: could not hash weights for {args.model_repo}@{args.revision} ({reason}). "
+                "Verify the Hugging Face repo and revision exist and are accessible before running."
+            )
+        print(f"Weight manifest preflight OK ({len(preflight_weights['files'])} files hashed)", file=sys.stderr, flush=True)
+    else:
+        preflight_weights = None
     started = capture.now()
     if is_quick:
         print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2-3 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
@@ -482,7 +529,11 @@ def cmd_run(args):
     prov["clocks_after"] = capture.clocks()
     prov["kernel_errors"] = capture.kernel_errors(since=started)
     prov["container"] = capture.container_digest(args.container)
-    prov["weights"] = capture.unavailable("skipped in --quick mode") if is_quick else capture.hf_weight_hashes(args.model_repo, args.revision)
+    prov["weights"] = (
+        capture.unavailable("skipped in --quick mode")
+        if is_quick
+        else (preflight_weights if preflight_weights is not None else capture.hf_weight_hashes(args.model_repo, args.revision))
+    )
     prov["raw_csv_sha256"] = {n: sha256_bytes(v) for n, v in files.items() if n.endswith(".csv")}
     rows = [r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())]
     s = summarize(rows)
@@ -674,10 +725,35 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
     if rep.level == "rejected":
         _print_report(rep)
         sys.exit("The bundle failed integrity checks, so it was not submitted.")
+    if rep.level != "valid" and not check_only:
+        _print_report(rep)
+        sys.exit(
+            f"The bundle failed Certified rank checks (level: {rep.level}), so the ReceiptBench bot would reject it. "
+            "Fix the failed checks above and re-run. Nothing was uploaded."
+        )
     if result.get("dry_run"):
         sys.exit("Dry-run bundles are not submitted.")
     if result.get("quick"):
         sys.exit("Quick-check bundles (Tier 1) are local only and cannot be submitted. Run without --quick for a Certified ranked run.")
+    try:
+        row_schema.check_result_size(members)
+        if result.get("quant") is not None:
+            try:
+                row_schema._str(result.get("quant"), "quant", 32, row_schema.QUANT)
+            except row_schema.RowError as e:
+                raise row_schema.RowError(f"{e} (use 1-32 chars of A-Za-z0-9._+- with no spaces, e.g. EXL3-4bpw or Q4_K_M)") from None
+        if result.get("submitted_at"):
+            author_probe = (result.get("submitter") or "").strip() or "submitter"
+            row_schema.build_row(
+                result,
+                f"submissions/{result.get('run_id', '')}.rbz",
+                "0" * 64,
+                1,
+                author_probe,
+                capture.now(),
+            )
+    except row_schema.RowError as e:
+        sys.exit(f"Bundle would be rejected by the ReceiptBench bot: {e}. Nothing was uploaded.")
     if check_only:
         _print_report(rep)
         claimed = (result.get("submitter") or "").strip()

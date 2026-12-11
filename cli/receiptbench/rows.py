@@ -152,6 +152,61 @@ def check_result_size(members):
         raise RowError("result.json is larger than " + str(MAX_RESULT_BYTES // 1024) + " KiB")
 
 
+def validate_run_metadata(
+    *,
+    model_repo,
+    model_revision,
+    quant,
+    engine,
+    hardware_class,
+    submitter="",
+    context_window=None,
+    draft_model_repo=None,
+    draft_model_revision=None,
+    recipe_url=None,
+    parallelism=None,
+    interconnect=None,
+    cable=None,
+    engine_version=None,
+    spec_decoding="none",
+    clock_cap_mhz=None,
+    ambient_c=None,
+):
+    """Validate CLI inputs against the exact same rules build_row() enforces in the submission bot."""
+    _str(model_repo, "model_repo", 193, REPO)
+    _str(model_revision, "model_revision", 40, SHA40)
+    try:
+        _str(quant, "quant", 32, QUANT)
+    except RowError as e:
+        raise RowError(f"{e} (use 1-32 chars of A-Za-z0-9._+- with no spaces, e.g. EXL3-4bpw or Q4_K_M)") from None
+    if submitter:
+        _str(submitter, "submitter", 96, SUBMITTER)
+    if context_window is not None:
+        _num(context_window, "context_window", 1, 100_000_000, integer=True)
+    if draft_model_repo:
+        _str(draft_model_repo, "draft_model_repo", 193, REPO)
+    if draft_model_revision:
+        _str(draft_model_revision, "draft_model_revision", 40, SHA40)
+    if recipe_url:
+        try:
+            _str(recipe_url, "recipe_url", 300, RECIPE_URL)
+        except RowError as e:
+            raise RowError(f"{e} (must be an https:// URL up to 300 chars)") from None
+    _enum(hardware_class, "hardware.hardware_class", tuple(HARDWARE_CLASSES))
+    for k, val in (("parallelism", parallelism), ("interconnect", interconnect), ("cable", cable)):
+        if val not in (None, ""):
+            _text(val, "hardware." + k)
+    if clock_cap_mhz is not None:
+        _num(clock_cap_mhz, "hardware.clock_cap_mhz", 0, 10000)
+    if ambient_c is not None:
+        _num(ambient_c, "hardware.ambient_c", -100, 100)
+    _enum(engine, "software.engine", ENGINES)
+    if engine_version not in (None, ""):
+        _text(engine_version, "software.engine_version", MAX_SHORT)
+    if spec_decoding is not None:
+        _enum(spec_decoding, "software.spec_decoding", SPEC)
+
+
 def build_row(result, name, sha, pr_num, author, accepted_at):
     """Return a clean row, or raise RowError with the reason."""
     r = _obj(result, "result.json")

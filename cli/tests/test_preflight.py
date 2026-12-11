@@ -540,6 +540,141 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("Check only", out_buf.getvalue())
         self.assertIn("does not match your saved Hugging Face login", err_buf.getvalue())
 
+    def test_run_rejects_invalid_quant_and_recipe_url_at_second_1(self):
+        with patch.object(cli.hub, "current_token", return_value=None), \
+             patch.object(capture, "inspect_local_processes", return_value={}), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8898/v1/models", "model_ids": ["GLM-5.3-Flash"]}), \
+             patch.object(capture, "detect_cluster_info", return_value={}), \
+             patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main([
+                    "run",
+                    "--base-url", "http://127.0.0.1:8898",
+                    "--model-repo", "Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold",
+                    "--revision", "a" * 40,
+                    "--engine", "other",
+                    "--quant", "EXL3-4bpw (HEAD=q4, DENSE=q4, CoalMax)",
+                    "--cooling", "stock air",
+                    "--cable", "QSFP 200G DAC",
+                    "--hardware-class", "spark-2x",
+                ])
+        self.assertIn("quant", str(ctx.exception))
+        self.assertIn("A-Za-z0-9._+-", str(ctx.exception))
+        fetch.assert_not_called()
+
+    def test_validate_run_metadata_catches_bot_schema_errors_and_accepts_valid(self):
+        from receiptbench import rows as row_schema
+        base = dict(
+            model_repo="Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold",
+            model_revision="76c0b5173166d2795dd48860f45d8224817f894c",
+            quant="EXL3-4bpw-M1e",
+            engine="other",
+            hardware_class="spark-2x",
+            submitter="randomllama",
+            context_window=1048576,
+            draft_model_repo="incoai/GLM-5.3-Flash-DFlash2",
+            draft_model_revision="bf582e4eacc1810f76656d1811693ff6c6737d2a",
+            recipe_url="https://github.com/random-llama/dgx-spark-glm53-1000gbs-recipe",
+            parallelism="TP2",
+            interconnect="ConnectX-7 200GbE RoCE v2",
+            cable="200GbE QSFP112 ConnectX-7 RoCE v2 DAC",
+            engine_version="TensorFold 1.3.0 (81de26f6 + 1104 + Patch 0017)",
+            spec_decoding="draft",
+        )
+        row_schema.validate_run_metadata(**base)  # must not raise
+
+        for bad_field, bad_val in (
+            ("quant", "EXL3 4bpw"),
+            ("quant", "A" * 33),
+            ("recipe_url", "http://example.com/not-https"),
+            ("engine_version", "x" * 101),
+            ("model_repo", "no-slash-repo"),
+        ):
+            bad = dict(base)
+            bad[bad_field] = bad_val
+            with self.assertRaises(row_schema.RowError, msg=f"expected RowError for {bad_field}={bad_val!r}"):
+                row_schema.validate_run_metadata(**bad)
+
+    def test_submit_blocks_bundle_that_fails_bot_row_schema(self):
+        import tempfile
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from test_bundle import make_bundle
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "bad_quant.rbz"
+            make_bundle(p, Ed25519PrivateKey.generate(), quant="EXL3-4bpw (too long and has spaces!!)")
+            with self.assertRaises(SystemExit) as ctx:
+                cli.submit_bundle(p, check_only=True)
+        self.assertIn("would be rejected by the ReceiptBench bot", str(ctx.exception))
+        self.assertIn("quant", str(ctx.exception))
+
+    def test_submit_blocks_submitted_level_bundle_on_upload(self):
+        import tempfile
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from test_bundle import make_bundle
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "short_window.rbz"
+            make_bundle(p, Ed25519PrivateKey.generate(), window_s=15)  # fails rank check -> level: submitted
+            with self.assertRaises(SystemExit) as ctx:
+                cli.submit_bundle(p, check_only=False)
+        self.assertIn("failed Certified rank checks", str(ctx.exception))
+
+    def test_run_fails_fast_when_weight_hashes_unavailable_on_hf(self):
+        with patch.object(cli.hub, "current_token", return_value=None), \
+             patch.object(capture, "inspect_local_processes", return_value={}), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8898/v1/models", "model_ids": ["m"]}), \
+             patch.object(capture, "detect_cluster_info", return_value={}), \
+             patch.object(capture, "check_chat_completion", return_value="http://127.0.0.1:8898/v1/chat/completions"), \
+             patch.object(capture, "active_external_clients", return_value=0), \
+             patch.object(cli.retok, "resolve_tokenizer_source", return_value=("{}", "org/m@main", None)), \
+             patch.object(cli.retok, "recount", return_value={"available": True, "match": True, "tokenizer_source": "org/m@main"}), \
+             patch.object(capture, "system", return_value={"os": "Linux"}), \
+             patch.object(capture, "clocks", return_value={"available": True}), \
+             patch.object(capture, "kernel_errors", return_value={"available": True, "lines": []}), \
+             patch.object(capture, "hf_weight_hashes", return_value={"available": False, "reason": "404 Not Found"}), \
+             patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main([
+                    "run",
+                    "--base-url", "http://127.0.0.1:8898",
+                    "--model-repo", "org/nonexistent-model",
+                    "--revision", "a" * 40,
+                    "--engine", "vllm",
+                    "--quant", "FP8",
+                    "--cooling", "stock air",
+                    "--hardware-class", "rtx-4090",
+                ])
+        self.assertIn("could not hash weights", str(ctx.exception))
+        fetch.assert_not_called()
+
+    def test_run_fails_fast_when_linux_kernel_log_unreadable(self):
+        with patch.object(cli.hub, "current_token", return_value=None), \
+             patch.object(capture, "inspect_local_processes", return_value={}), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8898/v1/models", "model_ids": ["m"]}), \
+             patch.object(capture, "detect_cluster_info", return_value={}), \
+             patch.object(capture, "check_chat_completion", return_value="http://127.0.0.1:8898/v1/chat/completions"), \
+             patch.object(capture, "active_external_clients", return_value=0), \
+             patch.object(cli.retok, "resolve_tokenizer_source", return_value=("{}", "org/m@main", None)), \
+             patch.object(cli.retok, "recount", return_value={"available": True, "match": True, "tokenizer_source": "org/m@main"}), \
+             patch.object(capture, "system", return_value={"os": "Linux"}), \
+             patch.object(capture, "clocks", return_value={"available": True}), \
+             patch.object(capture, "kernel_errors", return_value={"available": False, "reason": "kernel log not readable"}), \
+             patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main([
+                    "run",
+                    "--base-url", "http://127.0.0.1:8898",
+                    "--model-repo", "org/model",
+                    "--revision", "a" * 40,
+                    "--engine", "vllm",
+                    "--quant", "FP8",
+                    "--cooling", "stock air",
+                    "--hardware-class", "rtx-4090",
+                ])
+        self.assertIn("systemd-journal", str(ctx.exception))
+        fetch.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
