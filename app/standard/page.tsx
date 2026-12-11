@@ -5,7 +5,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteractive";
 import { HARNESSES } from "@/lib/harnesses";
 import { HARDWARE } from "@/lib/hardware";
-import { PLANNED_V02, SCHEMA } from "@/lib/schema";
+import { datasetUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: "The standard" };
 
@@ -69,7 +69,7 @@ const THREAT_MODEL: {
 }[] = [
   {
     attack: "Edit numbers after the run",
-    defense: "The bundle and manifest are signed with ed25519, and the bot recomputes metrics from raw CSVs. Catches edits after signing, not a pre-fabricated CSV.",
+    defense: "The bot checks the Ed25519-signed manifest and each file hash, then recomputes scores from the raw evidence. This checks file integrity after signing. The original measurements still come from the submitter’s server.",
     status: "caught",
     statusLabel: "Caught by bot",
     icon: "shield-check",
@@ -97,21 +97,21 @@ const THREAT_MODEL: {
   },
   {
     attack: "Serve different weights than claimed",
-    defense: "Weight SHA-256s come from Hugging Face for the declared revision. They cannot prove which bytes sat in GPU memory, so models are shown as declared until independently re-run.",
+    defense: "Weight hashes identify the declared Hugging Face revision. Which weights ran on the server remains a submitter declaration. Independent reruns can provide separate evidence about the score.",
     status: "limit",
     statusLabel: "Candid limit",
     icon: "info",
   },
   {
     attack: "Run a modified harness",
-    defense: "The CLI records the pinned commit, clean git status, and a full file tree SHA-256 of each harness. The bot validates the report, not the remote host.",
+    defense: "The CLI records each harness commit, its clean worktree status, and a hash of its file tree. The bot checks the reported provenance from the submitter’s machine.",
     status: "limit",
     statusLabel: "Report checked",
     icon: "info",
   },
   {
     attack: "Verify your own run",
-    defense: "The validator blocks verification by the same Hugging Face account or signing key. A second sockpuppet account could defeat this, so Verified is a rule on accounts and keys, not physical identity.",
+    defense: "A qualifying rerun uses a different Hugging Face account and signing key. Maintainers review that evidence when recording Verified results.",
     status: "limit",
     statusLabel: "Candid limit",
     icon: "user-check",
@@ -129,8 +129,6 @@ function ReceiptRow({ k, v }: { k: string; v: string }) {
 
 export default function Standard() {
   const hwCount = Object.keys(HARDWARE).length;
-  const totalFields = Object.values(SCHEMA).reduce((sum, rows) => sum + rows.length, 0);
-  const activeFields = totalFields - PLANNED_V02.size;
 
   return (
     <article className="space-y-12 pb-6">
@@ -142,10 +140,10 @@ export default function Standard() {
             ReceiptBench Standard · Spec v0.1
           </p>
           <h1 className="text-[30px] font-bold leading-[1.1] tracking-[-0.025em] text-ink sm:text-[42px]">
-            One rulebook. Pinned harnesses. Reproducible receipts.
+            How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            The bot ranks a receipt as <span className="font-mono text-sm text-ink">Harness-valid</span> when its signed evidence and recomputed scores pass the checks. The harness runs on the submitter’s hardware. Independent re-runs can establish a higher trust level.
+            Follow the benchmark procedure, see which checks a receipt must pass to rank, and look up the fields published alongside each result.
           </p>
 
           <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
@@ -188,8 +186,7 @@ export default function Standard() {
               {HARNESSES.map((h) => (
                 <ReceiptRow key={h.name} k={h.name} v={h.commit.slice(0, 7)} />
               ))}
-              <ReceiptRow k="Schema fields" v={`${activeFields} active · ${PLANNED_V02.size} v0.2`} />
-              <ReceiptRow k="Hardware tiers" v={`${hwCount - 1} classes + custom`} />
+              <ReceiptRow k="Hardware classes" v={`${hwCount - 1} + custom`} />
             </dl>
             <hr className="paper-rule" />
             <p className="text-center text-xs text-muted">
@@ -204,7 +201,7 @@ export default function Standard() {
         <div>
           <h2 id="ladder" className="text-2xl font-bold tracking-tight text-ink">The certification ladder</h2>
           <p className="mt-1 text-sm text-muted">
-            <span className="font-mono text-xs text-ink">Harness-valid</span> and above appear on public rankings. Select any stage to see what it proves and where its boundary stops.
+            A receipt ranks as <span className="font-mono text-xs text-ink">Harness-valid</span> after its signed evidence and recomputed scores pass. Select a level to see what evidence it requires.
           </p>
         </div>
         <TrustLadderInteractive />
@@ -216,7 +213,7 @@ export default function Standard() {
           <div>
             <h2 id="run" className="text-2xl font-bold tracking-tight text-ink">What a ranked run executes</h2>
             <p className="mt-1 text-sm text-muted">
-              Three mandatory tiers produce every signed bundle; dev smoke checks stay local and unranked.
+              A Certified run measures throughput and tool accuracy and records how the results were produced. The optional smoke check runs locally.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -274,7 +271,7 @@ export default function Standard() {
         <div>
           <h2 id="tol" className="text-2xl font-bold tracking-tight text-ink">Verification tolerances</h2>
           <p className="mt-1 text-sm text-muted">
-            When a second contributor re-runs a claim on the same hardware class, all four bands must hold. There is no automated verification flow yet; maintainers record Verified matches by hand and physical hardware is not remotely attested.
+            Maintainers record a Verified match when a second contributor reruns the claim on the same hardware class and meets all four thresholds. The hardware class remains a submitter declaration.
           </p>
         </div>
         <ToleranceChecker />
@@ -283,9 +280,9 @@ export default function Standard() {
       {/* 4. Threat Model: Caught vs Candid Limits */}
       <section aria-labelledby="cheats" className="space-y-4">
         <div>
-          <h2 id="cheats" className="text-2xl font-bold tracking-tight text-ink">Threat model: what gets caught vs. what does not</h2>
+          <h2 id="cheats" className="text-2xl font-bold tracking-tight text-ink">What the checks cover</h2>
           <p className="mt-1 text-sm text-muted">
-            Every benchmark has blind spots. Here are the 7 most common ways local benchmarks get gamed and exactly how ReceiptBench handles each one.
+            Benchmarks run on the submitter’s hardware. These checks establish what the published evidence can support.
           </p>
         </div>
 
@@ -335,8 +332,7 @@ export default function Standard() {
         <div>
           <h2 id="schema" className="text-2xl font-bold tracking-tight text-ink">Result schema</h2>
           <p className="mt-1 text-sm text-muted">
-            One JSON row per run in the public dataset. The CLI fills almost every field automatically. Fields marked{" "}
-            <code className="font-mono text-xs text-ink">v0.2</code> (long-context prefill at 32k/128k/256k, needle, soak, kernel SHA-256s) are reserved in the schema and not captured by the CLI yet.
+            Each line in <a href={`${datasetUrl()}/blob/main/runs.jsonl`} className="prose-link font-mono text-xs">runs.jsonl</a> summarizes a public receipt. Dotted names identify nested fields. The original reports and signature are in the signed <code className="font-mono text-xs text-ink">.rbz</code> archive.
           </p>
         </div>
         <SchemaExplorer />
@@ -384,10 +380,10 @@ export default function Standard() {
         <div className="card space-y-2.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-ink">
             <Icon name="file-signature" size={16} className="text-gold" />
-            Dataset &amp; maintainer guardrails (no backdoor edits)
+            How the public dataset is maintained
           </div>
           <p className="text-sm leading-relaxed text-muted">
-            Submissions arrive only as Hugging Face pull requests; direct pushes to <code className="font-mono text-xs text-ink">main</code> are blocked even for maintainers. Only the hash-pinned <code className="font-mono text-xs text-ink">Check submissions</code> GitHub Action can commit validated runs to <code className="font-mono text-xs text-ink">runs.jsonl</code>, keys pin on first use in <code className="font-mono text-xs text-ink">keys.json</code>, and every <code className="font-mono text-xs text-ink">promote</code>, <code className="font-mono text-xs text-ink">hide</code>, or <code className="font-mono text-xs text-ink">delete</code> action logs a public reason to <code className="font-mono text-xs text-ink">audit.jsonl</code>.
+            Submitters send bundles through Hugging Face pull requests. The <code className="font-mono text-xs text-ink">Check submissions</code> GitHub Action checks each bundle and adds a ranked row when it passes. Signing keys are pinned on first use in <code className="font-mono text-xs text-ink">keys.json</code>. Listing changes such as promotions, hides, and deletions record a public reason in <code className="font-mono text-xs text-ink">audit.jsonl</code>.
           </p>
         </div>
       </section>

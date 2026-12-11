@@ -17,13 +17,13 @@ FIELDS = ["model", "git_hash", "engine", *SPARKLAB_SAMPLING, "workload", "concur
           "per_stream_wall_tok_s_median", "ttft_p50_ms", "token_source"]
 
 
-def fixture_csv(workload, scale, window_s=MEASURE_SECONDS, samples=None):
+def fixture_csv(workload, scale, window_s=MEASURE_SECONDS, samples=None, commit_length=7):
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=FIELDS)
     w.writeheader()
     for rep, (jitter, ttft) in enumerate(samples or [(0.99, 297), (1.0, 300), (1.01, 303)], start=1):
         for c in (1, 4, 8):
-            w.writerow({"model": "org/model", "git_hash": HARNESSES["sparklab"]["commit"][:7], "engine": "vllm", **SPARKLAB_SAMPLING,
+            w.writerow({"model": "org/model", "git_hash": HARNESSES["sparklab"]["commit"][:commit_length], "engine": "vllm", **SPARKLAB_SAMPLING,
                         "workload": workload, "concurrency": c, "repeat": rep, "window_s": window_s,
                         "requests_ok": 10, "requests_err": 0, "aggregate_tok_s": round(scale * c * jitter, 3),
                         "per_stream_wall_tok_s_median": round(scale * jitter, 3), "ttft_p50_ms": ttft, "token_source": "usage"})
@@ -161,6 +161,18 @@ class BundleTests(unittest.TestCase):
                 rep, _ = validate_members(bundle.read(path))
                 self.assertEqual(rep.level, "submitted")
                 self.assertTrue(any(label in c["label"] for c in rep.checks if not c["ok"]))
+
+    def test_sparklab_git_commit_abbreviation_matches_pinned_commit(self):
+        for length, expected in ((3, "submitted"), (4, "valid"), (5, "valid"), (6, "valid"), (7, "valid"), (40, "valid")):
+            with self.subTest(length=length):
+                evidence = {
+                    "raw/draftable.csv": fixture_csv("draftable", 100, commit_length=length),
+                    "raw/adversarial.csv": fixture_csv("adversarial", 80, commit_length=length),
+                }
+                path = self.tmp / "git-abbreviation.rbz"
+                make_bundle(path, self.key, evidence=evidence)
+                report, _ = validate_members(bundle.read(path))
+                self.assertEqual(report.level, expected, [c for c in report.checks if not c["ok"]])
 
     def test_invalid_or_missing_window_on_one_repeat_fails_rank(self):
         draftable = fixture_csv("draftable", 100)
