@@ -523,22 +523,46 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         with patch.object(capture, "sh", side_effect=fake_win_sh):
             self.assertEqual(capture.active_external_clients(8898), 1)
 
-    def test_submit_check_warns_on_saved_hf_submitter_mismatch(self):
+    def test_submit_check_blocks_saved_hf_submitter_mismatch(self):
         import tempfile
-        from contextlib import redirect_stderr, redirect_stdout
+        from contextlib import redirect_stdout
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from test_bundle import make_bundle
 
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "b.rbz"
-            make_bundle(p, Ed25519PrivateKey.generate())  # default submitter in make_bundle is "alice"
-            out_buf, err_buf = io.StringIO(), io.StringIO()
+            make_bundle(p, Ed25519PrivateKey.generate(), submitted_at="2026-12-09T00:00:00Z")  # default submitter is "alice"
+            out_buf = io.StringIO()
             with patch.object(cli.hub, "current_token", return_value="cached"), \
                  patch.object(cli.hub, "whoami", return_value="bob"), \
-                 redirect_stdout(out_buf), redirect_stderr(err_buf):
+                 patch.object(cli.hub, "sign_in") as sign_in, \
+                 redirect_stdout(out_buf):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli.submit_bundle(p, check_only=True)
+                sign_in.assert_not_called()
+        self.assertNotIn("Local checks passed", out_buf.getvalue())
+        self.assertIn("does not match your saved Hugging Face login", str(ctx.exception))
+
+    def test_submit_check_blocks_missing_username_before_sign_in(self):
+        rep = type("Report", (), {"level": "valid"})()
+        with patch.object(cli.bundle, "read", return_value={}), \
+             patch.object(cli, "validate_members", return_value=(rep, {"submitter": ""})), \
+             patch.object(cli.row_schema, "check_result_size"), \
+             patch.object(cli.hub, "sign_in") as sign_in:
+            with self.assertRaisesRegex(SystemExit, "has no Hugging Face username"):
+                cli.submit_bundle(Path("unused.rbz"), check_only=True)
+            sign_in.assert_not_called()
+
+    def test_submit_check_blocks_missing_timestamp(self):
+        import tempfile
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from test_bundle import make_bundle
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "missing-timestamp.rbz"
+            make_bundle(p, Ed25519PrivateKey.generate(), submitted_at=None)
+            with self.assertRaisesRegex(SystemExit, "submitted_at"):
                 cli.submit_bundle(p, check_only=True)
-        self.assertIn("Check only", out_buf.getvalue())
-        self.assertIn("does not match your saved Hugging Face login", err_buf.getvalue())
 
     def test_run_rejects_invalid_quant_and_recipe_url_at_second_1(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
@@ -616,9 +640,10 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "short_window.rbz"
             make_bundle(p, Ed25519PrivateKey.generate(), window_s=15)  # fails rank check -> level: submitted
-            with self.assertRaises(SystemExit) as ctx:
-                cli.submit_bundle(p, check_only=False)
-        self.assertIn("failed Certified rank checks", str(ctx.exception))
+            for check_only in (False, True):
+                with self.subTest(check_only=check_only), self.assertRaises(SystemExit) as ctx:
+                    cli.submit_bundle(p, check_only=check_only)
+                self.assertIn("failed Certified rank checks", str(ctx.exception))
 
     def test_run_fails_fast_when_weight_hashes_unavailable_on_hf(self):
         with patch.object(cli.hub, "current_token", return_value=None), \

@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from receiptbench import bundle
 from receiptbench.fixture import tool_eval_fixture
 from receiptbench.metrics import summarize, parse_csv
-from receiptbench.pins import HARNESSES, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
+from receiptbench.pins import HARNESSES, HARNESS_VERSION, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
 from receiptbench.validate import check_dataset_rows, compare, validate_members
 
 FIELDS = ["model", "git_hash", "engine", *SPARKLAB_SAMPLING, "workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s",
@@ -41,6 +41,7 @@ def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, evidence
     s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
     result = {
         "run_id": "test", "submitter": submitter, "spec_version": SPEC_VERSION, "dry_run": False,
+        "submitted_at": "2026-12-09T00:00:00Z", "harness_version": HARNESS_VERSION, "quant": "FP8",
         "signer_key_id": bundle.key_id(bundle.raw_public(key)),
         "harnesses": {n: {"head": p["commit"], "clean": True} for n, p in HARNESSES.items()},
         "model_repo": "org/model", "model_revision": "a" * 40,

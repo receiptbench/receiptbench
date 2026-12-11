@@ -39,3 +39,4 @@ jobs:
           cd /tmp
           /tmp/hub-clean/bin/python -c "import receiptbench.hub as h; assert 'httpx' not in open(h.__file__).read(), 'hub.py must not depend on httpx'"
           /tmp/hub-clean/bin/python "$GITHUB_WORKSPACE/cli/tests/smoke_device_login.py"
+          /tmp/hub-clean/bin/python "$GITHUB_WORKSPACE/cli/tests/smoke_site_commands.py"
