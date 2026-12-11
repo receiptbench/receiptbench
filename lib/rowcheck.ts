@@ -8,6 +8,8 @@ const EXAMPLE_ID = /^example-[a-z0-9-]{1,40}$/;
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9._-]{1,96}$/;
 export const RECIPE_URL_RE = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]{0,120}(?:\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]*)?$/;
 const SHA64_RE = /^[0-9a-f]{64}$/;
+// The CLI allows 64 archive members and may publish both original and canonical CSV hashes.
+const MAX_RAW_HASHES = 128;
 export const SHA40_RE = /^[0-9a-f]{40}$/;
 export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "ollama", "mlx", "other"];
@@ -80,7 +82,7 @@ export function checkRow(x: unknown): boolean {
   if (x.raw_sha256 !== undefined && x.raw_sha256 !== null) {
     if (!isObj(x.raw_sha256)) return false;
     const entries = Object.entries(x.raw_sha256);
-    if (entries.length > 32) return false;
+    if (entries.length > MAX_RAW_HASHES) return false;
     for (const [k, v] of entries) {
       if (!isAscii(k, 200) || typeof v !== "string" || !SHA64_RE.test(v)) return false;
     }

@@ -11,7 +11,8 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from receiptbench import bundle, capture, cli, harness, metrics, retok
-from receiptbench.pins import HARNESSES, MEASURE_SECONDS, NOISE_FAIL, SPEC_VERSION
+from receiptbench.fixture import tool_eval_fixture
+from receiptbench.pins import HARNESSES, MEASURE_SECONDS, NOISE_FAIL, SPARKLAB_SAMPLING, SPEC_VERSION
 from receiptbench.validate import validate_members
 
 
@@ -42,7 +43,7 @@ def _write_sparklab_csv(path, workload, c1_vals, c4_vals=None, c8_vals=None, use
     c4_vals = c4_vals or [200.0, 201.0, 199.0]
     c8_vals = c8_vals or [320.0, 322.0, 318.0]
     fields = [
-        "workload", "concurrency", "repeat", "window_s",
+        "model", "git_hash", "engine", *SPARKLAB_SAMPLING, "workload", "concurrency", "repeat", "window_s",
         "requests_ok", "requests_err", "aggregate_tok_s",
         "per_stream_wall_tok_s_median", "ttft_p50_ms", "token_source",
     ]
@@ -53,6 +54,10 @@ def _write_sparklab_csv(path, workload, c1_vals, c4_vals=None, c8_vals=None, use
         for c, series in ((1, c1_vals), (4, c4_vals), (8, c8_vals)):
             val = series[rep_idx]
             w.writerow({
+                "model": "org/model",
+                "git_hash": HARNESSES["sparklab"]["commit"][:7],
+                "engine": "vllm",
+                **SPARKLAB_SAMPLING,
                 "workload": workload,
                 "concurrency": c,
                 "repeat": rep_idx + 1,
@@ -60,7 +65,7 @@ def _write_sparklab_csv(path, workload, c1_vals, c4_vals=None, c8_vals=None, use
                 "requests_ok": 10,
                 "requests_err": errs,
                 "aggregate_tok_s": 100.0 * c if use_wall else val,
-                "per_stream_wall_tok_s_median": round(val / c, 4) if use_wall else "",
+                "per_stream_wall_tok_s_median": round(val / c, 4),
                 "ttft_p50_ms": 40.0,
                 "token_source": "usage",
             })
@@ -236,6 +241,7 @@ class FailFastAndWarmupTests(unittest.TestCase):
             "match": None,
         }
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+             patch.object(cli.sys, "stdin", io.StringIO()), \
              patch.object(cli.hub, "sign_in"), \
              patch.object(cli.hub, "whoami", return_value="alice"), \
              patch.object(capture, "inspect_local_processes", return_value={}), \
@@ -295,8 +301,8 @@ class FailFastAndWarmupTests(unittest.TestCase):
         _write_sparklab_csv(a_csv, "adversarial", [80.0, 81.0, 79.0])
         t_think = tmp / "tool-eval-think.json"
         t_no = tmp / "tool-eval-no_think.json"
-        t_think.write_text('{"final_score": 82.0}', encoding="utf-8")
-        t_no.write_text('{"final_score": 80.0}', encoding="utf-8")
+        t_think.write_bytes(tool_eval_fixture("org/model", True, 82))
+        t_no.write_bytes(tool_eval_fixture("org/model", False, 80))
         out_rbz = tmp / "out.rbz"
 
         def rec_retok(*a, **kw):
@@ -348,8 +354,8 @@ class FailFastAndWarmupTests(unittest.TestCase):
         _write_sparklab_csv(a_csv, "adversarial", [80.0, 81.0, 79.0])
         t_think = tmp / "tool-eval-think.json"
         t_no = tmp / "tool-eval-no_think.json"
-        t_think.write_text('{"final_score": 82.0}', encoding="utf-8")
-        t_no.write_text('{"final_score": 80.0}', encoding="utf-8")
+        t_think.write_bytes(tool_eval_fixture("org/model", True, 82))
+        t_no.write_bytes(tool_eval_fixture("org/model", False, 80))
         out_rbz = tmp / "local.rbz"
         mismatch = {
             "available": True,
@@ -383,6 +389,27 @@ class FailFastAndWarmupTests(unittest.TestCase):
         self.assertTrue(out_rbz.exists())
         rep, _ = validate_members(bundle.read(out_rbz))
         self.assertEqual(rep.level, "submitted")
+
+    def test_certified_python_floor_fails_before_sign_in(self):
+        args = argparse.Namespace(quick=False, dry_run=False, submit=True)
+        with patch.object(cli.sys, "version_info", (3, 10, 0)), patch.object(cli.hub, "sign_in") as sign_in:
+            with self.assertRaisesRegex(SystemExit, "Python 3.11 or newer"):
+                cli.cmd_run(args)
+        sign_in.assert_not_called()
+
+    def test_tool_eval_uses_selected_model_in_both_modes(self):
+        args = argparse.Namespace(
+            base_url="http://127.0.0.1:8000", served_model="selected-alias", model_repo="org/model",
+        )
+        tmp = Path(tempfile.mkdtemp())
+        with patch.object(harness, "cache_dir", return_value=tmp), patch.object(Path, "exists", return_value=True), \
+                patch("subprocess.run") as subprocess_run:
+            harness.run_tool_eval(tmp, args, tmp)
+        first, second = [call.args[0] for call in subprocess_run.call_args_list]
+        for cmd in (first, second):
+            self.assertEqual(cmd[cmd.index("--model") + 1], "selected-alias")
+        self.assertNotIn("--no-think", first)
+        self.assertIn("--no-think", second)
 
     def test_warmup_server_sends_four_requests_and_is_best_effort(self):
         seen = []
@@ -535,8 +562,8 @@ class WarmRetrySparklabTests(unittest.TestCase):
         files = {
             "raw/draftable.csv": d_path.read_bytes(),
             "raw/adversarial.csv": a_path.read_bytes(),
-            "raw/tool-eval-think.json": b"{}",
-            "raw/tool-eval-no_think.json": b"{}",
+            "raw/tool-eval-think.json": tool_eval_fixture("org/model", True, 82),
+            "raw/tool-eval-no_think.json": tool_eval_fixture("org/model", False, 80),
         }
         rows = [r for n, v in files.items() if n.endswith(".csv") for r in metrics.parse_csv(v.decode())]
         s = metrics.summarize(rows)
@@ -545,8 +572,14 @@ class WarmRetrySparklabTests(unittest.TestCase):
             "signer_key_id": bundle.key_id(bundle.raw_public(key)),
             "harnesses": {n: {"head": p["commit"], "clean": True} for n, p in HARNESSES.items()},
             "model_repo": "org/model", "model_revision": "a" * 40,
+            "software": {"engine": "vllm"},
             "hardware": {"hardware_class": "rtx-4090", "cooling": "air"},
-            "metrics": {k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")},
+            "metrics": {
+                **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")},
+                "quality_score": 80,
+                "tool_eval_hard_score": {"think": 82, "no_think": 80},
+            },
+            "repeat_values": s["repeat_values"],
             "retokenized": {"match": True},
             "provenance": {
                 "clocks_before": {"available": True}, "clocks_after": {"available": True},

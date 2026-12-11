@@ -87,7 +87,7 @@ export default function About() {
               <div className="flex items-start gap-2.5">
                 <Icon name="check" size={16} className="mt-0.5 text-good" />
                 <p className="text-sm text-ink">
-                  <strong className="font-semibold">What validates a run:</strong> reproducible raw logs, 14 automated bot checks, maintainer review to <span className="font-mono text-xs">Harness-valid</span>, and independent re-runs.
+                  The bot checks the signed archive and recomputes benchmark scores from the raw reports before ranking it as <span className="font-mono text-xs">Harness-valid</span>. Independent re-runs can raise the trust level.
                 </p>
               </div>
               <div className="flex items-start gap-2.5">

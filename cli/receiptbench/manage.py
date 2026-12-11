@@ -72,7 +72,10 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
     # Read main at one commit and commit against that same commit, so a concurrent change makes this fail
     # instead of silently overwriting it.
     parent = api.repo_info(dataset, repo_type="dataset", revision="main").sha
-    all_rows = hub.load_rows(api, dataset, revision=parent)
+    try:
+        all_rows = hub.load_rows(api, dataset, revision=parent)
+    except hub.DatasetRowsError as e:
+        raise ManageError(str(e)) from e
     target = [r for r in all_rows if r.get("run_id") == run_id]
     if not target:
         raise ManageError("run " + run_id + " is not in " + dataset)
@@ -99,7 +102,7 @@ def manage(action, run_id, dataset, actor, reason, confirm=None, api=None, dry_r
     elif action == "delete":
         all_rows = [r for r in all_rows if r.get("run_id") != run_id]
         path = "submissions/" + run_id + ".rbz"
-        if api.file_exists(dataset, path, repo_type="dataset"):
+        if api.file_exists(dataset, path, repo_type="dataset", revision=parent):
             ops.append(hubmod.CommitOperationDelete(path_in_repo=path))
     if action != "delete":
         if not row.get("hidden"):

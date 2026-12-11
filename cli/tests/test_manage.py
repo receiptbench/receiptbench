@@ -78,6 +78,14 @@ class ManageTests(Base):
         manage.manage("hide", UUID, "results-test", "beastllama", "r", api=self.api, dry_run=True)
         self.assertEqual(self.test.commits, [])
 
+    def test_manage_refuses_to_rewrite_a_malformed_index(self):
+        self.seed(self.test)
+        self.test.main[hub.RUNS] += b'{"truncated"\n'
+        with self.assertRaisesRegex(manage.ManageError, r"runs.jsonl line 2 is not valid UTF-8 JSON"):
+            manage.manage("delete", UUID, "results-test", "beastllama", "dup", api=self.api)
+        self.assertEqual(self.test.commits, [])
+        self.assertIn("submissions/" + UUID + ".rbz", self.test.main)
+
     def test_manage_commit_uses_parent_commit_and_fails_on_concurrent_change(self):
         self.seed(self.test)
         seen = []

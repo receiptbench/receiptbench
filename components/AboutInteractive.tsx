@@ -10,14 +10,14 @@ const STAGE_META: Record<Level, { step: string; ranked: boolean; proves: string;
   submitted: {
     step: "01",
     ranked: false,
-    proves: "Valid ed25519 signature, unmodified files, and all 14 automated bot checks passed.",
-    notProven: "Not yet reviewed by a maintainer; excluded from public rankings.",
+    proves: "A signed receipt accepted under the earlier submission checks.",
+    notProven: "This historical level is unranked.",
     icon: "upload",
   },
   valid: {
     step: "02",
     ranked: true,
-    proves: "Automated checks passed plus maintainer review of raw logs, hardware, and provenance.",
+    proves: "The automated checks passed. They verify the signed files and recompute metrics from the benchmark evidence.",
     notProven: "Single-rig self-reported run; not independently re-run on another machine yet.",
     icon: "shield-check",
   },
@@ -66,7 +66,7 @@ const NETWORK_CALLS = [
 ];
 
 export function TrustLadderInteractive() {
-  const [selected, setSelected] = useState<Level>("submitted");
+  const [selected, setSelected] = useState<Level>("valid");
   const idx = LEVEL_ORDER.indexOf(selected);
   const meta = STAGE_META[selected];
   const info = LEVELS[selected];
@@ -96,7 +96,7 @@ export function TrustLadderInteractive() {
               <div className="mt-2">
                 <Badge level={lvl} />
               </div>
-              <p className="mt-2 text-xs text-muted">{m.ranked ? "Ranked on leaderboard" : "Queue only · unranked"}</p>
+              <p className="mt-2 text-xs text-muted">{m.ranked ? "Ranked on leaderboard" : "Legacy level · unranked"}</p>
             </button>
           );
         })}

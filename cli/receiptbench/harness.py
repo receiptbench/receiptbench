@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import csv
 import hashlib
 import json
 import os
@@ -92,7 +93,7 @@ def _csv_spread_and_errors(csv_paths):
     for p in csv_paths:
         try:
             rows.extend(parse_csv(p.read_text(encoding="utf-8", errors="replace")))
-        except OSError:
+        except (OSError, csv.Error):
             continue
     return workload_worst_spread(rows), summarize(rows)["error_count"]
 
@@ -168,10 +169,11 @@ def run_tool_eval(path, args, outdir):
         subprocess.run([str(py), "-m", "pip", "install", "--quiet", str(path)], check=True)
     tool_eval_bin = _venv_bin(venv, "tool-eval-bench")
     base_url = normalize_openai_base_url(args.base_url)
+    model = args.served_model or args.model_repo
     out = {}
     for mode, extra in [("think", []), ("no_think", ["--no-think"])]:
         target = outdir / f"tool-eval-{mode}.json"
         subprocess.run([str(tool_eval_bin), "run", "--hardmode", "--seed", "42",
-                        "--base-url", base_url, "--json-file", str(target), *extra], check=True)
+                        "--base-url", base_url, "--model", model, "--json-file", str(target), *extra], check=True)
         out[mode] = target
     return out

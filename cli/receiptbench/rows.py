@@ -53,7 +53,7 @@ def _str(v, field, max_len=MAX_STR, pattern=None, required=True):
         _bad(field, "is longer than " + str(max_len) + " characters")
     if any(ord(c) < 32 and c not in "\n\t" for c in v) or any(0x7F <= ord(c) <= 0x9F for c in v):
         _bad(field, "contains control characters")
-    if pattern and not pattern.match(v):
+    if pattern and not pattern.fullmatch(v):
         _bad(field, "has an unexpected format")
     return v
 
@@ -71,7 +71,7 @@ def run_id_ok(run_id, test_dataset):
     """uuid4 everywhere; test-* ids only on a test dataset."""
     if not isinstance(run_id, str):
         return False
-    return bool(UUID4.match(run_id)) or (test_dataset and bool(TEST_RUN_ID.match(run_id)))
+    return bool(UUID4.fullmatch(run_id)) or (test_dataset and bool(TEST_RUN_ID.fullmatch(run_id)))
 
 
 def raw_hashes(members):
@@ -219,12 +219,12 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
         v = _num(m_in.get(k), "metrics." + k, 0, hi, integer=True)
         if v is not None:
             metrics[k] = v
-    if m_in.get("tool_eval_hard_score") is not None and isinstance(m_in.get("tool_eval_hard_score"), dict):
-        te = {}
-        for k, v in list(m_in["tool_eval_hard_score"].items())[:4]:
-            if k in ("think", "no_think"):
-                te[k] = _num(v, "metrics.tool_eval_hard_score." + k, 0, 100)
-        metrics["tool_eval_hard_score"] = te
+    scores = m_in.get("tool_eval_hard_score")
+    if isinstance(scores, dict):
+        metrics["tool_eval_hard_score"] = {
+            mode: _num(scores[mode], "metrics.tool_eval_hard_score." + mode, 0, 100)
+            for mode in ("think", "no_think") if mode in scores
+        }
     row["metrics"] = metrics
 
     rv_in = r.get("repeat_values")
@@ -252,8 +252,8 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
                     hs[n]["clean"] = h["clean"]
         row["harnesses"] = hs
 
-    # Bot-owned fields. Never copied from the bundle: verifications, cert_level, provenance.
-    row["cert_level"] = "submitted"
+    # The bot sets cert_level after its acceptance checks. Never copy it,
+    # verifications, or full provenance from the bundle.
     row["bundle_path"] = name
     row["bundle_sha256"] = sha
     row["pr"] = pr_num

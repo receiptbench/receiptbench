@@ -40,7 +40,7 @@ const PIPELINE_TIERS: {
     ranked: true,
     icon: "check-check",
     summary: "Hard Mode tool-calling accuracy at fixed seed 42.",
-    details: "Evaluates both thinking on and off so fast quantized servers cannot hide broken structured tool output.",
+    details: "Evaluates both thinking modes against the same served model. At least 95% of the 109 scenarios must be gradable in each mode. The bot recomputes the scores from the reports.",
   },
   {
     tag: "TIER 2C · PROVENANCE",
@@ -145,8 +145,7 @@ export default function Standard() {
             One rulebook. Pinned harnesses. Reproducible receipts.
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            Automated checks catch broken configs, drift, and tampered bundles, not a determined faker running a custom server. That is why every ranked run ships its raw CSVs, undergoes maintainer review to{" "}
-            <span className="font-mono text-sm text-ink">Harness-valid</span>, and welcomes independent re-runs.
+            The bot ranks a receipt as <span className="font-mono text-sm text-ink">Harness-valid</span> when its signed evidence and recomputed scores pass the checks. The harness runs on the submitter’s hardware. Independent re-runs can establish a higher trust level.
           </p>
 
           <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
@@ -266,7 +265,7 @@ export default function Standard() {
         </ol>
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
-          <strong className="font-semibold text-ink">Aggregation rule:</strong> C4 and C8 are computed as the mean of draftable and adversarial aggregate throughput for each repeat, then the median across repeats.
+          C4 and C8 use an aggregate estimate based on the median per-stream throughput from API usage, multiplied by concurrency. The score averages the two workloads for each repeat and reports the median across repeats. Older receipts may use the harness’s window aggregate.
         </div>
       </section>
 

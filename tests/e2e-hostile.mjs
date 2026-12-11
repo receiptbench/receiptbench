@@ -1,17 +1,20 @@
-// End-to-end hostile-dataset check (not part of CI: it builds the site). Run with: node tests/e2e-hostile.mjs
+// End-to-end dataset and submission status check. Run with: node tests/e2e-hostile.mjs
 // A fake Hugging Face on 127.0.0.1 serves a runs.jsonl full of attacker rows. The site is built and started against it,
 // then the pages are fetched and checked.
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 
 const PORT_HF = 18765;
 const PORT_SITE = 18766;
 const repo = path.resolve(import.meta.dirname, "..");
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "rb-e2e-"));
+// Webpack resolves entries through the node_modules link, which needs a same-volume relative path on Windows.
+const scratch = path.parse(repo).root === path.parse(os.tmpdir()).root ? os.tmpdir() : path.join(repo, ".next");
+fs.mkdirSync(scratch, { recursive: true });
+const work = fs.mkdtempSync(path.join(scratch, "rb-e2e-"));
 const A = "3f2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
 const B = "4a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
 const C = "5a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
@@ -21,22 +24,48 @@ const base = (id, extra = {}) => ({
   metrics: { c1_draftable_toks: 100, c4_agg_toks: 300, ttft_ms_p50: 120, quality_score: 70, repeats: 3, error_count: 0 }, ...extra,
 });
 const rows = [
-  base(A, { notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
-  base(B, { cert_level: "submitted", model_repo: "org/submitted-only" }),
-  base(C, { hidden: true, model_repo: "org/hidden-one" }),
+  base(A, { pr: 1, notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
+  base(B, { pr: 2, cert_level: "submitted", model_repo: "org/submitted-only" }),
+  base(C, { pr: 3, hidden: true, model_repo: "org/hidden-one" }),
   base("6a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { submitted_at: 123, model_repo: "org/wrong-type" }),
   base("7a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { model_repo: "org/x; rm -rf /" }),
   base("8a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { model_repo: "org/bad-verif", verifications: [{ verifier: "x", at: "nope", result: "pass" }] }),
   base(A, { model_repo: "org/DUPLICATE-HIJACK" }),
 ];
 const body = rows.map((r) => JSON.stringify(r)).join("\n") + "\n" + "x".repeat(5 * 1024 * 1024) + "\n" + "{not json\n";
+const prs = [1, 2, 3, 4].map((num) => ({
+  num, isPullRequest: true, status: num === 4 ? "open" : "closed", title: `Submission ${num}`,
+  createdAt: "2026-12-09T10:00:00Z", author: { name: "alice" },
+}));
+const discussions = "/api/datasets/receiptbench/results/discussions";
+let failRuns = false;
 const hf = http.createServer((req, res) => {
-  if (req.url === "/datasets/receiptbench/results/resolve/main/runs.jsonl") { res.writeHead(200, { "content-type": "text/plain" }); res.end(body); } else { res.writeHead(404); res.end(); }
+  const url = new URL(req.url, "http://127.0.0.1");
+  if (url.pathname === "/datasets/receiptbench/results/resolve/main/runs.jsonl") {
+    if (failRuns) res.writeHead(503).end();
+    else res.writeHead(200, { "content-type": "text/plain" }).end(body);
+  } else if (url.pathname === discussions) {
+    const visible = url.searchParams.get("status") === "open" ? prs.filter((pr) => pr.status === "open") : prs.slice(0, 3);
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ discussions: visible }));
+  } else if (url.pathname === `${discussions}/5`) {
+    res.writeHead(503).end();
+  } else {
+    const pr = prs.find((item) => url.pathname === `${discussions}/${item.num}`);
+    if (pr) res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(pr));
+    else res.writeHead(404).end();
+  }
 }).listen(PORT_HF, "127.0.0.1");
 
 try {
-  spawnSync("rsync", ["-a", "--exclude", ".next", "--exclude", "node_modules", "--exclude", ".git", repo + "/", work + "/"], { stdio: "inherit" });
-  fs.symlinkSync(path.join(repo, "node_modules"), path.join(work, "node_modules"));
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: repo, encoding: "utf8" });
+  for (const file of files.split("\0").filter(Boolean)) {
+    const source = path.join(repo, file);
+    const target = path.join(work, file);
+    if (!fs.existsSync(source)) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(source, target);
+  }
+  fs.symlinkSync(path.join(repo, "node_modules"), path.join(work, "node_modules"), process.platform === "win32" ? "junction" : "dir");
   const env = { ...process.env, RECEIPTBENCH_HF_BASE: "http://127.0.0.1:" + PORT_HF, RECEIPTBENCH_EXAMPLES: "", VERCEL_ENV: "" };
   const nextBin = path.join(repo, "node_modules/next/dist/bin/next");
   // Async on purpose: the fake Hub above lives in this process and must answer while the build prerenders.
@@ -48,7 +77,11 @@ try {
     c.on("close", (status) => resolve({ status, out }));
   });
   assert.equal(build.status, 0, build.out);
-  const srv = spawn(process.execPath, [nextBin, "start", "-p", String(PORT_SITE)], { cwd: work, env, stdio: "ignore" });
+  const srv = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(PORT_SITE)], { cwd: work, env });
+  let serverLog = "";
+  srv.stdout.on("data", (chunk) => (serverLog += chunk));
+  srv.stderr.on("data", (chunk) => (serverLog += chunk));
+  const stopped = new Promise((resolve) => srv.once("close", resolve));
   await new Promise((r) => setTimeout(r, 4000));
   const get = async (p) => { const r = await fetch("http://127.0.0.1:" + PORT_SITE + p); const buf = Buffer.from(await r.arrayBuffer()); return { status: r.status, text: buf.toString("utf8"), buf }; };
   try {
@@ -62,8 +95,20 @@ try {
     const runB = await get("/run/" + B);
     assert.equal(runB.status, 200, "a Submitted run still has a page");
     assert.match(runB.text, /noindex/, "a Submitted run page is noindex");
-    assert.ok(runB.text.includes("Submitted, not ranked yet"));
     assert.equal((await get("/run/" + C)).status, 404, "a hidden run has no page");
+    const status = await get("/submit");
+    assert.equal(status.status, 200);
+    for (const label of ["Ranked", "Accepted · unranked", "Open · waiting for validation", "Closed · no public receipt"]) assert.ok(status.text.includes(label), label);
+    assert.ok(status.text.includes(`/run/${A}`) && status.text.includes(`/run/${B}`));
+    assert.ok(!status.text.includes(`/run/${C}`), "hidden receipts stay hidden in submission status");
+    const lookup = await get("/submit?pr=1");
+    assert.ok(lookup.text.includes("#1 Submission 1") && lookup.text.includes(`/run/${A}`));
+    assert.ok(!lookup.text.includes("Submission 4"));
+    assert.ok((await get("/submit?pr=5")).text.includes("Submission status is temporarily unavailable"));
+    assert.ok((await get("/submit?pr=999")).text.includes("No pull request #999 was found"));
+    failRuns = true;
+    assert.ok((await get("/submit?pr=4")).text.includes("PR open · ranking status unavailable"));
+    failRuns = false;
     for (const id of ["6a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", "7a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", "8a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e"]) assert.equal((await get("/run/" + id)).status, 404, id);
     const cmp = await get("/compare?a=" + B + "&b=" + A);
     assert.ok(!cmp.text.includes("submitted-only"), "unranked runs are not offered in compare");
@@ -74,10 +119,16 @@ try {
     assert.equal(ogB.status, ogNone.status);
     assert.ok(ogB.buf.equals(ogNone.buf), "the share image of a Submitted run is the same as for an unknown run");
     console.log("e2e hostile dataset: all checks passed");
+  } catch (error) {
+    console.error(serverLog);
+    throw error;
   } finally {
     srv.kill();
+    await stopped;
   }
 } finally {
   hf.close();
-  fs.rmSync(work, { recursive: true, force: true });
+  const target = fs.realpathSync(work);
+  assert.equal(path.dirname(target), fs.realpathSync(scratch));
+  fs.rmSync(target, { recursive: true, force: true, maxRetries: 5 });
 }

@@ -19,9 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Hostile dataset end-to-end check
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq rsync
-          node tests/e2e-hostile.mjs
+        run: node tests/e2e-hostile.mjs
   cli:
     runs-on: ubuntu-latest
     steps:
