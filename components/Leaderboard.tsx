@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
-import { FIDELITY_META, FIDELITY_ORDER, computeDeltaNll, modelFamilyKey, resolveFidelity } from "@/lib/fidelity";
+import { FIDELITY_META, FIDELITY_ORDER, computeDeltaNll, dedupBestPerModel, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "@/lib/fidelity";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { modelName, num, recipeLabel } from "@/lib/format";
 import {
@@ -27,7 +27,7 @@ import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
 import { Tip } from "./Tip";
 
-type Key = "q" | "hw" | "engine" | "quant" | "fidelity" | "submitter" | "cert" | "minq" | "sort" | "tilt" | "dir" | "view";
+type Key = "q" | "hw" | "engine" | "quant" | "fidelity" | "submitter" | "cert" | "minq" | "sort" | "tilt" | "dir" | "view" | "all";
 type State = {
   q: string;
   hw: string[];
@@ -40,7 +40,8 @@ type State = {
   sort: SortKey;
   tilt: RankTilt;
   dir: "asc" | "desc";
-  view: "table" | "models" | "chart";
+  view: "models" | "table" | "chart";
+  all: boolean;
 };
 type SetFn = (patch: Partial<Record<Key, string>>) => void;
 type SortKey = "overall" | "c1" | "c1_adv" | "c4" | "c8" | "ttft" | "prefill_32k" | "replay_32k" | "quality";
@@ -196,7 +197,8 @@ const DEFAULTS: Record<Key, string> = {
   sort: "overall",
   tilt: "balanced",
   dir: "desc",
-  view: "table",
+  view: "models",
+  all: "",
 };
 
 function readState(): State {
@@ -211,7 +213,8 @@ function readState(): State {
   const cert = CERTS.some((c) => c.value === p.get("cert")) ? (p.get("cert") as string) : "valid";
   const minq = parseMinQuality(p.get("minq"));
   const rawView = p.get("view");
-  const view = rawView === "chart" ? "chart" : rawView === "models" ? "models" : "table";
+  const view = rawView === "chart" ? "chart" : rawView === "table" ? "table" : "models";
+  const all = p.get("all") === "1";
   return {
     q: p.get("q") ?? "",
     hw,
@@ -225,6 +228,7 @@ function readState(): State {
     tilt,
     dir,
     view,
+    all,
   };
 }
 
@@ -543,7 +547,8 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
     sort: "overall",
     tilt: "balanced",
     dir: "desc",
-    view: "table",
+    view: "models",
+    all: false,
   });
   const pool = useMemo(() => runs.filter((r) => isRanked(r.cert_level)), [runs]);
   const [qInput, setQInput] = useState("");
@@ -765,8 +770,13 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
     set({ submitter: solo ? "" : handle });
   }
 
-  const rankedRows = useMemo(() => rows.filter((r) => isRanked(r.cert_level)), [rows]);
-  const frontierSet = useMemo(() => (rows.length >= 2 ? frontierIds(rows) : new Set<string>()), [rows]);
+  const tableRows = useMemo(
+    () => (state.all ? rows : dedupBestPerModel(rows)),
+    [rows, state.all],
+  );
+  const hiddenDuplicates = rows.length - tableRows.length;
+  const rankedRows = useMemo(() => tableRows.filter((r) => isRanked(r.cert_level)), [tableRows]);
+  const frontierSet = useMemo(() => (tableRows.length >= 2 ? frontierIds(tableRows) : new Set<string>()), [tableRows]);
   const rankMap = useMemo(() => {
     if (sortDef.field === "overall") {
       const measured = rankedRows.filter((r) => overallScore(r, state.tilt) !== null);
@@ -816,13 +826,46 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
     return [...by.entries()]
       .map(([familyKey, items]) => {
         const rep = items[0];
-        const cleanTitle = (rep.model_repo.split("/").pop() ?? rep.model_repo)
-          .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|tensorfold|eaq|mlx).*$/i, "")
-          .replace(/[-_]+$/, "") || modelName(rep);
-        return { familyKey, title: cleanTitle, runs: items };
+        const title = modelFamilyTitle(rep.model_repo) || modelName(rep);
+        const bestQuality = items.reduce<number | null>((acc, r) => {
+          const q = r.metrics.quality_score;
+          if (typeof q !== "number" || !Number.isFinite(q)) return acc;
+          return acc === null ? q : Math.max(acc, q);
+        }, null);
+        const bestC1 = items.reduce<number | null>((acc, r) => {
+          const v = r.metrics.c1_draftable_toks;
+          if (typeof v !== "number" || !Number.isFinite(v)) return acc;
+          return acc === null ? v : Math.max(acc, v);
+        }, null);
+        const bestOverall = items.reduce<number | null>((acc, r) => {
+          const s = overallScore(r, state.tilt);
+          if (s === null) return acc;
+          return acc === null ? s : Math.max(acc, s);
+        }, null);
+        const rankedItems = items.filter((r) => isRanked(r.cert_level));
+        let groupRanks: Map<string, { rank: number; tied: boolean }>;
+        if (sortDef.field === "overall") {
+          const measured = rankedItems.filter((r) => overallScore(r, state.tilt) !== null);
+          const rk = rankOverallWithTies(measured, state.tilt);
+          groupRanks = new Map(measured.map((r, i) => [r.run_id, rk[i]]));
+        } else {
+          const field = sortDef.field;
+          const measured = rankedItems.filter((r) => typeof r.metrics[field] === "number");
+          const rk = rankWithTies(measured, field);
+          groupRanks = new Map(measured.map((r, i) => [r.run_id, rk[i]]));
+        }
+        return { familyKey, title, runs: items, bestQuality, bestC1, bestOverall, groupRanks };
       })
-      .sort((a, b) => b.runs.length - a.runs.length || a.title.localeCompare(b.title));
-  }, [rows]);
+      .sort((a, b) => {
+        const qa = a.bestQuality ?? -1;
+        const qb = b.bestQuality ?? -1;
+        if (qb !== qa) return qb - qa;
+        const oa = a.bestOverall ?? -1;
+        const ob = b.bestOverall ?? -1;
+        if (ob !== oa) return ob - oa;
+        return a.title.localeCompare(b.title);
+      });
+  }, [rows, sortDef.field, state.tilt]);
 
   const newest = rows.length ? [...rows].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime())[0] : null;
   const rigCounts = useMemo(() => {
@@ -925,18 +968,18 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
             <button
               type="button"
               className="quickpick"
-              aria-pressed={state.view === "table"}
-              onClick={() => set({ view: "table" })}
-            >
-              Table
-            </button>
-            <button
-              type="button"
-              className="quickpick"
               aria-pressed={state.view === "models"}
               onClick={() => set({ view: "models" })}
             >
               By model
+            </button>
+            <button
+              type="button"
+              className="quickpick"
+              aria-pressed={state.view === "table"}
+              onClick={() => set({ view: "table" })}
+            >
+              Table
             </button>
             <button
               type="button"
@@ -947,6 +990,17 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
               Frontier chart
             </button>
           </div>
+          {state.view === "table" ? (
+            <button
+              type="button"
+              className="quickpick"
+              aria-pressed={!state.all}
+              title="Show only the top-ranked configuration per model family so one model cannot occupy multiple podium ranks"
+              onClick={() => set({ all: state.all ? "" : "1" })}
+            >
+              {state.all ? `All configs (${rows.length})` : `Best per model (${tableRows.length})`}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -1090,13 +1144,27 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
         ) : state.view === "models" ? (
           <div className="space-y-6">
             <p className="text-sm text-muted">
-              Same-model view ranks engines, quants, and rigs serving the same model family side by side so smaller models never distort larger model comparisons.
+              Grouped by model family (highest Tool-Eval first) so rigs, engines, and quants compete apples-to-apples without small models distorting larger ones. Switch to <button type="button" className="prose-link" onClick={() => set({ view: "table" })}>Table</button> for cross-model rankings.
             </p>
             {modelGroups.map((g) => (
               <section key={g.familyKey} className="card space-y-3" aria-label={g.title}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
-                  <h2 className="text-lg font-bold tracking-tight text-ink">{g.title}</h2>
-                  <span className="font-mono text-xs text-muted">{g.runs.length} {g.runs.length === 1 ? "run" : "runs"}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+                  <div className="flex flex-wrap items-baseline gap-2.5">
+                    <h2 className="text-lg font-bold tracking-tight text-ink">{g.title}</h2>
+                    <span className="font-mono text-xs text-muted">{g.runs.length} {g.runs.length === 1 ? "run" : "runs"}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                    {g.bestQuality !== null ? (
+                      <span className="rounded bg-panel2 px-2 py-0.5 text-ink">
+                        Tool-Eval <strong className="text-gold">{num(g.bestQuality, 1)}</strong>
+                      </span>
+                    ) : null}
+                    {g.bestC1 !== null ? (
+                      <span className="rounded bg-panel2 px-2 py-0.5 text-muted">
+                        Peak C1 <strong className="text-ink">{num(g.bestC1, 0)} tok/s</strong>
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-sm">
@@ -1107,9 +1175,9 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                         <th scope="col" className="th text-left">Engine &amp; Quant</th>
                         <th scope="col" className="th text-left">Hardware</th>
                         <th scope="col" className="th text-right">Overall</th>
-                        <th scope="col" className="th text-right">C1</th>
-                        <th scope="col" className="th text-right">C4</th>
-                        <th scope="col" className="th text-right">TTFT</th>
+                        <th scope="col" className="th text-right">C1 tok/s</th>
+                        <th scope="col" className="th text-right">C4 tok/s</th>
+                        <th scope="col" className="th text-right">TTFT ms</th>
                         <th scope="col" className="th text-right">Tool-Eval</th>
                         <th scope="col" className="th"><span className="sr-only">Actions</span></th>
                       </tr>
@@ -1118,6 +1186,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                       {g.runs.map((r, idx) => {
                         const fid = resolveFidelity(r);
                         const dnll = computeDeltaNll(r, pool);
+                        const rk = g.groupRanks.get(r.run_id) ?? { rank: idx + 1, tied: false };
                         return (
                           <tr
                             key={r.run_id}
@@ -1129,7 +1198,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                             }}
                           >
                             <td className="td font-mono font-semibold text-muted">
-                              <RankMark rank={idx + 1} tied={false} />
+                              <RankMark rank={rk.rank} tied={rk.tied} />
                             </td>
                             <th scope="row" className="td text-left font-normal">
                               <Link href={"/run/" + encodeURIComponent(r.run_id)} className="row-link font-semibold text-ink">
@@ -1138,10 +1207,29 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={dnll} />
                                 <Badge level={r.cert_level} />
-                                <span className="font-mono text-xs text-muted">by @{r.submitter}</span>
+                                {r.recipe_url ? (
+                                  <a
+                                    href={r.recipe_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={"Recipe: " + r.recipe_url}
+                                    className="relative z-10 inline-flex max-w-full items-center gap-1 rounded bg-gold/10 px-1.5 py-0.5 font-mono text-xs font-medium text-gold hover:underline"
+                                  >
+                                    <Icon name="folder-git-2" size={12} className="shrink-0" />
+                                    <span className="truncate">{recipeLabel(r.recipe_url)}</span>
+                                  </a>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSubmitter(r.submitter)}
+                                  className="relative z-10 font-mono text-xs text-muted hover:text-ink hover:underline"
+                                  title={"Filter by @" + r.submitter}
+                                >
+                                  by @{r.submitter}
+                                </button>
                               </div>
                             </th>
-                            <td className="td">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
+                            <td className="td whitespace-nowrap">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
                             <td className="td text-right font-mono font-semibold"><Value v={overallScore(r, state.tilt)} digits={1} /></td>
                             <td className="td text-right font-mono"><Value v={r.metrics.c1_draftable_toks} digits={0} /></td>
                             <td className="td text-right font-mono"><Value v={r.metrics.c4_agg_toks} digits={0} /></td>
@@ -1166,9 +1254,15 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           </div>
         ) : (
           <>
+            {hiddenDuplicates > 0 ? (
+              <p className="mb-2 text-xs text-muted">
+                Showing best configuration per model ({hiddenDuplicates} other {hiddenDuplicates === 1 ? "config" : "configs"} collapsed).{" "}
+                <button type="button" className="prose-link" onClick={() => set({ all: "1" })}>Show all configs</button>
+              </p>
+            ) : null}
             <div className="lg:hidden">
               <ol className="space-y-3" aria-label="Runs">
-                {rows.map((r) => {
+                {tableRows.map((r) => {
                   const rk = rankMap.get(r.run_id);
                   const onFrontier = frontierSet.has(r.run_id);
                   const fid = resolveFidelity(r);
@@ -1249,7 +1343,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                     <HeadRow moreMetrics={moreMetrics} state={state} onSort={sortBy} />
                   </thead>
                   <tbody className="num">
-                    {rows.map((r) => {
+                    {tableRows.map((r) => {
                       const rk = rankMap.get(r.run_id);
                       const onFrontier = frontierSet.has(r.run_id);
                       const fid = resolveFidelity(r);

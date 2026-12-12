@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
-import { computeDeltaNll, inferFidelityTier, modelFamilyKey, resolveFidelity } from "../lib/fidelity.ts";
+import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
 import {
   effectiveSpeed,
   frontierIds,
@@ -342,6 +342,19 @@ test("fidelity: tier inference, family grouping, and delta NLL anchor cleanly", 
   assert.equal(modelFamilyKey("Blackfrost-AI/Cyber-Frost-35B-NVFP4"), "cyber-frost-35b");
   assert.equal(modelFamilyKey("Blackfrost-AI/Cyber-Frost-35B-FP8"), "cyber-frost-35b");
   assert.equal(modelFamilyKey("Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold"), "glm-5.3-flash");
+  assert.equal(modelFamilyKey("Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw"), "deepseek-v4.1-flash");
+  assert.equal(modelFamilyKey("Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1.1-2.9-bpw"), "deepseek-v4.1-flash");
+  assert.equal(modelFamilyTitle("Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1.1-2.9-bpw"), "DeepSeek-V4.1-Flash");
+  assert.equal(modelFamilyTitle("Blackfrost-AI/Cyber-Frost-35B-NVFP4"), "Cyber-Frost-35B");
+
+  const deduped = dedupBestPerModel([
+    { id: "cf-2x", model_repo: "Blackfrost-AI/Cyber-Frost-35B-NVFP4" },
+    { id: "ds-p17", model_repo: "Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw" },
+    { id: "cf-1x", model_repo: "Blackfrost-AI/Cyber-Frost-35B-FP8" },
+    { id: "glm", model_repo: "Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold" },
+    { id: "ds-eaq", model_repo: "Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1.1-2.9-bpw" },
+  ]);
+  assert.deepEqual(deduped.map((x) => x.id), ["cf-2x", "ds-p17", "glm"]);
 
   const refRun = makeRun("cf-bf16", { fidelity_nll: 1.40 }, {});
   refRun.model_repo = "Blackfrost-AI/Cyber-Frost-35B";
