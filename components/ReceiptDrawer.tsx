@@ -6,12 +6,13 @@ import { day, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { FIDELITY_META, resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
-import { overallScore } from "@/lib/ranking";
+import { overallScore, type RankTilt } from "@/lib/ranking";
 import { UVX } from "@/lib/site";
 import type { MetricKey, Run } from "@/lib/types";
 import { Badge, ExampleTag, FidelityBadge } from "./Badge";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
+import { IndexBreakdownCard } from "./IndexBreakdown";
 import { ModelLabel } from "./ModelLabel";
 
 export function bundleDownloadUrl(run: Run, datasetBase: string): string | null {
@@ -37,10 +38,12 @@ function PaperLeader({ k, v }: { k: string; v: string }) {
 
 export function ReceiptDrawer({
   run,
+  tilt = "balanced",
   datasetBase,
   onClose,
 }: {
   run: Run | null;
+  tilt?: RankTilt;
   datasetBase: string;
   onClose: () => void;
 }) {
@@ -187,13 +190,14 @@ export function ReceiptDrawer({
 
           {tab === "receipt" ? (
             <div className="mt-4 space-y-4">
+              <IndexBreakdownCard run={run} tilt={tilt} compact />
               <div className="paper">
                 <p className="paper-head">
                   RECEIPT #{run.run_id.replace(/[^a-z0-9]/gi, "").slice(0, 8).toUpperCase()} · {day(run.submitted_at).toUpperCase()}
                 </p>
                 <hr className="paper-rule" />
                 <dl className="space-y-1">
-                  <PaperLeader k="Overall (bal)" v={num(overallScore(run, "balanced"), 1) ?? "not recorded"} />
+                  <PaperLeader k="Index (bal)" v={overallScore(run, "balanced") != null ? `${num(overallScore(run, "balanced"), 1)} / 100` : "not recorded"} />
                   <PaperLeader k="C1 tok/s" v={num(run.metrics.c1_draftable_toks, 1) ?? "not recorded"} />
                   <PaperLeader k="C4 tok/s" v={num(run.metrics.c4_agg_toks, 1) ?? "not recorded"} />
                   <PaperLeader k="TTFT p50" v={run.metrics.ttft_ms_p50 != null ? `${num(run.metrics.ttft_ms_p50, 0)} ms` : "not recorded"} />

@@ -5,7 +5,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteractive";
 import { HARNESSES } from "@/lib/harnesses";
 import { HARDWARE } from "@/lib/hardware";
-import { QUALITY_EXPONENT, QUALITY_TILT_EXPONENT, RANK_TILTS, SPEED_REF_TOKS, TTFT_HALF_MS } from "@/lib/ranking";
+import { INDEX_ANCHORS, RANK_TILTS } from "@/lib/ranking";
 import { datasetUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: "The standard" };
@@ -28,22 +28,22 @@ const RANKING_RATIONALE: {
   icon: IconName;
 }[] = [
   {
-    title: "Multi-regime speed via geometric mean",
-    formula: "geomean(C1_draft, C1_adv, C4/2, C8/4)",
-    reason: "Prevents speculative-only or single-stream gaming. Collapsing on adversarial text or multi-user load pulls the geometric mean down much harder than a plain average. Scaling C4 by 1/2 and C8 by 1/4 keeps batched throughput on a comparable per-user scale; if a legacy receipt omits C1_adv or C8, the geometric mean uses the available positive terms.",
+    title: "Four explicit pillars on a 0-100 scale",
+    formula: "Quality 40 + Decode 25 + Concurrency 20 + Lat & Stab 15",
+    reason: "Every point is transparent and additive. Balanced (default) allocates 40 pts to Tool-Eval Hard, 25 pts to single-stream Decode (15 draftable + 10 adversarial), 20 pts to Concurrency (10 C4 + 10 C8), and 15 pts to Latency & Stability (10 TTFT + 5 repeat spread / error / thermal discipline).",
+    icon: "sliders",
+  },
+  {
+    title: "Fixed hardware anchors (scores never shift)",
+    formula: `C1=${INDEX_ANCHORS.c1Draft} · C1_adv=${INDEX_ANCHORS.c1Adv} · C4=${INDEX_ANCHORS.c4} · C8=${INDEX_ANCHORS.c8} tok/s`,
+    reason: "Unlike relative min-max leaderboards where a single new rig rewrites everyone else's score, ReceiptIndex normalizes each throughput pillar against fixed anchors. Full marks require >= 100 tok/s C1 draft, >= 80 tok/s C1 adv, >= 200 tok/s C4, >= 300 tok/s C8, <= 50 ms TTFT, <= 3% spread, 0 errors, and 0 throttling.",
     icon: "trending-up",
   },
   {
-    title: "Steep quality gate against toy models",
-    formula: `(Tool-Eval / 100)^${QUALITY_EXPONENT} (or ^${QUALITY_TILT_EXPONENT} on Quality tilt)`,
-    reason: "Raw throughput rewards tiny models that fail real agent tasks. Speed and Balanced raise Tool-Eval to the 2.5 power; Quality tilt raises it to 5.0 with alpha=0.15 so higher-accuracy setups lead cleanly instead of being drowned out by smaller fast models. Use the By model view to compare engines serving the same model family apples-to-apples.",
+    title: "Quality gate blocks low-accuracy speed hacks",
+    formula: `gate = Tool-Eval >= ${INDEX_ANCHORS.qualityGate} ? 1.0 : (Tool-Eval / ${INDEX_ANCHORS.qualityGate})^2`,
+    reason: "A tiny 3B model running at 350 tok/s with Tool-Eval 30 should never outrank a capable agentic model. Below 70 Tool-Eval, the quadratic quality gate scales down all Decode, Concurrency, and TTFT points so fast low-accuracy setups stay cleanly behind capable models on every tilt.",
     icon: "check-check",
-  },
-  {
-    title: "Smooth first-token responsiveness",
-    formula: `1 / (1 + TTFT_ms / ${TTFT_HALF_MS})`,
-    reason: "Rewards snappy local latency without letting TTFT dwarf sustained decode: 39 ms retains 0.975x, 300 ms retains 0.833x, and 1500 ms retains 0.50x. Interactive rigs that respond immediately earn credit alongside high decode throughput.",
-    icon: "sliders",
   },
   {
     title: "Raw sorts, Min Tool-Eval, and Pareto Frontier",
@@ -345,21 +345,26 @@ export default function Standard() {
         <div>
           <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">How the leaderboard ranks runs</h2>
           <p className="mt-1 text-sm text-muted">
-            Ranking by single-user C1 tok/s alone rewards tiny low-accuracy models and hides concurrency or latency tradeoffs. By default, the leaderboard ranks runs by an open, one-line <span className="font-mono text-xs text-ink">Overall</span> score with three selectable tilts (<span className="font-mono text-xs text-ink">Speed</span>, <span className="font-mono text-xs text-ink">Balanced</span>, and <span className="font-mono text-xs text-ink">Quality</span>) while keeping every raw metric sortable.
+            Ranking by single-user C1 tok/s alone rewards tiny low-accuracy models and hides concurrency or latency tradeoffs. By default, the leaderboard ranks runs by an open, additive 0-100 <span className="font-mono text-xs text-ink">ReceiptIndex</span> with three selectable tilts (<span className="font-mono text-xs text-ink">Speed</span>, <span className="font-mono text-xs text-ink">Balanced</span>, and <span className="font-mono text-xs text-ink">Quality</span>) while keeping every raw metric sortable.
           </p>
         </div>
 
         <div className="card space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-gold">Open scoring formula</span>
-            <span className="font-mono text-xs text-muted">Anchor: V = {SPEED_REF_TOKS} tok/s &amp; Tool-Eval = 100 -&gt; 100.0 on every tilt</span>
+            <span className="font-mono text-xs text-muted">Fixed anchors -&gt; exact 100.0 on every tilt</span>
           </div>
           <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
-            <code>{`V       = geomean(C1_draft, C1_adv, C4 / 2, C8 / 4) / (1 + TTFT_ms / ${TTFT_HALF_MS})
-Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^beta`}</code>
+            <code>{`gate        = Tool-Eval >= ${INDEX_ANCHORS.qualityGate} ? 1.0 : (Tool-Eval / ${INDEX_ANCHORS.qualityGate})^2
+Quality     = w_Q * (tilt == "quality" ? (Tool-Eval / 100)^4 : Tool-Eval / 100)
+Decode      = w_D * (0.6 * min(1, C1 / ${INDEX_ANCHORS.c1Draft}) + 0.4 * min(1, C1_adv / ${INDEX_ANCHORS.c1Adv})) * gate
+Concurrency = w_C * (0.5 * min(1, C4 / ${INDEX_ANCHORS.c4}) + 0.5 * min(1, C8 / ${INDEX_ANCHORS.c8})) * gate
+TTFT        = (2/3 * w_L) * (TTFT <= ${INDEX_ANCHORS.ttftFreeMs} ? 1 : 1 / (1 + (TTFT - ${INDEX_ANCHORS.ttftFreeMs}) / ${INDEX_ANCHORS.ttftHalfMs})) * gate
+Stability   = (1/3 * w_L) * spread_factor(<= ${INDEX_ANCHORS.spreadFreePct}% -> 1, ${INDEX_ANCHORS.spreadZeroPct}% -> 0) * (errors == 0 ? 1 : 0) * (throttled ? 0.5 : 1)
+Index       = Quality + Decode + Concurrency + TTFT + Stability`}</code>
           </pre>
           <p className="text-xs leading-relaxed text-muted">
-            Speed (<code className="font-mono text-ink">α=0.75, β=2.5</code>) and Balanced (<code className="font-mono text-ink">α=0.50, β=2.5</code>) keep a fixed quality gate while varying speed emphasis. Quality tilt (<code className="font-mono text-ink">α=0.15, β={QUALITY_TILT_EXPONENT.toFixed(1)}</code>) lets <code className="font-mono text-ink">Tool-Eval</code> strongly lead so higher-accuracy frontier setups outrank smaller fast models. Note that Tool-Eval measures tool-calling accuracy rather than general reasoning; use the <code className="font-mono text-ink">By model</code> view to compare engines serving the same model family cleanly.
+            Balanced (<code className="font-mono text-ink">40/25/20/15</code>) is the default. Speed (<code className="font-mono text-ink">25/35/25/15</code>) puts 60 points on throughput and concurrency; Quality (<code className="font-mono text-ink">70/10/10/10</code> with <code className="font-mono text-ink">(Tool-Eval/100)^4</code>) lets higher-accuracy frontier setups lead cleanly over faster lower-accuracy models. Legacy receipts omitting <code className="font-mono text-ink">C1_adv</code> or <code className="font-mono text-ink">C8</code> re-weight within that pillar, while missing <code className="font-mono text-ink">TTFT</code> or repeat arrays receive conservative partial credit (50% / 70%). Use the <code className="font-mono text-ink">By model</code> view to compare engines serving the same model family cleanly.
           </p>
         </div>
 
@@ -369,7 +374,7 @@ Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^beta`}</code>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-ink">{t.label} tilt</h3>
                 <span className={t.value === "balanced" ? "delta delta-good" : "req-pill text-[11px]"}>
-                  {t.value === "balanced" ? `Default · α=${t.alpha.toFixed(2)}, β=${t.qualityExponent.toFixed(1)}` : `α=${t.alpha.toFixed(2)}, β=${t.qualityExponent.toFixed(1)}`}
+                  {t.value === "balanced" ? `Default · ${t.splitLabel}` : t.splitLabel}
                 </span>
               </div>
               <p className="text-sm leading-relaxed text-muted">{t.summary}</p>
@@ -393,7 +398,7 @@ Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^beta`}</code>
         </ul>
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
-          <strong className="font-semibold text-ink">Within-noise ties (=):</strong> Overall ties propagate each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, alpha * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
+          <strong className="font-semibold text-ink">Within-noise ties (=):</strong> ReceiptIndex ties propagate each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
         </div>
       </section>
 
