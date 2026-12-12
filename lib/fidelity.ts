@@ -92,12 +92,36 @@ export function resolveFidelity(run: Pick<Run, "fidelity_tier" | "quant" | "soft
   };
 }
 
-/** Normalize model repo name by stripping common quant/serving suffixes so ΔNLL anchors across quants of the same model. */
+/** Normalize model repo name by stripping common quant/serving/date suffixes so same-model runs group and anchor ΔNLL cleanly. */
 export function modelFamilyKey(modelRepo: string): string {
   const tail = (modelRepo.split("/").pop() ?? modelRepo).toLowerCase();
   return tail
+    .replace(/[-_](?:1[0-2]\d{2}|0[1-9]\d{2})(?=[-_]|$)/g, "")
     .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|tensorfold|eaq|mlx).*$/i, "")
     .replace(/[-_]+$/, "");
+}
+
+/** Clean human-readable model family title (preserves original casing, strips date/quant/serving suffixes). */
+export function modelFamilyTitle(modelRepo: string): string {
+  const tail = modelRepo.split("/").pop() ?? modelRepo;
+  const cleaned = tail
+    .replace(/[-_](?:1[0-2]\d{2}|0[1-9]\d{2})(?=[-_]|$)/g, "")
+    .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|tensorfold|eaq|mlx).*$/i, "")
+    .replace(/[-_]+$/, "");
+  return cleaned || tail;
+}
+
+/** Keep only the first (top-ranked) run per model family while preserving order. */
+export function dedupBestPerModel<T extends Pick<Run, "model_repo">>(orderedRuns: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const r of orderedRuns) {
+    const key = modelFamilyKey(r.model_repo) || r.model_repo.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out;
 }
 
 export function computeDeltaNll(
