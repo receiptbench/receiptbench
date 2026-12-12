@@ -70,14 +70,19 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
     const p = ((x - r.min) / (r.max - r.min)) * 100;
     return t.better === "asc" ? 100 - p : p;
   };
+  const isV03Metric = t.field === "prefill_32k_toks" || t.field === "replay_32k_ttft_ms";
   return (
-    <div className={"hero-tile" + (t.primary ? " primary" : "")}>
+    <div className={"hero-tile overflow-hidden" + (t.primary ? " primary" : "")}>
       <dt className="text-sm font-semibold text-muted">{t.label}</dt>
       <dd className="flex flex-col gap-2">
-        <span className="hero-num num">
-          {value === null ? <span className="text-muted">not recorded</span> : num(value, t.digits)}
-          {value === null ? null : <span className="ml-1 text-sm font-normal text-muted">{t.unit}</span>}
-        </span>
+        {value === null ? (
+          <span className="font-mono text-base font-medium text-muted">not recorded</span>
+        ) : (
+          <span className="hero-num num">
+            {num(value, t.digits)}
+            <span className="ml-1 text-sm font-normal text-muted">{t.unit}</span>
+          </span>
+        )}
         {te && (typeof te.think === "number" || typeof te.no_think === "number") ? (
           <span className="font-mono text-xs text-muted">
             {typeof te.think === "number" ? `Think ${num(te.think, 1)}` : null}
@@ -91,7 +96,11 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
         {t.field === "replay_32k_ttft_ms" && typeof run.metrics.replay_32k_speedup_x === "number" ? (
           <span className="font-mono text-xs text-muted">{num(run.metrics.replay_32k_speedup_x, 1)}x vs cold</span>
         ) : null}
-        <Delta d={d} label={ref.label} />
+        {value !== null ? (
+          <Delta d={d} label={ref.label} />
+        ) : isV03Metric ? (
+          <span className="text-xs text-muted">Captured on CLI v0.3+ (&gt;=34K ctx)</span>
+        ) : null}
         {rr && value !== null ? <span className="text-xs text-muted">Repeats {num(rr.min, t.digits)} to {num(rr.max, t.digits)}</span> : null}
         {r && value !== null ? (
           <span className="block">
