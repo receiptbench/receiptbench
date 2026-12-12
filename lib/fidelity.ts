@@ -111,6 +111,19 @@ export function modelFamilyTitle(modelRepo: string): string {
   return cleaned || tail;
 }
 
+const KNOWN_BASE_MODELS: Record<string, { baseModel: string; label: string }> = {
+  "cyber-frost-35b": {
+    baseModel: "Qwen/Qwen4-35B-A3B",
+    label: "Qwen4-35B-A3B fine-tune",
+  },
+};
+
+/** Optional upstream base-model attribution for community fine-tunes whose repo name hides the base architecture. */
+export function modelBaseFamily(modelRepo: string): { baseModel: string; label: string } | null {
+  const key = modelFamilyKey(modelRepo);
+  return KNOWN_BASE_MODELS[key] ?? null;
+}
+
 /** Keep only the first (top-ranked) run per model family while preserving order. */
 export function dedupBestPerModel<T extends Pick<Run, "model_repo">>(orderedRuns: T[]): T[] {
   const seen = new Set<string>();

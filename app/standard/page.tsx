@@ -382,6 +382,82 @@ Index       = Quality + Decode + Concurrency + TTFT + Stability`}</code>
           ))}
         </ul>
 
+        <div className="card space-y-3 overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-ink">Pillar grading &amp; tilt weights (0-100)</h3>
+            <span className="font-mono text-xs text-muted">Colors match the 4-segment mini bar on the leaderboard</span>
+          </div>
+          <table className="w-full border-collapse text-left text-xs sm:text-sm">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wider text-muted">
+                <th scope="col" className="py-2 pr-3">Pillar</th>
+                <th scope="col" className="py-2 pr-3">What is graded &amp; 100% anchor</th>
+                <th scope="col" className="py-2 px-2 text-right font-mono">Speed</th>
+                <th scope="col" className="py-2 px-2 text-right font-mono text-gold">Balanced</th>
+                <th scope="col" className="py-2 pl-2 text-right font-mono">Quality</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              <tr>
+                <td className="py-2.5 pr-3 font-semibold text-ink whitespace-nowrap">
+                  <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500 align-middle" aria-hidden="true" />
+                  Quality
+                </td>
+                <td className="py-2.5 pr-3 text-muted">
+                  Tool-Eval Hard score (100/100 anchor). Linear on Speed/Balanced; <code className="font-mono text-ink">(score/100)^4</code> on Quality tilt. Runs under 70 trigger the quadratic gate on speed &amp; TTFT.
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono">25</td>
+                <td className="py-2.5 px-2 text-right font-mono font-semibold text-ink">40</td>
+                <td className="py-2.5 pl-2 text-right font-mono">70</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-3 font-semibold text-ink whitespace-nowrap">
+                  <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-sky-500 align-middle" aria-hidden="true" />
+                  Decode
+                </td>
+                <td className="py-2.5 pr-3 text-muted">
+                  60% C1 draftable (anchor <code className="font-mono text-ink">&gt;={INDEX_ANCHORS.c1Draft} tok/s</code>) + 40% C1 adversarial (anchor <code className="font-mono text-ink">&gt;={INDEX_ANCHORS.c1Adv} tok/s</code>), capped at 100% each.
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono">35</td>
+                <td className="py-2.5 px-2 text-right font-mono font-semibold text-ink">25</td>
+                <td className="py-2.5 pl-2 text-right font-mono">10</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-3 font-semibold text-ink whitespace-nowrap">
+                  <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-amber-500 align-middle" aria-hidden="true" />
+                  Concurrency
+                </td>
+                <td className="py-2.5 pr-3 text-muted">
+                  50% C4 aggregate (anchor <code className="font-mono text-ink">&gt;={INDEX_ANCHORS.c4} tok/s</code>) + 50% C8 aggregate (anchor <code className="font-mono text-ink">&gt;={INDEX_ANCHORS.c8} tok/s</code>), capped at 100% each.
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono">25</td>
+                <td className="py-2.5 px-2 text-right font-mono font-semibold text-ink">20</td>
+                <td className="py-2.5 pl-2 text-right font-mono">10</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-3 font-semibold text-ink whitespace-nowrap">
+                  <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-violet-500 align-middle" aria-hidden="true" />
+                  Lat &amp; Stab
+                </td>
+                <td className="py-2.5 pr-3 text-muted">
+                  2/3 TTFT p50 (full credit <code className="font-mono text-ink">&lt;={INDEX_ANCHORS.ttftFreeMs} ms</code>, halves at +{INDEX_ANCHORS.ttftHalfMs} ms) + 1/3 Stability (full credit <code className="font-mono text-ink">&lt;={INDEX_ANCHORS.spreadFreePct}%</code> spread, 0 errors, 0 thermal throttle; halved if throttled; 0 on errors).
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono">15</td>
+                <td className="py-2.5 px-2 text-right font-mono font-semibold text-ink">15</td>
+                <td className="py-2.5 pl-2 text-right font-mono">10</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-line-strong font-mono text-xs font-semibold text-ink">
+                <td className="pt-2.5 pr-3" colSpan={2}>Total ReceiptIndex ceiling</td>
+                <td className="pt-2.5 px-2 text-right">100</td>
+                <td className="pt-2.5 px-2 text-right text-gold">100</td>
+                <td className="pt-2.5 pl-2 text-right">100</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
         <ul className="grid gap-4 md:grid-cols-2">
           {RANKING_RATIONALE.map((r) => (
             <li key={r.title} className="about-feature-card card space-y-2.5">
