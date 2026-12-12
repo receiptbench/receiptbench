@@ -3,6 +3,7 @@ import { Tip } from "./Tip";
 import { hardwareLabel, engineFullLabel } from "@/lib/hardware";
 import { FIDELITY_META, resolveFidelity } from "@/lib/fidelity";
 import { day, num, shortSha } from "@/lib/format";
+import { isRanked } from "@/lib/levels";
 import type { MetricKey, Run } from "@/lib/types";
 
 function spread(run: Run, key: MetricKey) {
@@ -35,6 +36,11 @@ export function Receipt({ run }: { run: Run }) {
   const m = run.metrics;
   const fid = resolveFidelity(run);
   const fidLabel = `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`;
+  const ranked = isRanked(run.cert_level);
+  const prefill32k =
+    typeof m.prefill_32k_toks === "number"
+      ? `${num(m.prefill_32k_toks, 0)} tok/s${typeof m.cold_32k_ttft_ms === "number" ? ` (${num(m.cold_32k_ttft_ms, 0)} ms)` : ""}`
+      : null;
   const replay32k =
     typeof m.replay_32k_ttft_ms === "number"
       ? `${num(m.replay_32k_ttft_ms, 0)} ms${typeof m.replay_32k_speedup_x === "number" ? ` (${num(m.replay_32k_speedup_x, 1)}x)` : ""}`
@@ -44,7 +50,17 @@ export function Receipt({ run }: { run: Run }) {
     .map((n) => (h[n]?.head ? n + " " + shortSha(h[n].head, 7) : null))
     .filter(Boolean)
     .join(", ");
+  const samplerSuffix = ranked ? "" : " (unverified)";
   const groups: Row[][] = [
+    [
+      ["C1 draftable", typeof m.c1_draftable_toks === "number" ? `${num(m.c1_draftable_toks, 1)} tok/s` : null],
+      ["C1 adversarial", typeof m.c1_adversarial_toks === "number" ? `${num(m.c1_adversarial_toks, 1)} tok/s` : null],
+      ["C4 aggregate", typeof m.c4_agg_toks === "number" ? `${num(m.c4_agg_toks, 1)} tok/s` : null],
+      ["C8 aggregate", typeof m.c8_agg_toks === "number" ? `${num(m.c8_agg_toks, 1)} tok/s` : null],
+      ["Cold 32K prefill", prefill32k],
+      ["32K replay TTFT", replay32k],
+      ["TTFT p50", typeof m.ttft_ms_p50 === "number" ? `${num(m.ttft_ms_p50, 0)} ms` : null],
+    ],
     [
       ["Rig", hardwareLabel(hw.hardware_class, hw.gpus)],
       ["Engine", engineFullLabel(sw.engine, sw.engine_version)],
@@ -52,11 +68,11 @@ export function Receipt({ run }: { run: Run }) {
       ["Fidelity tier", fidLabel],
     ],
     [
+      ["Decode sampler", `temp=1.0 · top_p=0.95 · max=512${samplerSuffix}`],
+      ["Tool-Eval sampler", `temp=0 · seed=42 · max_turns=8${samplerSuffix}`],
       ["Context size", run.context_window ? run.context_window.toLocaleString("en-US") + " tokens" : null],
       ["Speculative decoding", spec(sw.spec_decoding)],
       ["Power limit", hw.power_limit_w ? hw.power_limit_w + " W" : null],
-      ["32K prefill", typeof m.prefill_32k_toks === "number" ? `${num(m.prefill_32k_toks, 0)} tok/s` : null],
-      ["32K replay TTFT", replay32k],
     ],
     [
       ["Harness commits", harness || null],
