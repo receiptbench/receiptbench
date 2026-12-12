@@ -32,7 +32,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import bundle, hub, rows
+from . import bundle, hub, metrics, rows
 from .fixture import is_fixture
 from .util import sha256_bytes
 from .validate import validate_members
@@ -73,7 +73,8 @@ def comment(report, name, outcome, blob="", head="", decision="rejected", receip
     if receipt_url:
         lines.extend(["[Open your receipt](" + receipt_url + ")", ""])
     for c in (report.checks if report else []):
-        note = (" (" + md(c["note"]) + ")") if c["note"] and not c["ok"] else ""
+        show_note = bool(c["note"]) and (not c["ok"] or "flagged over 5%" in str(c["note"]))
+        note = (" (" + md(c["note"]) + ")") if show_note else ""
         lines.append(("- [x] " if c["ok"] else "- [ ] ") + md(c["label"]) + note)
     return "\n".join(lines)
 
@@ -300,6 +301,26 @@ def _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree,
             if not (is_fixture(result) and test_ds) and _csv_hashes(rh) & existing_csv:
                 outcome = "not accepted, the raw benchmark data is identical to a run already on the dataset"
             row["raw_sha256"] = rh
+            # Independently reconstruct thermal/heat-soak summary from signed raw CSVs + clock snapshots.
+            csv_rows = []
+            for n, v in sorted(members.items()):
+                if n.startswith("raw/") and n.endswith(".csv"):
+                    try:
+                        csv_rows.extend(metrics.parse_csv(v.decode("utf-8-sig")))
+                    except Exception:
+                        pass
+            if csv_rows:
+                try:
+                    cb = json.loads(members["provenance/clocks_before.json"]) if "provenance/clocks_before.json" in members else None
+                except Exception:
+                    cb = None
+                try:
+                    ca = json.loads(members["provenance/clocks_after.json"]) if "provenance/clocks_after.json" in members else None
+                except Exception:
+                    ca = None
+                thermal_clean = rows.sanitize_thermal(metrics.summarize_thermal(csv_rows, cb, ca))
+                if thermal_clean is not None:
+                    row["thermal"] = thermal_clean
         if outcome is None:
             kok, knote, first = key_check(author, result.get("signer_key_id") or "", pinned, {**tofu, **new_keys})
             report.add("integrity", "Signing key registered to the submitter", kok, knote)

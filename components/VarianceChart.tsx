@@ -1,9 +1,21 @@
 import { spreadPct } from "@/lib/format";
+import type { ThermalSummary } from "@/lib/types";
 import { Icon } from "./Icon";
 
 type Series = { name: string; values: number[]; unit?: string };
 
-export function VarianceChart({ series }: { series: Series[] }) {
+function fmtDrift(v: number | null | undefined) {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "—";
+  const sign = v > 0 ? "+" : "";
+  return `${sign}${v.toFixed(1)}%`;
+}
+
+function seriesDriftPct(values: number[]): number | null {
+  if (values.length < 2 || values[0] === 0) return null;
+  return ((values[values.length - 1] - values[0]) / values[0]) * 100;
+}
+
+export function VarianceChart({ series, thermal }: { series: Series[]; thermal?: ThermalSummary | null }) {
   const usable = series.filter((s) => s.values.length > 1);
   if (!usable.length) return <p className="text-muted">Repeat values were not recorded for this run.</p>;
   const devs = usable.map((s) => {
@@ -14,7 +26,13 @@ export function VarianceChart({ series }: { series: Series[] }) {
   const W = 460, H = 200, padL = 44, padR = 10, padT = 16, padB = 30;
   const y = (v: number) => padT + ((limit - v) / (2 * limit)) * (H - padT - padB);
   const colW = (W - padL - padR) / devs.length;
-  const worst = Math.max(...usable.map((s) => spreadPct(s.values) ?? 0));
+  const chartWorst = Math.max(...usable.map((s) => spreadPct(s.values) ?? 0));
+  // Prefer per-workload worst spread reconstructed from raw CSVs so C4/C8 workload averaging never masks spread.
+  const thermalWorst =
+    typeof thermal?.worst_spread_pct === "number" && Number.isFinite(thermal.worst_spread_pct)
+      ? thermal.worst_spread_pct / 100
+      : null;
+  const worst = thermalWorst !== null ? Math.max(thermalWorst, chartWorst) : chartWorst;
   const tight = worst <= 0.05;
   const withinLimit = worst <= 0.1;
   const repeatCount = Math.max(...usable.map((u) => u.values.length));
@@ -56,10 +74,13 @@ export function VarianceChart({ series }: { series: Series[] }) {
           {tight
             ? `All ${repeatCount} repeats tight (<= 5% spread)`
             : withinLimit
-              ? `All ${repeatCount} repeats within 10% pass limit`
+              ? `All ${repeatCount} repeats within 10% pass limit (over 5% tight band)`
               : "Repeat spread over 10% limit"}
         </span>
-        <span className="text-muted">Max spread {(worst * 100).toFixed(1)}% (standard allows &lt;= 10%)</span>
+        <span className="text-muted">
+          Max spread {(worst * 100).toFixed(1)}%
+          {thermalWorst !== null ? " across individual workloads" : ""} (standard allows &lt;= 10%)
+        </span>
       </figcaption>
       <details className="disclosure mt-3">
         <summary>Show repeat values as a table</summary>
@@ -67,13 +88,19 @@ export function VarianceChart({ series }: { series: Series[] }) {
           <table className="mt-2 w-full text-sm">
             <caption className="sr-only">Every repeat value</caption>
             <thead>
-              <tr><th scope="col" className="th">Metric</th><th scope="col" className="th text-right">Repeats</th><th scope="col" className="th text-right">Spread</th></tr>
+              <tr>
+                <th scope="col" className="th">Metric</th>
+                <th scope="col" className="th text-right">Repeats</th>
+                <th scope="col" className="th text-right">Drift</th>
+                <th scope="col" className="th text-right">Spread</th>
+              </tr>
             </thead>
             <tbody>
               {usable.map((s) => (
                 <tr key={s.name}>
                   <th scope="row" className="td text-left font-normal">{s.name}</th>
                   <td className="td text-right font-mono">{s.values.join(", ")}{s.unit ? <span className="ml-1 text-xs text-muted">{s.unit}</span> : null}</td>
+                  <td className="td text-right font-mono">{fmtDrift(seriesDriftPct(s.values))}</td>
                   <td className="td text-right font-mono">{((spreadPct(s.values) ?? 0) * 100).toFixed(1)}%</td>
                 </tr>
               ))}

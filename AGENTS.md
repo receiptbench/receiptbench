@@ -7,7 +7,7 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 Nothing to install ahead of time. `uvx` downloads the released CLI from PyPI:
 
 ```
-uvx --from "receiptbench[hub]==0.2.14" receiptbench --version
+uvx --from "receiptbench[hub]==0.3.0" receiptbench --version
 ```
 
 ## 2. Collect the inputs
@@ -16,7 +16,7 @@ Check which local OpenAI-compatible server is running (the CLI auto-probes ports
 
 - the server URL (optional if running on a standard local port)
 - the Hugging Face model repo (optional `--revision`; omit to auto-resolve HEAD)
-- the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`) and the quant
+- the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`) and the quant (optional `--fidelity-tier lossless|calibrated|lossy` if you want to override auto-inference)
 - their cooling, and on multi-box rigs their cable
 
 Never ask for, read or print tokens or keys.
@@ -24,19 +24,19 @@ Never ask for, read or print tokens or keys.
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub]==0.2.14" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a 1-token streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min, ~20–25 min total), captures provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
+This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a 1-token streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min), plus automatic Fidelity Tier classification, an optional non-blocking teacher-forced NLL probe (when `/v1/completions` prompt logprobs are supported), and a ~15s 32K prefix-cache replay TTFT probe (when context >= 34K), captures provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
 
 For a fast ~2-minute local smoke test before committing to a Certified run (Tier 1, unranked, never uploaded):
 
 ```
-uvx --from "receiptbench[hub]==0.2.14" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.3.0" receiptbench run --quick
 ```
 
 ## 4. Verify the hardware
@@ -54,7 +54,7 @@ Track the pull request number at [Submission status](https://receiptbench.dev/su
 To submit a bundle made earlier:
 
 ```
-uvx --from "receiptbench[hub]==0.2.14" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub]==0.3.0" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent

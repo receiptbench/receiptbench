@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
+import { computeDeltaNll, inferFidelityTier, modelFamilyKey, resolveFidelity } from "../lib/fidelity.ts";
 import {
   effectiveSpeed,
   frontierIds,
@@ -318,4 +319,100 @@ test("the Vercel fallback only dispatches overdue production checks", async (t) 
   runs = [{ ...scheduled, conclusion: "failure" }];
   dispatchStatus = 403;
   assert.equal((await checkSubmissions(request)).status, 502);
+});
+
+test("ranking: recalibrated Quality tilt puts Q=91 above faster Q=84 35B model", () => {
+  const glm = makeRun("glm-91", { c1_draftable_toks: 69.7, c1_adversarial_toks: 45.0, c4_agg_toks: 94.9, c8_agg_toks: 120.3, ttft_ms_p50: 309, quality_score: 91.0 });
+  const cf35 = makeRun("cf35-84", { c1_draftable_toks: 156.6, c1_adversarial_toks: 123.3, c4_agg_toks: 346.0, c8_agg_toks: 493.2, ttft_ms_p50: 44, quality_score: 84.0 });
+  assert.ok(overallScore(cf35, "speed") > overallScore(glm, "speed"));
+  assert.ok(overallScore(cf35, "balanced") > overallScore(glm, "balanced"));
+  assert.ok(overallScore(glm, "quality") > overallScore(cf35, "quality"));
+});
+
+test("fidelity: tier inference, family grouping, and delta NLL anchor cleanly", () => {
+  assert.equal(inferFidelityTier("BF16"), "lossless");
+  assert.equal(inferFidelityTier("BF16", ["--kv-cache-dtype", "fp8"]), "calibrated");
+  assert.equal(inferFidelityTier("FP8"), "calibrated");
+  assert.equal(inferFidelityTier("NVFP4-FP8Spine-RoCE"), "calibrated");
+  assert.equal(inferFidelityTier("EXL3-4bpw-M1e"), "calibrated");
+  assert.equal(inferFidelityTier("EXL3-3.0bpw"), "lossy");
+  assert.equal(inferFidelityTier("EAQ-2.16bpw"), "lossy");
+  assert.equal(inferFidelityTier("IQ3_XXS"), "lossy");
+
+  assert.equal(modelFamilyKey("Blackfrost-AI/Cyber-Frost-35B-NVFP4"), "cyber-frost-35b");
+  assert.equal(modelFamilyKey("Blackfrost-AI/Cyber-Frost-35B-FP8"), "cyber-frost-35b");
+  assert.equal(modelFamilyKey("Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold"), "glm-5.3-flash");
+
+  const refRun = makeRun("cf-bf16", { fidelity_nll: 1.40 }, {});
+  refRun.model_repo = "Blackfrost-AI/Cyber-Frost-35B";
+  refRun.quant = "BF16";
+  refRun.fidelity_tier = "lossless";
+
+  const nvfp4Run = makeRun("cf-nvfp4", { fidelity_nll: 1.412 }, {});
+  nvfp4Run.model_repo = "Blackfrost-AI/Cyber-Frost-35B-NVFP4";
+  nvfp4Run.quant = "NVFP4-FP8Spine-RoCE";
+  nvfp4Run.fidelity_tier = "calibrated";
+
+  assert.deepEqual(resolveFidelity(refRun), { tier: "lossless", inferred: false });
+  const dRef = computeDeltaNll(refRun, [refRun, nvfp4Run]);
+  const dNv = computeDeltaNll(nvfp4Run, [refRun, nvfp4Run]);
+  assert.equal(dRef.isRef, true);
+  assert.equal(dNv.isRef, false);
+  assert.ok(Math.abs(dNv.delta - 0.012) < 1e-6);
+});
+
+test("v0.3 & #39: checkRow accepts valid fidelity, 32K replay, env, and thermal fields and rejects hostile inputs", () => {
+  const r = good();
+  r.fidelity_tier = "calibrated";
+  r.hardware.ambient_c = 22.0;
+  r.hardware.wall_watts = 180.5;
+  r.hardware.wall_watts_idle = 35.0;
+  r.hardware.start_state = "cold";
+  r.metrics.fidelity_nll = 1.45;
+  r.metrics.prefill_32k_toks = 5320.0;
+  r.metrics.cold_32k_ttft_ms = 6150.0;
+  r.metrics.replay_32k_ttft_ms = 92.0;
+  r.metrics.replay_32k_speedup_x = 66.8;
+  r.thermal = {
+    has_gpu_telemetry: true,
+    scope: "sampled_gpu",
+    before_temp_c: 50,
+    peak_temp_c: 73,
+    before_power_w: 48.8,
+    peak_power_w: 64.8,
+    c1_draft_drift_pct: -5.63,
+    worst_spread_pct: 5.93,
+    thermal_slowdown: false,
+    clock_events: [],
+    series: [
+      {
+        workload: "draftable",
+        concurrency: 1,
+        repeats: 3,
+        drift_pct: -5.63,
+        spread_pct: 3.35,
+        temp_c_by_repeat: [62, 70, 72],
+        temp_c_max: 72,
+        power_w_mean_max: 59.0,
+        power_w_peak: 61.2,
+        sm_clock_min_mhz: 2437,
+        gpu_samples_by_repeat: [10, 10, 10],
+        clock_events: [],
+        thermal_slowdown: false,
+      },
+    ],
+  };
+  assert.equal(checkRow(r), true);
+
+  const badFid = good();
+  badFid.fidelity_tier = "super-lossless";
+  assert.equal(checkRow(badFid), false);
+
+  const badState = good();
+  badState.hardware.start_state = "boiling";
+  assert.equal(checkRow(badState), false);
+
+  const badThermal = good();
+  badThermal.thermal = { has_gpu_telemetry: true, scope: "evil_scope" };
+  assert.equal(checkRow(badThermal), false);
 });

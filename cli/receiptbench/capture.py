@@ -1036,6 +1036,17 @@ def format_markdown_receipt(result):
         if is_quick
         else f"Revision: `{(result.get('model_revision') or '')[:12]}` · Receipt: {url}"
     )
+    fid = result.get("fidelity_tier")
+    fid_str = f" · Fidelity: `{fid}`" if fid else ""
+    replay_parts = []
+    if isinstance(m.get("prefill_32k_toks"), (int, float)):
+        replay_parts.append(f"32K prefill `{fmt(m.get('prefill_32k_toks'), 0)} tok/s`")
+    if isinstance(m.get("replay_32k_ttft_ms"), (int, float)):
+        sp = f" ({fmt(m.get('replay_32k_speedup_x'), 1)}x)" if isinstance(m.get("replay_32k_speedup_x"), (int, float)) else ""
+        replay_parts.append(f"32K replay `{fmt(m.get('replay_32k_ttft_ms'), 0)} ms`{sp}")
+    if isinstance(m.get("fidelity_nll"), (int, float)):
+        replay_parts.append(f"NLL `{fmt(m.get('fidelity_nll'), 4)}`")
+    extra_line = (" · ".join(replay_parts)) if replay_parts else ""
     lines = [
         title,
         "",
@@ -1043,7 +1054,8 @@ def format_markdown_receipt(result):
         "| --- | --- | ---: | ---: | ---: | ---: |",
         f"| `{hw.get('hardware_class') or 'unclassified'}` | `{sw.get('engine', '')}` | {fmt(m.get('c1_draftable_toks'), 1)} | {fmt(m.get('c4_agg_toks'), 1)} | {fmt(m.get('ttft_ms_p50'), 0)} | {fmt(m.get('quality_score'), 1)} |",
         "",
-        footer,
+        *([extra_line, ""] if extra_line else []),
+        footer + fid_str,
     ]
     return "\n".join(lines)
 

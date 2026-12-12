@@ -11,7 +11,7 @@ DATASET = PROD
 RUNS = "runs.jsonl"
 BUNDLE_DIFF_HEADER = re.compile(r"^diff --git [^\r\n]+ b/(submissions/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.rbz)\r?$", re.MULTILINE)
 # The one place to bump the CLI version people install. Must be a tag or a full commit SHA, never a branch.
-CLI_REF = "cli-v0.2.14"
+CLI_REF = "cli-v0.3.0"
 GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli"
 
 

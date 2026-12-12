@@ -5,7 +5,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteractive";
 import { HARNESSES } from "@/lib/harnesses";
 import { HARDWARE } from "@/lib/hardware";
-import { QUALITY_EXPONENT, RANK_TILTS, SPEED_REF_TOKS, TTFT_HALF_MS } from "@/lib/ranking";
+import { QUALITY_EXPONENT, QUALITY_TILT_EXPONENT, RANK_TILTS, SPEED_REF_TOKS, TTFT_HALF_MS } from "@/lib/ranking";
 import { datasetUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: "The standard" };
@@ -13,6 +13,7 @@ export const metadata: Metadata = { title: "The standard" };
 const SECTION_JUMPS = [
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
+  { href: "#fidelity", label: "Fidelity & 32K replay" },
   { href: "#ranking", label: "Ranking formula" },
   { href: "#tol", label: "Tolerances" },
   { href: "#cheats", label: "Threat model" },
@@ -34,8 +35,8 @@ const RANKING_RATIONALE: {
   },
   {
     title: "Steep quality gate against toy models",
-    formula: `(Tool-Eval / 100)^${QUALITY_EXPONENT}`,
-    reason: "Raw throughput rewards tiny models that fail real agent tasks. Raising Tool-Eval to the 2.5 power ensures a 350 tok/s low-accuracy model (Tool-Eval 30) cannot outrank real frontier setups (Tool-Eval 85+) on any tilt. Runs without a Tool-Eval score are left unranked on Overall.",
+    formula: `(Tool-Eval / 100)^${QUALITY_EXPONENT} (or ^${QUALITY_TILT_EXPONENT} on Quality tilt)`,
+    reason: "Raw throughput rewards tiny models that fail real agent tasks. Speed and Balanced raise Tool-Eval to the 2.5 power; Quality tilt raises it to 5.0 with alpha=0.15 so higher-accuracy setups lead cleanly instead of being drowned out by smaller fast models. Use the By model view to compare engines serving the same model family apples-to-apples.",
     icon: "check-check",
   },
   {
@@ -302,6 +303,43 @@ export default function Standard() {
         </div>
       </section>
 
+      {/* 2B. Fidelity Tiers, Optional ΔNLL, and 32K Prefix-Cache Replay */}
+      <section aria-labelledby="fidelity" className="space-y-4">
+        <div>
+          <h2 id="fidelity" className="text-2xl font-bold tracking-tight text-ink">Fidelity tiers &amp; 32K prefix-cache replay</h2>
+          <p className="mt-1 text-sm text-muted">
+            CLI v0.3+ records two complementary signals alongside SparkLab and Tool-Eval without breaking backward compatibility with existing Spec v0.1 receipts. Inspired by{" "}
+            <a href="https://enntity.github.io/sparkmodelbench/" target="_blank" rel="noreferrer" className="prose-link">Enntity Labs SparkModelBench</a>{" "}
+            and <a href="https://github.com/alexellis/rigmark" target="_blank" rel="noreferrer" className="prose-link">RigMark</a>.
+          </p>
+        </div>
+
+        <ul className="grid gap-4 md:grid-cols-2">
+          <li className="about-feature-card card space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-gold">
+                <Icon name="shield-check" size={16} />
+              </span>
+              <h3 className="text-base font-semibold text-ink">Fidelity tiers &amp; optional teacher-forced ΔNLL</h3>
+            </div>
+            <p className="text-sm leading-relaxed text-muted">
+              Every run carries a transparent precision tier: <span className="font-mono text-xs text-ink">Lossless</span> (unmodified BF16/FP16 weights + full-precision KV), <span className="font-mono text-xs text-ink">Calibrated</span> (standard 4–8 bit checkpoints like FP8, NVFP4, EXL3 4bpw, Q4–Q8), or <span className="font-mono text-xs text-ink">Lossy</span> (&lt;4 bpw quants such as 2–3 bpw EXL3/EAQ/IQ2/IQ3 or 4-bit KV). Legacy v0.1 receipts display an inferred tier from their declared quant. When the server exposes prompt logprobs on <code className="font-mono text-xs text-ink">/v1/completions</code>, the CLI also measures mean NLL on a frozen v1 corpus so the leaderboard can show live ΔNLL against the highest-fidelity run in that model family. Engines without prompt logprobs record <code className="font-mono text-xs text-ink">unverified</code> and remain 100% eligible for Certified ranking.
+            </p>
+          </li>
+          <li className="about-feature-card card space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-panel2 text-gold">
+                <Icon name="history" size={16} />
+              </span>
+              <h3 className="text-base font-semibold text-ink">32K prefix-cache replay TTFT</h3>
+            </div>
+            <p className="text-sm leading-relaxed text-muted">
+              When context is &gt;= 34K tokens, the CLI runs two streaming <code className="font-mono text-xs text-ink">/v1/chat/completions</code> turns sharing a byte-identical, per-run salted ~32K-token technical prefix: Pass 1 measures genuine cold 32K prefill (<code className="font-mono text-xs text-ink">prefill_32k_toks</code> and <code className="font-mono text-xs text-ink">cold_32k_ttft_ms</code>), and Pass 2 immediately sends a different follow-up question to measure warm prefix-cache replay latency (<code className="font-mono text-xs text-ink">replay_32k_ttft_ms</code> and speedup multiple). Works across all OpenAI-compatible engines and skips cleanly on shorter-context setups.
+            </p>
+          </li>
+        </ul>
+      </section>
+
       {/* 3. How the Leaderboard Ranks Runs */}
       <section aria-labelledby="ranking" className="space-y-4">
         <div>
@@ -318,10 +356,10 @@ export default function Standard() {
           </div>
           <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
             <code>{`V       = geomean(C1_draft, C1_adv, C4 / 2, C8 / 4) / (1 + TTFT_ms / ${TTFT_HALF_MS})
-Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^${QUALITY_EXPONENT}`}</code>
+Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^beta`}</code>
           </pre>
           <p className="text-xs leading-relaxed text-muted">
-            Only one parameter (<code className="font-mono text-ink">alpha</code>) changes between tilts, stepping cleanly in quarters from <code className="font-mono text-ink">0.75</code> to <code className="font-mono text-ink">0.25</code>. Higher <code className="font-mono text-ink">alpha</code> puts more weight on effective speed <code className="font-mono text-ink">V</code>; lower <code className="font-mono text-ink">alpha</code> lets <code className="font-mono text-ink">Tool-Eval</code> lead while still penalizing impractically slow setups.
+            Speed (<code className="font-mono text-ink">α=0.75, β=2.5</code>) and Balanced (<code className="font-mono text-ink">α=0.50, β=2.5</code>) keep a fixed quality gate while varying speed emphasis. Quality tilt (<code className="font-mono text-ink">α=0.15, β={QUALITY_TILT_EXPONENT.toFixed(1)}</code>) lets <code className="font-mono text-ink">Tool-Eval</code> strongly lead so higher-accuracy frontier setups outrank smaller fast models. Note that Tool-Eval measures tool-calling accuracy rather than general reasoning; use the <code className="font-mono text-ink">By model</code> view to compare engines serving the same model family cleanly.
           </p>
         </div>
 
@@ -331,7 +369,7 @@ Overall = 100 * (V / ${SPEED_REF_TOKS})^alpha * (Tool-Eval / 100)^${QUALITY_EXPO
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-ink">{t.label} tilt</h3>
                 <span className={t.value === "balanced" ? "delta delta-good" : "req-pill text-[11px]"}>
-                  {t.value === "balanced" ? `Default · α=${t.alpha.toFixed(2)}` : `α=${t.alpha.toFixed(2)}`}
+                  {t.value === "balanced" ? `Default · α=${t.alpha.toFixed(2)}, β=${t.qualityExponent.toFixed(1)}` : `α=${t.alpha.toFixed(2)}, β=${t.qualityExponent.toFixed(1)}`}
                 </span>
               </div>
               <p className="text-sm leading-relaxed text-muted">{t.summary}</p>

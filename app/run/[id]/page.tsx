@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Badge, ExampleTag } from "@/components/Badge";
+import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
 import { ModelLabel } from "@/components/ModelLabel";
@@ -14,6 +14,7 @@ import { Tip } from "@/components/Tip";
 import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
+import { FIDELITY_META, computeDeltaNll, resolveFidelity } from "@/lib/fidelity";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { frontierIds, overallScore, rankOverallWithTies } from "@/lib/ranking";
@@ -160,6 +161,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       model_repo: run.model_repo,
       model_revision: run.model_revision,
       quant: run.quant,
+      fidelity_tier: run.fidelity_tier ?? null,
       hardware: run.hardware,
       software: {
         engine: sw.engine,
@@ -169,6 +171,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       },
       metrics: run.metrics,
       repeat_values: run.repeat_values ?? null,
+      thermal: run.thermal ?? null,
       verifications: run.verifications ?? [],
     },
     null,
@@ -199,9 +202,20 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   ];
 
   const te = m.tool_eval_hard_score;
+  const fid = resolveFidelity(run);
+  const deltaNll = computeDeltaNll(run, pool);
   const draftRatio =
     typeof m.c1_draftable_toks === "number" && typeof m.c1_adversarial_toks === "number" && m.c1_adversarial_toks > 0
       ? num(m.c1_draftable_toks / m.c1_adversarial_toks, 2)
+      : null;
+  const nllDisplay = deltaNll
+    ? deltaNll.isRef
+      ? `${deltaNll.nll.toFixed(4)} (family ref)`
+      : `${deltaNll.nll.toFixed(4)} (Δ ${deltaNll.delta >= 0 ? "+" : ""}${deltaNll.delta.toFixed(4)})`
+    : null;
+  const replay32kDisplay =
+    typeof m.replay_32k_ttft_ms === "number"
+      ? `${num(m.replay_32k_ttft_ms, 0)} ms${typeof m.replay_32k_speedup_x === "number" ? ` (${num(m.replay_32k_speedup_x, 1)}x)` : ""}`
       : null;
   const extra: [string, string | null, string][] = [
     ["Overall (Balanced)", num(overallScore(run, "balanced"), 1), ""],
@@ -209,6 +223,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Overall (Quality tilt)", num(overallScore(run, "quality"), 1), ""],
     ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
+    ["Fidelity tier", `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`, ""],
+    ["Teacher-forced NLL (v1)", nllDisplay, deltaNll ? "nats" : ""],
+    ["32K Prefill (cold)", num(m.prefill_32k_toks, 0), "tok/s"],
+    ["32K Cold TTFT", num(m.cold_32k_ttft_ms, 0), "ms"],
+    ["32K Prefix-Cache Replay", replay32kDisplay, ""],
     ["Draftable / adversarial ratio", draftRatio, "x"],
     ["Repeats", num(m.repeats), ""],
     ["Request errors", num(m.error_count), ""],
@@ -222,6 +241,10 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Kernel", hw.kernel],
     ["Driver / CUDA", hw.driver_cuda],
     ["Clock cap", hw.clock_cap_mhz ? hw.clock_cap_mhz + " MHz" : "none"],
+    ["Ambient temp (self-reported)", typeof hw.ambient_c === "number" ? `${hw.ambient_c} °C` : undefined],
+    ["Wall power load (self-reported)", typeof hw.wall_watts === "number" ? `${hw.wall_watts} W` : undefined],
+    ["Wall power idle (self-reported)", typeof hw.wall_watts_idle === "number" ? `${hw.wall_watts_idle} W` : undefined],
+    ["Start state (self-reported)", hw.start_state ?? undefined],
     ["Stack hash", sw.stack_hash ? "sha256:" + shortSha(sw.stack_hash, 12) : undefined],
     ["Launch args", sw.launch_args?.join(" ")],
     ["Draft model", run.draft_model_repo ? run.draft_model_repo + "@" + shortSha(run.draft_model_revision) : undefined],
@@ -283,6 +306,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 Frontier
               </span>
             ) : null}
+            <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
           </p>
@@ -322,10 +346,108 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Shaded band is ±5% tight; the standard accepts up to 10% spread." />
           </h2>
           <div className="mt-3">
-            <VarianceChart series={repeats} />
+            <VarianceChart series={repeats} thermal={run.thermal} />
           </div>
         </section>
       </div>
+
+      {run.thermal && run.thermal.series && run.thermal.series.length > 0 ? (
+        <section aria-labelledby="heat-soak" className="card space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 id="heat-soak" className="flex items-center gap-2 text-xl font-semibold">
+                Heat soak &amp; sustained performance
+                <Tip
+                  label="Heat soak"
+                  text="Reconstructed by the bot from signed SparkLab telemetry and before/after GPU snapshots. Informational only; does not change certification or ranking."
+                />
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                {run.thermal.has_gpu_telemetry ? (
+                  <>
+                    {typeof run.thermal.before_temp_c === "number" ? `GPU temp before benchmark ${Math.round(run.thermal.before_temp_c)}°C` : null}
+                    {typeof run.thermal.before_temp_c === "number" && typeof run.thermal.peak_temp_c === "number" ? " · " : null}
+                    {typeof run.thermal.peak_temp_c === "number" ? `Peak ${Math.round(run.thermal.peak_temp_c)}°C` : null}
+                    {(typeof run.thermal.before_temp_c === "number" || typeof run.thermal.peak_temp_c === "number") &&
+                    (typeof run.thermal.before_power_w === "number" || typeof run.thermal.peak_power_w === "number")
+                      ? " · "
+                      : null}
+                    {typeof run.thermal.before_power_w === "number" ? `Power before ${run.thermal.before_power_w.toFixed(1)} W` : null}
+                    {typeof run.thermal.before_power_w === "number" && typeof run.thermal.peak_power_w === "number" ? " · " : null}
+                    {typeof run.thermal.peak_power_w === "number" ? `Peak ${run.thermal.peak_power_w.toFixed(1)} W` : null}
+                    {typeof run.thermal.min_sm_clock_mhz === "number" ? ` · Min SM ${Math.round(run.thermal.min_sm_clock_mhz)} MHz` : null}
+                  </>
+                ) : (
+                  "Per-workload repeat drift and spread from signed SparkLab CSVs (GPU sensor telemetry unavailable on this host)."
+                )}
+              </p>
+            </div>
+            <span className="req-pill text-xs">
+              {run.thermal.thermal_slowdown
+                ? "Thermal slowdown seen"
+                : run.thermal.throttle_malformed
+                  ? "Throttle field unavailable"
+                  : "No thermal slowdown recorded"}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <caption className="sr-only">Per-workload heat soak, temperature progression, drift, and repeat spread</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="th text-left">Workload</th>
+                  {run.thermal.has_gpu_telemetry ? <th scope="col" className="th text-right">Temp °C</th> : null}
+                  {run.thermal.has_gpu_telemetry ? <th scope="col" className="th text-right">Sustained W</th> : null}
+                  <th scope="col" className="th text-right">Drift</th>
+                  <th scope="col" className="th text-right">Spread</th>
+                </tr>
+              </thead>
+              <tbody className="num font-mono">
+                {run.thermal.series.map((s) => {
+                  const lbl = `${s.workload === "draftable" ? "Draft" : "Adv"} C${s.concurrency}`;
+                  const tempProg =
+                    s.temp_c_by_repeat && s.temp_c_by_repeat.length > 0
+                      ? s.temp_c_by_repeat.map((t) => Math.round(t)).join(" -> ")
+                      : "—";
+                  const driftStr =
+                    typeof s.drift_pct === "number"
+                      ? `${s.drift_pct > 0 ? "+" : ""}${s.drift_pct.toFixed(1)}%`
+                      : "—";
+                  const spreadStr = typeof s.spread_pct === "number" ? `${s.spread_pct.toFixed(1)}%` : "—";
+                  const overTight = typeof s.spread_pct === "number" && s.spread_pct > 5;
+                  return (
+                    <tr key={`${s.workload}-${s.concurrency}`}>
+                      <th scope="row" className="td text-left font-sans font-medium text-ink">{lbl}</th>
+                      {run.thermal?.has_gpu_telemetry ? <td className="td text-right">{tempProg}</td> : null}
+                      {run.thermal?.has_gpu_telemetry ? (
+                        <td className="td text-right">{typeof s.power_w_mean_max === "number" ? `${s.power_w_mean_max.toFixed(1)} W` : "—"}</td>
+                      ) : null}
+                      <td className="td text-right">{driftStr}</td>
+                      <td className={"td text-right" + (overTight ? " font-semibold text-gold" : "")}>{spreadStr}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            <span>Sampled GPU only · SparkLab measurements · Informational</span>
+            {(typeof hw.ambient_c === "number" || typeof hw.wall_watts === "number" || hw.start_state) ? (
+              <span>
+                Self-reported:{" "}
+                {[
+                  hw.start_state ? `start ${hw.start_state}` : null,
+                  typeof hw.ambient_c === "number" ? `ambient ${hw.ambient_c}°C` : null,
+                  typeof hw.wall_watts === "number" ? `wall ${hw.wall_watts} W` : null,
+                  typeof hw.wall_watts_idle === "number" ? `idle ${hw.wall_watts_idle} W` : null,
+                ].filter(Boolean).join(" · ")}
+              </span>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
         <section aria-labelledby="history" className="card lg:col-span-5">

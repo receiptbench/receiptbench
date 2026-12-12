@@ -31,6 +31,8 @@ HARDWARE_CLASSES = [
 ]
 
 ENGINES = ("vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other")
+FIDELITY_TIERS = ("lossless", "calibrated", "lossy")
+START_STATES = ("cold", "warm")
 
 CONCURRENCY = [1, 4, 8]
 REPEATS = 3

@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { day, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
+import { FIDELITY_META, resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
 import { overallScore } from "@/lib/ranking";
 import { UVX } from "@/lib/site";
 import type { MetricKey, Run } from "@/lib/types";
-import { Badge, ExampleTag } from "./Badge";
+import { Badge, ExampleTag, FidelityBadge } from "./Badge";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 import { ModelLabel } from "./ModelLabel";
@@ -66,6 +67,7 @@ export function ReceiptDrawer({
   if (!run) return null;
 
   const dlUrl = bundleDownloadUrl(run, datasetBase);
+  const fid = resolveFidelity(run);
   const h = run.harnesses ?? {};
   const harnessPins = ["sparklab", "tool-eval-bench"]
     .map((n) => (h[n]?.head ? `${n} ${shortSha(h[n].head, 7)}` : null))
@@ -85,10 +87,12 @@ export function ReceiptDrawer({
       model_repo: run.model_repo,
       model_revision: run.model_revision,
       quant: run.quant,
+      fidelity_tier: run.fidelity_tier ?? null,
       hardware: run.hardware,
       software: run.software,
       metrics: run.metrics,
       repeat_values: run.repeat_values ?? null,
+      thermal: run.thermal ?? null,
       verifications: run.verifications ?? [],
     },
     null,
@@ -132,6 +136,7 @@ export function ReceiptDrawer({
                 <ModelLabel repo={run.model_repo} />
               </h2>
               {run.example ? <ExampleTag /> : null}
+              <FidelityBadge tier={fid.tier} inferred={fid.inferred} />
               <Badge level={run.cert_level} />
             </div>
             <p className="mt-1 text-sm text-muted">
@@ -192,6 +197,15 @@ export function ReceiptDrawer({
                   <PaperLeader k="C1 tok/s" v={num(run.metrics.c1_draftable_toks, 1) ?? "not recorded"} />
                   <PaperLeader k="C4 tok/s" v={num(run.metrics.c4_agg_toks, 1) ?? "not recorded"} />
                   <PaperLeader k="TTFT p50" v={run.metrics.ttft_ms_p50 != null ? `${num(run.metrics.ttft_ms_p50, 0)} ms` : "not recorded"} />
+                  {typeof run.metrics.prefill_32k_toks === "number" ? (
+                    <PaperLeader k="32K prefill" v={`${num(run.metrics.prefill_32k_toks, 0)} tok/s`} />
+                  ) : null}
+                  {typeof run.metrics.replay_32k_ttft_ms === "number" ? (
+                    <PaperLeader
+                      k="32K replay"
+                      v={`${num(run.metrics.replay_32k_ttft_ms, 0)} ms${typeof run.metrics.replay_32k_speedup_x === "number" ? ` (${num(run.metrics.replay_32k_speedup_x, 1)}x)` : ""}`}
+                    />
+                  ) : null}
                   <PaperLeader k="Tool-Eval (self)" v={run.metrics.quality_score != null ? `${num(run.metrics.quality_score, 1)} / 100` : "not recorded"} />
                 </dl>
                 <hr className="paper-rule" />
@@ -199,9 +213,16 @@ export function ReceiptDrawer({
                   <PaperLeader k="Rig" v={hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)} />
                   <PaperLeader k="Engine" v={engineFullLabel(run.software.engine, run.software.engine_version)} />
                   <PaperLeader k="Quant" v={run.quant} />
+                  <PaperLeader k="Fidelity" v={`${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`} />
                   {run.recipe_url ? <PaperLeader k="Recipe" v={recipeLabel(run.recipe_url)} /> : null}
                   <PaperLeader k="Model rev" v={shortSha(run.model_revision, 12)} />
                   {spreadText(run, "c1_draftable_toks") ? <PaperLeader k="C1 spread" v={spreadText(run, "c1_draftable_toks")!} /> : null}
+                  {typeof run.thermal?.c1_draft_drift_pct === "number" ? (
+                    <PaperLeader
+                      k="C1 drift"
+                      v={`${run.thermal.c1_draft_drift_pct > 0 ? "+" : ""}${run.thermal.c1_draft_drift_pct.toFixed(1)}%${typeof run.thermal.peak_temp_c === "number" ? ` · peak ${Math.round(run.thermal.peak_temp_c)}°C` : ""}`}
+                    />
+                  ) : null}
                   {harnessPins ? <PaperLeader k="Harnesses" v={harnessPins} /> : null}
                 </dl>
                 <hr className="paper-rule" />

@@ -1,7 +1,8 @@
 import { Icon } from "./Icon";
 import { Tip } from "./Tip";
 import { hardwareLabel, engineFullLabel } from "@/lib/hardware";
-import { day, shortSha } from "@/lib/format";
+import { FIDELITY_META, resolveFidelity } from "@/lib/fidelity";
+import { day, num, shortSha } from "@/lib/format";
 import type { MetricKey, Run } from "@/lib/types";
 
 function spread(run: Run, key: MetricKey) {
@@ -31,6 +32,13 @@ function Leader({ k, v }: { k: string; v: string }) {
 export function Receipt({ run }: { run: Run }) {
   const hw = run.hardware;
   const sw = run.software;
+  const m = run.metrics;
+  const fid = resolveFidelity(run);
+  const fidLabel = `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`;
+  const replay32k =
+    typeof m.replay_32k_ttft_ms === "number"
+      ? `${num(m.replay_32k_ttft_ms, 0)} ms${typeof m.replay_32k_speedup_x === "number" ? ` (${num(m.replay_32k_speedup_x, 1)}x)` : ""}`
+      : null;
   const h = run.harnesses ?? {};
   const harness = ["sparklab", "tool-eval-bench"]
     .map((n) => (h[n]?.head ? n + " " + shortSha(h[n].head, 7) : null))
@@ -41,11 +49,14 @@ export function Receipt({ run }: { run: Run }) {
       ["Rig", hardwareLabel(hw.hardware_class, hw.gpus)],
       ["Engine", engineFullLabel(sw.engine, sw.engine_version)],
       ["Quant", run.quant],
+      ["Fidelity tier", fidLabel],
     ],
     [
       ["Context size", run.context_window ? run.context_window.toLocaleString("en-US") + " tokens" : null],
       ["Speculative decoding", spec(sw.spec_decoding)],
       ["Power limit", hw.power_limit_w ? hw.power_limit_w + " W" : null],
+      ["32K prefill", typeof m.prefill_32k_toks === "number" ? `${num(m.prefill_32k_toks, 0)} tok/s` : null],
+      ["32K replay TTFT", replay32k],
     ],
     [
       ["Harness commits", harness || null],
