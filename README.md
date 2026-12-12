@@ -42,25 +42,25 @@ You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-comp
 
 ```sh
 # 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time; bundles tokenizers)
-uvx --from "receiptbench[hub]==0.3.0" receiptbench --version
+uvx --from "receiptbench[hub]==0.2.14" receiptbench --version
 
 # 2. Optional 3-minute local smoke test (Tier 1, unranked, zero prompts, never uploads)
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.2.14" receiptbench run --quick
 
 # 3. Run a full Certified benchmark (~20-35 min on fast GPUs; longer at ~30 tok/s) and open a submission PR
 # Auto-detects local OpenAI-compatible ports (common ports + active listening TCP ports), served model ID,
 # engine, quant, context window, spec decoding, Docker container, multi-node cluster/cable, and HF HEAD commit.
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit
+uvx --from "receiptbench[hub]==0.2.14" receiptbench run --submit
 
 # Or pass explicit flags (revision is optional and auto-resolves from HF HEAD; --tokenizer-repo is optional for GGUF repos without base_model metadata):
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.2.14" receiptbench run --submit \
   --base-url http://localhost:8000/v1 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.0#subdirectory=cli"`.
+The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.2.14#subdirectory=cli"`.
 
 **Certified window & preflight.** Before fetching harnesses, the CLI checks Hugging Face auth, `/v1/models`, a 1-token streaming `/v1/chat/completions` probe (fails in ~1s on 404/auth errors), and tokenizer availability (with automatic `cardData.base_model` fallback for GGUF repos). Certified `sparklab` runs use `10s` warmup + `45s` measurement windows across 3 repeats of C1/C4/C8 (enforced as `window_s >= 45s` by the validator), plus `tool-eval-bench` Hard Mode (thinking on and off). Throughput repeat noise must stay under 10%.
 
