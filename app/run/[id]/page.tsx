@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
+import { IndexBreakdownCard } from "@/components/IndexBreakdown";
 import { ModelLabel } from "@/components/ModelLabel";
 import { RunCommand } from "@/components/RunCommand";
 import { RunProofTabs } from "@/components/RunProofTabs";
@@ -218,9 +219,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       ? `${num(m.replay_32k_ttft_ms, 0)} ms${typeof m.replay_32k_speedup_x === "number" ? ` (${num(m.replay_32k_speedup_x, 1)}x)` : ""}`
       : null;
   const extra: [string, string | null, string][] = [
-    ["Overall (Balanced)", num(overallScore(run, "balanced"), 1), ""],
-    ["Overall (Speed tilt)", num(overallScore(run, "speed"), 1), ""],
-    ["Overall (Quality tilt)", num(overallScore(run, "quality"), 1), ""],
+    ["ReceiptIndex (Balanced)", num(overallScore(run, "balanced"), 1), "/100"],
+    ["ReceiptIndex (Speed tilt)", num(overallScore(run, "speed"), 1), "/100"],
+    ["ReceiptIndex (Quality tilt)", num(overallScore(run, "quality"), 1), "/100"],
     ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
     ["Fidelity tier", `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`, ""],
@@ -330,6 +331,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}
         </div>
       </header>
+
+      <section aria-labelledby="index-breakdown">
+        <h2 id="index-breakdown" className="sr-only">ReceiptIndex breakdown</h2>
+        <IndexBreakdownCard run={run} tilt="balanced" />
+      </section>
 
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>

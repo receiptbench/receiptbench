@@ -22,6 +22,7 @@ import type { HardwareClass, Level, Run } from "@/lib/types";
 import { Badge, FidelityBadge } from "./Badge";
 import { FrontierChart } from "./FrontierChart";
 import { Icon } from "./Icon";
+import { IndexScoreCell } from "./IndexBreakdown";
 import { ModelLabel } from "./ModelLabel";
 import { RelativeTime } from "./Podium";
 import { ReceiptDrawer } from "./ReceiptDrawer";
@@ -90,13 +91,13 @@ const CERTS = [
 const PRIMARY_SORTS: SortDef[] = [
   {
     key: "overall",
-    label: "Overall",
-    short: "Overall",
+    label: "Index",
+    short: "Index",
     unit: "",
     field: "overall",
     best: "desc",
     digits: 1,
-    tip: "Whole-package score combining C1, C1 adversarial, C4/2, C8/4, TTFT, and Tool-Eval^2.5. Switch between Speed, Balanced, and Quality tilt above the table.",
+    tip: "0-100 additive ReceiptIndex combining Quality, Decode, Concurrency, and Latency & Stability against fixed anchors (Balanced 40/25/20/15, Speed 25/35/25/15, Quality 70/10/10/10). Switch tilt above the table.",
   },
   {
     key: "c1",
@@ -239,7 +240,7 @@ function metricValue(r: Run, def: SortDef, tilt: RankTilt): number | null | unde
 
 function overallTip(tilt: RankTilt): string {
   const t = RANK_TILTS.find((x) => x.value === tilt) ?? RANK_TILTS[1];
-  return `Overall (${t.label}, α=${t.alpha.toFixed(2)}, β=${t.qualityExponent.toFixed(1)}): 100 × (V/100)^${t.alpha.toFixed(2)} × (Tool-Eval/100)^${t.qualityExponent.toFixed(1)}, where V is the geometric mean of C1, C1 adv, C4/2, and C8/4 adjusted by TTFT. ${t.summary}`;
+  return `ReceiptIndex (${t.label}, ${t.splitLabel}): Quality ${t.weights.quality} · Decode ${t.weights.decode} · Concurrency ${t.weights.concurrency} · Latency & Stability ${t.weights.latency} against fixed hardware anchors, with a <70 Tool-Eval quality gate. ${t.summary}`;
 }
 
 /** URL is the source of truth. history.replaceState only, so nothing remounts and focus stays on the control. */
@@ -805,14 +806,18 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
       def.key === "replay_32k" && typeof v === "number" && typeof r.metrics.replay_32k_speedup_x === "number"
         ? <span className="ml-1 text-xs text-muted">({num(r.metrics.replay_32k_speedup_x, 0)}x)</span>
         : null;
-    if (!isRanked(r.cert_level)) return <><Value v={v} digits={def.digits} />{replaySuffix}</>;
+    const wrap = (inner: React.ReactNode) =>
+      def.key === "overall" ? <IndexScoreCell run={r} tilt={state.tilt}>{inner}</IndexScoreCell> : inner;
+    if (!isRanked(r.cert_level)) return wrap(<><Value v={v} digits={def.digits} />{replaySuffix}</>);
     if (def.key === sortDef.key) {
       const rank = rankMap.get(r.run_id)?.rank;
-      return rank && rank <= 3
-        ? <span className={"medal medal-" + rank}><Value v={v} digits={def.digits} />{replaySuffix}</span>
-        : <><Value v={v} digits={def.digits} />{replaySuffix}</>;
+      return wrap(
+        rank && rank <= 3
+          ? <span className={"medal medal-" + rank}><Value v={v} digits={def.digits} />{replaySuffix}</span>
+          : <><Value v={v} digits={def.digits} />{replaySuffix}</>,
+      );
     }
-    return <Best on={typeof v === "number" && bestOf.get(def.key) === v}><Value v={v} digits={def.digits} />{replaySuffix}</Best>;
+    return wrap(<Best on={typeof v === "number" && bestOf.get(def.key) === v}><Value v={v} digits={def.digits} />{replaySuffix}</Best>);
   };
 
   const modelGroups = useMemo(() => {
@@ -1006,8 +1011,8 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted">Overall tilt</span>
-          <div className="inline-flex" role="group" aria-label="Overall ranking tilt">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted">Index tilt</span>
+          <div className="inline-flex" role="group" aria-label="ReceiptIndex ranking tilt">
             {RANK_TILTS.map((t) => {
               const active = state.sort === "overall" && state.tilt === t.value;
               return (
@@ -1016,7 +1021,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                   type="button"
                   className="quickpick seg-sm"
                   aria-pressed={active}
-                  title={`${t.label} (alpha=${t.alpha.toFixed(2)}): ${t.summary}`}
+                  title={`${t.label} (${t.splitLabel}): ${t.summary}`}
                   onClick={() => set({ tilt: t.value, sort: "overall", dir: "desc" })}
                 >
                   {t.label}
@@ -1025,7 +1030,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
             })}
           </div>
           <Link href="/standard#ranking" className="prose-link text-xs">
-            How ranking works
+            How Index works
           </Link>
         </div>
 
@@ -1174,7 +1179,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                         <th scope="col" className="th w-10">#</th>
                         <th scope="col" className="th text-left">Engine &amp; Quant</th>
                         <th scope="col" className="th text-left">Hardware</th>
-                        <th scope="col" className="th text-right">Overall</th>
+                        <th scope="col" className="th text-right">Index</th>
                         <th scope="col" className="th text-right">C1 tok/s</th>
                         <th scope="col" className="th text-right">C4 tok/s</th>
                         <th scope="col" className="th text-right">TTFT ms</th>
@@ -1206,6 +1211,14 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                               </Link>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={dnll} />
+                                {r.hardware.start_state === "cold" ? (
+                                  <span
+                                    className="rounded border border-line bg-panel2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-emerald-500"
+                                    title="Cold-start run (self-reported fresh cache / cold GPU start)"
+                                  >
+                                    Cold ✓
+                                  </span>
+                                ) : null}
                                 <Badge level={r.cert_level} />
                                 {r.recipe_url ? (
                                   <a
@@ -1230,7 +1243,11 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                               </div>
                             </th>
                             <td className="td whitespace-nowrap">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
-                            <td className="td text-right font-mono font-semibold"><Value v={overallScore(r, state.tilt)} digits={1} /></td>
+                            <td className="td text-right font-mono font-semibold">
+                              <IndexScoreCell run={r} tilt={state.tilt}>
+                                <Value v={overallScore(r, state.tilt)} digits={1} />
+                              </IndexScoreCell>
+                            </td>
                             <td className="td text-right font-mono"><Value v={r.metrics.c1_draftable_toks} digits={0} /></td>
                             <td className="td text-right font-mono"><Value v={r.metrics.c4_agg_toks} digits={0} /></td>
                             <td className="td text-right font-mono"><Value v={r.metrics.ttft_ms_p50} digits={0} /></td>
@@ -1296,7 +1313,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                       </p>
                       <dl className="num mt-3 grid grid-cols-2 gap-2 text-center">
                         <div className="col-span-2 flex items-center justify-between rounded-lg bg-panel2 px-3 py-2 text-left">
-                          <dt className="text-xs font-semibold text-muted">Overall ({tiltDef.short})</dt>
+                          <dt className="text-xs font-semibold text-muted">Index ({tiltDef.short})</dt>
                           <dd className={"font-mono text-base" + (state.sort === "overall" ? " font-bold" : "")}>{cell(r, overallDef)}</dd>
                         </div>
                         {cardRawSorts.map((s) => (
@@ -1337,7 +1354,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                 <table ref={tableRef} className={"lb-table w-full border-collapse" + (moreMetrics ? " lb-dense" : "")}>
                   <Cols moreMetrics={moreMetrics} />
                   <caption id={tableId} className="sr-only">
-                    {countText}, ranked by {sortDef.key === "overall" ? `Overall (${tiltDef.label})` : sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}
+                    {countText}, ranked by {sortDef.key === "overall" ? `ReceiptIndex (${tiltDef.label})` : sortDef.label}, {state.dir === "asc" ? "low to high" : "high to low"}
                   </caption>
                   <thead>
                     <HeadRow moreMetrics={moreMetrics} state={state} onSort={sortBy} />
@@ -1409,6 +1426,14 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs leading-snug text-muted">
                               <span>{r.quant}</span>
                               <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={dnll} />
+                              {r.hardware.start_state === "cold" ? (
+                                <span
+                                  className="rounded border border-line bg-panel2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-emerald-500"
+                                  title="Cold-start run (self-reported fresh cache / cold GPU start)"
+                                >
+                                  Cold ✓
+                                </span>
+                              ) : null}
                             </span>
                           </td>
                           {PRIMARY_SORTS.map((s) => (
@@ -1437,13 +1462,13 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                 <span className="sr-only">: C1 adversarial, C8, 32K Prefill, and 32K Replay</span>
               </button>
               <p className="mt-3 text-sm text-muted">
-                Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. Overall combines throughput, TTFT, and Tool-Eval (<Link href="/standard#ranking" className="prose-link">ranking method</Link>). Ties marked = fall within the runs&apos; repeat noise.
+                Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. ReceiptIndex scores runs 0-100 across Quality, Decode, Concurrency, and Latency &amp; Stability (<Link href="/standard#ranking" className="prose-link">ranking method</Link>). Ties marked = fall within the runs&apos; repeat noise.
               </p>
             </div>
           </>
         )}
       </div>
-      <ReceiptDrawer key={inspected?.run_id} run={inspected} datasetBase={datasetBase} onClose={() => setInspected(null)} />
+      <ReceiptDrawer key={inspected?.run_id} run={inspected} tilt={state.tilt} datasetBase={datasetBase} onClose={() => setInspected(null)} />
     </div>
   );
 }

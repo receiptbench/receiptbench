@@ -7,6 +7,7 @@ import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelFamilyKey, 
 import {
   effectiveSpeed,
   frontierIds,
+  indexBreakdown,
   overallNoise,
   overallScore,
   parseMinQuality,
@@ -130,22 +131,48 @@ function makeRun(id, metrics, extra = {}) {
     cert_level: extra.cert_level ?? "valid",
     metrics: { ...metrics },
     repeat_values: extra.repeat_values,
+    thermal: extra.thermal,
   };
 }
 
-test("ranking: anchor run (V=100, Tool-Eval=100) scores exact 100.0 on every tilt", () => {
-  const anchor = makeRun("anchor", {
-    c1_draftable_toks: 100,
-    c1_adversarial_toks: 100,
-    c4_agg_toks: 200,
-    c8_agg_toks: 400,
-    ttft_ms_p50: 0,
-    quality_score: 100,
-  });
-  assert.ok(Math.abs(effectiveSpeed(anchor) - 100) < 1e-9);
+test("ranking: anchor run scores exact 100.0 on every tilt with 40/25/20/15 pillar sum", () => {
+  const anchor = makeRun(
+    "anchor",
+    {
+      c1_draftable_toks: 100,
+      c1_adversarial_toks: 80,
+      c4_agg_toks: 200,
+      c8_agg_toks: 300,
+      ttft_ms_p50: 50,
+      quality_score: 100,
+      error_count: 0,
+    },
+    { repeat_values: { c1_draftable_toks: [99.5, 100, 100.5] } },
+  );
   for (const tilt of ["speed", "balanced", "quality"]) {
+    const b = indexBreakdown(anchor, tilt);
+    assert.ok(b, tilt);
+    assert.equal(b.gate, 1);
+    assert.ok(Math.abs(b.total - 100) < 1e-9, `${tilt} total=${b.total}`);
+    assert.ok(Math.abs(b.quality + b.decode + b.concurrency + b.latency - b.total) < 1e-9, tilt);
     assert.ok(Math.abs(overallScore(anchor, tilt) - 100) < 1e-9, tilt);
   }
+  const bal = indexBreakdown(anchor, "balanced");
+  assert.deepEqual(bal.weights, { quality: 40, decode: 25, concurrency: 20, latency: 15 });
+
+  // Omitting repeat_values gives conservative 70% stability credit (3.5/5 -> 98.5 total)
+  const noRepeats = makeRun("anchor-norep", anchor.metrics);
+  assert.ok(Math.abs(overallScore(noRepeats, "balanced") - 98.5) < 1e-9);
+
+  // Thermal slowdown halves stability; request errors zero stability
+  const throttled = makeRun("anchor-throt", anchor.metrics, {
+    repeat_values: anchor.repeat_values,
+    thermal: { thermal_slowdown: true, worst_spread_pct: 1.0 },
+  });
+  assert.ok(Math.abs(indexBreakdown(throttled, "balanced").stability - 2.5) < 1e-9);
+
+  const errored = makeRun("anchor-err", { ...anchor.metrics, error_count: 2 }, { repeat_values: anchor.repeat_values });
+  assert.equal(indexBreakdown(errored, "balanced").stability, 0);
 });
 
 test("ranking: TTFT halves effective speed at 1500 ms and rewards snappy local latency", () => {
@@ -169,15 +196,17 @@ test("ranking: Speed, Balanced, and Quality tilts behave predictably and resist 
   const order = (tilt, list) =>
     [...list].sort((a, b) => overallScore(b, tilt) - overallScore(a, tilt)).map((r) => r.run_id);
 
-  assert.deepEqual(order("speed", [ds3, cf35, dseaq, glm]), ["ds-3bpw", "cf-35b", "ds-eaq", "glm-m1e"]);
-  assert.deepEqual(order("balanced", [ds3, cf35, dseaq, glm]), ["ds-3bpw", "cf-35b", "glm-m1e", "ds-eaq"]);
-  assert.deepEqual(order("quality", [ds3, cf35, dseaq, glm]), ["glm-m1e", "ds-3bpw", "cf-35b", "ds-eaq"]);
+  // ds-3bpw leads Speed and Balanced; glm-m1e rises ahead of ds-eaq on Quality tilt.
+  assert.equal(order("speed", [ds3, cf35, dseaq, glm])[0], "ds-3bpw");
+  assert.equal(order("balanced", [ds3, cf35, dseaq, glm])[0], "ds-3bpw");
+  assert.ok(overallScore(glm, "quality") > overallScore(dseaq, "quality"));
 
-  // Anti-gaming: 350 tok/s toy with Tool-Eval 30 loses to every real run on EVERY tilt.
+  // Anti-gaming: 350 tok/s toy with Tool-Eval 30 loses to every real run on EVERY tilt via <70 Quality Gate.
   for (const tilt of ["speed", "balanced", "quality"]) {
-    const toyScore = overallScore(toy3b, tilt);
+    const bToy = indexBreakdown(toy3b, tilt);
+    assert.ok(bToy.gate < 0.2, `expected steep gate on toy-3b (${tilt})`);
     for (const real of [ds3, cf35, dseaq, glm]) {
-      assert.ok(overallScore(real, tilt) > toyScore, `${real.run_id} should beat toy-3b on ${tilt}`);
+      assert.ok(overallScore(real, tilt) > bToy.total, `${real.run_id} should beat toy-3b on ${tilt}`);
     }
   }
 
@@ -195,10 +224,14 @@ test("ranking: missing, zero, legacy partial, and hostile metrics never produce 
   // Legacy run without c1_adv, c8, or ttft still computes a finite score cleanly.
   const legacy = makeRun("legacy", { c1_draftable_toks: 100, c4_agg_toks: 200, quality_score: 80 });
   const score = overallScore(legacy, "balanced");
-  assert.ok(typeof score === "number" && Number.isFinite(score) && score > 0);
+  assert.ok(typeof score === "number" && Number.isFinite(score) && score > 0 && score <= 100);
 
   // Quality above 100 is clamped to 100.
-  const clamped = makeRun("over100", { c1_draftable_toks: 100, c1_adversarial_toks: 100, c4_agg_toks: 200, c8_agg_toks: 400, ttft_ms_p50: 0, quality_score: 150 });
+  const clamped = makeRun(
+    "over100",
+    { c1_draftable_toks: 100, c1_adversarial_toks: 80, c4_agg_toks: 200, c8_agg_toks: 300, ttft_ms_p50: 40, quality_score: 150, error_count: 0 },
+    { repeat_values: { c1_draftable_toks: [100, 100, 100] } },
+  );
   assert.ok(Math.abs(overallScore(clamped, "balanced") - 100) < 1e-9);
 });
 

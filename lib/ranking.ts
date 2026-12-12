@@ -2,16 +2,63 @@ import type { MetricKey, Run } from "./types";
 
 export type RankTilt = "speed" | "balanced" | "quality";
 
+export type IndexWeights = {
+  quality: number;
+  decode: number;
+  concurrency: number;
+  latency: number;
+};
+
+export type IndexBreakdown = {
+  tilt: RankTilt;
+  total: number;
+  gate: number;
+  weights: IndexWeights;
+  quality: number;
+  decode: number;
+  decodeDraft: number;
+  decodeDraftMax: number;
+  decodeAdv: number;
+  decodeAdvMax: number;
+  concurrency: number;
+  c4: number;
+  c4Max: number;
+  c8: number;
+  c8Max: number;
+  latency: number;
+  ttft: number;
+  ttftMax: number;
+  stability: number;
+  stabilityMax: number;
+  spreadPct: number | null;
+  errors: number;
+  throttled: boolean;
+};
+
 export const QUALITY_EXPONENT = 2.5;
 export const QUALITY_TILT_EXPONENT = 5.0;
-export const TTFT_HALF_MS = 1500;
+export const TTFT_HALF_MS = 500;
 export const SPEED_REF_TOKS = 100;
 export const MIN_QUALITY_OPTIONS = [70, 80, 85] as const;
+
+export const INDEX_ANCHORS = {
+  c1Draft: 100,
+  c1Adv: 80,
+  c4: 200,
+  c8: 300,
+  ttftFreeMs: 50,
+  ttftHalfMs: TTFT_HALF_MS,
+  spreadFreePct: 3,
+  spreadZeroPct: 10,
+  qualityGate: 70,
+} as const;
 
 export const RANK_TILTS: {
   value: RankTilt;
   label: string;
   short: string;
+  weights: IndexWeights;
+  splitLabel: string;
   alpha: number;
   qualityExponent: number;
   summary: string;
@@ -20,38 +67,38 @@ export const RANK_TILTS: {
     value: "speed",
     label: "Speed",
     short: "Speed",
-    alpha: 0.75,
+    weights: { quality: 25, decode: 35, concurrency: 25, latency: 15 },
+    splitLabel: "25/35/25/15",
+    alpha: 0.6,
     qualityExponent: QUALITY_EXPONENT,
-    summary: "Throughput and responsiveness lead; Tool-Eval still gates low-accuracy models.",
+    summary: "Throughput and concurrency lead (60 pts combined); <70 Tool-Eval quality gate still blocks low-accuracy speed hacks.",
   },
   {
     value: "balanced",
     label: "Balanced",
     short: "Balanced",
-    alpha: 0.5,
+    weights: { quality: 40, decode: 25, concurrency: 20, latency: 15 },
+    splitLabel: "40/25/20/15",
+    alpha: 0.45,
     qualityExponent: QUALITY_EXPONENT,
-    summary: "Default whole-package score across C1, adversarial, C4/C8, TTFT, and Tool-Eval.",
+    summary: "Default 100-point ReceiptIndex: Quality (40), Decode (25), Concurrency (20), and Latency & Stability (15).",
   },
   {
     value: "quality",
     label: "Quality",
     short: "Quality",
-    alpha: 0.15,
-    qualityExponent: QUALITY_TILT_EXPONENT,
-    summary: "Tool-Eval accuracy strongly leads (Q^5.0) while still filtering out unusable crawl speeds.",
+    weights: { quality: 70, decode: 10, concurrency: 10, latency: 10 },
+    splitLabel: "70/10/10/10",
+    alpha: 0.2,
+    qualityExponent: 4,
+    summary: "Tool-Eval accuracy dominates (70 pts with ^4 separation) so higher-accuracy setups outrank faster lower-accuracy models while crawl speeds stay behind.",
   },
 ];
 
-const TILT_ALPHA: Record<RankTilt, number> = {
-  speed: 0.75,
-  balanced: 0.5,
-  quality: 0.15,
-};
-
-const TILT_QUALITY_EXP: Record<RankTilt, number> = {
-  speed: QUALITY_EXPONENT,
-  balanced: QUALITY_EXPONENT,
-  quality: QUALITY_TILT_EXPONENT,
+const TILT_WEIGHTS: Record<RankTilt, IndexWeights> = {
+  speed: RANK_TILTS[0].weights,
+  balanced: RANK_TILTS[1].weights,
+  quality: RANK_TILTS[2].weights,
 };
 
 const SPEED_REPEAT_KEYS: MetricKey[] = [
@@ -63,6 +110,10 @@ const SPEED_REPEAT_KEYS: MetricKey[] = [
 
 function isRankedCert(level: Run["cert_level"]): boolean {
   return level === "valid" || level === "verified" || level === "reference";
+}
+
+function pos(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
 
 export function parseTilt(raw: string | null | undefined): RankTilt {
@@ -79,58 +130,169 @@ export function parseMinQuality(raw: string | null | undefined): number {
  * Effective throughput V (in effective tok/s):
  *   geomean(present positive terms among [C1_draft, C1_adv, C4/2, C8/4]) / (1 + TTFT_ms / 1500)
  *
- * Uses geometric mean so collapsing on adversarial text or multi-user concurrency drags the score down.
- * Scales C4 by 1/2 and C8 by 1/4 to keep batched throughput on a comparable per-user scale.
+ * Retained for secondary analysis and backward compatibility.
  */
 export function effectiveSpeed(run: Run): number | null {
   const m = run.metrics;
   const terms: number[] = [];
-  if (typeof m.c1_draftable_toks === "number" && Number.isFinite(m.c1_draftable_toks) && m.c1_draftable_toks > 0) {
-    terms.push(m.c1_draftable_toks);
-  }
-  if (typeof m.c1_adversarial_toks === "number" && Number.isFinite(m.c1_adversarial_toks) && m.c1_adversarial_toks > 0) {
-    terms.push(m.c1_adversarial_toks);
-  }
-  if (typeof m.c4_agg_toks === "number" && Number.isFinite(m.c4_agg_toks) && m.c4_agg_toks > 0) {
-    terms.push(m.c4_agg_toks / 2);
-  }
-  if (typeof m.c8_agg_toks === "number" && Number.isFinite(m.c8_agg_toks) && m.c8_agg_toks > 0) {
-    terms.push(m.c8_agg_toks / 4);
-  }
+  const c1 = pos(m.c1_draftable_toks);
+  const c1a = pos(m.c1_adversarial_toks);
+  const c4 = pos(m.c4_agg_toks);
+  const c8 = pos(m.c8_agg_toks);
+  if (c1 !== null) terms.push(c1);
+  if (c1a !== null) terms.push(c1a);
+  if (c4 !== null) terms.push(c4 / 2);
+  if (c8 !== null) terms.push(c8 / 4);
   if (!terms.length) return null;
 
   const logSum = terms.reduce((acc, x) => acc + Math.log(x), 0);
   const geo = Math.exp(logSum / terms.length);
-  const ttft = m.ttft_ms_p50;
-  const ttftFactor =
-    typeof ttft === "number" && Number.isFinite(ttft) && ttft > 0 ? 1 / (1 + ttft / TTFT_HALF_MS) : 1;
+  const ttft = pos(m.ttft_ms_p50);
+  const ttftFactor = ttft !== null ? 1 / (1 + ttft / 1500) : 1;
   const v = geo * ttftFactor;
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
-/**
- * Whole-package Overall score:
- *   100 * (V / 100)^alpha * (ToolEval / 100)^beta
- *
- * Speed (alpha=0.75, beta=2.5), Balanced (alpha=0.50, beta=2.5), Quality (alpha=0.15, beta=5.0).
- * Anchor: V = 100 effective tok/s and Tool-Eval = 100 scores exactly 100.0 on every tilt.
- * Returns null if Tool-Eval or throughput is missing/non-positive so unscored runs cannot game the board.
- */
-export function overallScore(run: Run, tilt: RankTilt = "balanced"): number | null {
-  const q = run.metrics.quality_score;
-  if (typeof q !== "number" || !Number.isFinite(q) || q <= 0) return null;
-  const v = effectiveSpeed(run);
-  if (v === null) return null;
-
-  const qNorm = Math.min(q, 100) / 100;
-  const alpha = TILT_ALPHA[tilt];
-  const beta = TILT_QUALITY_EXP[tilt];
-  const score = 100 * Math.pow(v / SPEED_REF_TOKS, alpha) * Math.pow(qNorm, beta);
-  return Number.isFinite(score) ? score : null;
+function worstSpreadPct(run: Run): number | null {
+  if (typeof run.thermal?.worst_spread_pct === "number" && Number.isFinite(run.thermal.worst_spread_pct)) {
+    return Math.max(0, run.thermal.worst_spread_pct);
+  }
+  const rv = run.repeat_values;
+  if (!rv) return null;
+  let worst: number | null = null;
+  for (const k of SPEED_REPEAT_KEYS) {
+    const xs = rv[k];
+    if (!xs || xs.length < 2) continue;
+    const finite = xs.filter((x) => typeof x === "number" && Number.isFinite(x));
+    if (finite.length < 2) continue;
+    const mean = finite.reduce((a, b) => a + b, 0) / finite.length;
+    if (mean <= 0) continue;
+    const pct = ((Math.max(...finite) - Math.min(...finite)) / mean) * 100;
+    worst = worst === null ? pct : Math.max(worst, pct);
+  }
+  return worst;
 }
 
 /**
- * Propagated relative repeat noise on Overall score: max(1.5%, alpha * mean throughput repeat spread).
+ * Additive 0-100 ReceiptIndex breakdown with fixed hardware anchors and a <70 Tool-Eval quality gate.
+ *
+ * Balanced (default): Quality 40 · Decode 25 (15 C1 draft + 10 C1 adv) · Concurrency 20 (10 C4 + 10 C8) · Latency & Stability 15 (10 TTFT + 5 stability).
+ * Quality tilt: 70 / 10 / 10 / 10 (with ^4 quality curve).
+ * Speed tilt: 25 / 35 / 25 / 15.
+ *
+ * Fixed anchors (C1=100, C1_adv=80, C4=200, C8=300, TTFT<=50ms, spread<=3%, 0 errors, 0 throttle)
+ * keep scores comparable across models and rigs without shifting when new hardware is submitted.
+ */
+export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBreakdown | null {
+  const m = run.metrics;
+  const qRaw = pos(m.quality_score);
+  if (qRaw === null) return null;
+
+  const c1 = pos(m.c1_draftable_toks);
+  const c1a = pos(m.c1_adversarial_toks);
+  const c4 = pos(m.c4_agg_toks);
+  const c8 = pos(m.c8_agg_toks);
+  if (c1 === null && c1a === null && c4 === null && c8 === null) return null;
+
+  const w = TILT_WEIGHTS[tilt];
+  const q = Math.min(qRaw, 100);
+  const gate = q >= INDEX_ANCHORS.qualityGate ? 1 : Math.pow(q / INDEX_ANCHORS.qualityGate, 2);
+
+  // 1. Quality (linear on Speed/Balanced; ^4 separation on Quality tilt so Q=91 beats faster Q=84)
+  const qNorm = tilt === "quality" ? Math.pow(q / 100, 4) : q / 100;
+  const quality = w.quality * qNorm;
+
+  // 2. Decode (60% C1 draft / 100, 40% C1 adv / 80; legacy fallback if only one is recorded)
+  let decodeDraftMax = w.decode * 0.6;
+  let decodeAdvMax = w.decode * 0.4;
+  if (c1 !== null && c1a === null) {
+    decodeDraftMax = w.decode;
+    decodeAdvMax = 0;
+  } else if (c1 === null && c1a !== null) {
+    decodeDraftMax = 0;
+    decodeAdvMax = w.decode;
+  }
+  const decodeDraft = c1 !== null ? decodeDraftMax * Math.min(1, c1 / INDEX_ANCHORS.c1Draft) * gate : 0;
+  const decodeAdv = c1a !== null ? decodeAdvMax * Math.min(1, c1a / INDEX_ANCHORS.c1Adv) * gate : 0;
+  const decode = decodeDraft + decodeAdv;
+
+  // 3. Concurrency (50% C4 / 200, 50% C8 / 300; legacy fallback if only one is recorded)
+  let c4Max = w.concurrency * 0.5;
+  let c8Max = w.concurrency * 0.5;
+  if (c4 !== null && c8 === null) {
+    c4Max = w.concurrency;
+    c8Max = 0;
+  } else if (c4 === null && c8 !== null) {
+    c4Max = 0;
+    c8Max = w.concurrency;
+  }
+  const c4Pts = c4 !== null ? c4Max * Math.min(1, c4 / INDEX_ANCHORS.c4) * gate : 0;
+  const c8Pts = c8 !== null ? c8Max * Math.min(1, c8 / INDEX_ANCHORS.c8) * gate : 0;
+  const concurrency = c4Pts + c8Pts;
+
+  // 4. Latency & Stability (2/3 TTFT + 1/3 stability -> 10 TTFT + 5 stability when w.latency = 15)
+  const ttftMax = (w.latency * 2) / 3;
+  const stabilityMax = w.latency - ttftMax;
+  const ttftRaw = typeof m.ttft_ms_p50 === "number" && Number.isFinite(m.ttft_ms_p50) && m.ttft_ms_p50 >= 0 ? m.ttft_ms_p50 : null;
+  const ttftFactor =
+    ttftRaw === null
+      ? 0.5
+      : ttftRaw <= INDEX_ANCHORS.ttftFreeMs
+        ? 1
+        : 1 / (1 + (ttftRaw - INDEX_ANCHORS.ttftFreeMs) / INDEX_ANCHORS.ttftHalfMs);
+  const ttft = ttftMax * ttftFactor * gate;
+
+  const spreadPct = worstSpreadPct(run);
+  const spreadFactor =
+    spreadPct === null
+      ? 0.7
+      : spreadPct <= INDEX_ANCHORS.spreadFreePct
+        ? 1
+        : Math.max(0, 1 - (spreadPct - INDEX_ANCHORS.spreadFreePct) / (INDEX_ANCHORS.spreadZeroPct - INDEX_ANCHORS.spreadFreePct));
+  const errors = typeof m.error_count === "number" && Number.isFinite(m.error_count) ? Math.max(0, m.error_count) : 0;
+  const errFactor = errors === 0 ? 1 : 0;
+  const throttled = run.thermal?.thermal_slowdown === true;
+  const throtFactor = throttled ? 0.5 : 1;
+  const stability = stabilityMax * spreadFactor * errFactor * throtFactor;
+  const latency = ttft + stability;
+
+  const total = quality + decode + concurrency + latency;
+  if (!Number.isFinite(total)) return null;
+
+  return {
+    tilt,
+    total,
+    gate,
+    weights: w,
+    quality,
+    decode,
+    decodeDraft,
+    decodeDraftMax,
+    decodeAdv,
+    decodeAdvMax,
+    concurrency,
+    c4: c4Pts,
+    c4Max,
+    c8: c8Pts,
+    c8Max,
+    latency,
+    ttft,
+    ttftMax,
+    stability,
+    stabilityMax,
+    spreadPct,
+    errors,
+    throttled,
+  };
+}
+
+/** Whole-package 0-100 ReceiptIndex score. Returns null if Tool-Eval or throughput is missing/non-positive. */
+export function overallScore(run: Run, tilt: RankTilt = "balanced"): number | null {
+  return indexBreakdown(run, tilt)?.total ?? null;
+}
+
+/**
+ * Propagated relative repeat noise on ReceiptIndex: max(1.5%, speedShare * mean throughput repeat spread).
  * Matches stats.ts fallback (5%) when repeat_values are absent.
  */
 export function overallNoise(run: Run, tilt: RankTilt = "balanced"): number {
@@ -151,10 +313,12 @@ export function overallNoise(run: Run, tilt: RankTilt = "balanced"): number {
     }
   }
   const speedNoise = spreads.length ? spreads.reduce((a, b) => a + b, 0) / spreads.length : 0.05;
-  return Math.max(0.015, TILT_ALPHA[tilt] * speedNoise);
+  const w = TILT_WEIGHTS[tilt];
+  const speedShare = (w.decode + w.concurrency) / 100;
+  return Math.max(0.015, speedShare * speedNoise);
 }
 
-/** True when two runs' Overall scores fall within their propagated repeat noise. */
+/** True when two runs' ReceiptIndex scores fall within their propagated repeat noise. */
 export function tiedOverall(a: Run, b: Run, tilt: RankTilt = "balanced"): boolean {
   const x = overallScore(a, tilt);
   const y = overallScore(b, tilt);
@@ -164,7 +328,7 @@ export function tiedOverall(a: Run, b: Run, tilt: RankTilt = "balanced"): boolea
   return Math.abs(x - y) / top <= Math.max(overallNoise(a, tilt), overallNoise(b, tilt));
 }
 
-/** Competition ranks over rows already sorted by Overall score. */
+/** Competition ranks over rows already sorted by ReceiptIndex. */
 export function rankOverallWithTies(rows: Run[], tilt: RankTilt = "balanced"): { rank: number; tied: boolean }[] {
   const out: { rank: number; tied: boolean }[] = [];
   let lead = 0;
