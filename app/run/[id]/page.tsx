@@ -37,12 +37,22 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class), robots: run.example || !isRanked(run.cert_level) ? { index: false, follow: true } : undefined };
 }
 
-type Field = "c1_draftable_toks" | "c1_adversarial_toks" | "c4_agg_toks" | "c8_agg_toks" | "ttft_ms_p50" | "quality_score";
+type Field =
+  | "c1_draftable_toks"
+  | "c1_adversarial_toks"
+  | "c4_agg_toks"
+  | "c8_agg_toks"
+  | "prefill_32k_toks"
+  | "replay_32k_ttft_ms"
+  | "ttft_ms_p50"
+  | "quality_score";
 const HERO: { field: Field; label: string; unit: string; better: Better; digits: number; primary?: boolean }[] = [
   { field: "c1_draftable_toks", label: "C1 draftable", unit: "tok/s", better: "desc", digits: 1, primary: true },
   { field: "c1_adversarial_toks", label: "C1 adversarial", unit: "tok/s", better: "desc", digits: 1 },
   { field: "c4_agg_toks", label: "C4 aggregate", unit: "tok/s", better: "desc", digits: 1 },
   { field: "c8_agg_toks", label: "C8 aggregate", unit: "tok/s", better: "desc", digits: 1 },
+  { field: "prefill_32k_toks", label: "Cold 32K prefill", unit: "tok/s", better: "desc", digits: 0 },
+  { field: "replay_32k_ttft_ms", label: "32K prefix replay", unit: "ms", better: "asc", digits: 0 },
   { field: "ttft_ms_p50", label: "TTFT p50", unit: "ms", better: "asc", digits: 0 },
   { field: "quality_score", label: "Tool-Eval Hard", unit: "/100", better: "desc", digits: 1 },
 ];
@@ -74,6 +84,12 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
             {typeof te.think === "number" && typeof te.no_think === "number" ? " · " : null}
             {typeof te.no_think === "number" ? `No-think ${num(te.no_think, 1)}` : null}
           </span>
+        ) : null}
+        {t.field === "prefill_32k_toks" && typeof run.metrics.cold_32k_ttft_ms === "number" ? (
+          <span className="font-mono text-xs text-muted">Cold TTFT {num(run.metrics.cold_32k_ttft_ms, 0)} ms</span>
+        ) : null}
+        {t.field === "replay_32k_ttft_ms" && typeof run.metrics.replay_32k_speedup_x === "number" ? (
+          <span className="font-mono text-xs text-muted">{num(run.metrics.replay_32k_speedup_x, 1)}x vs cold</span>
         ) : null}
         <Delta d={d} label={ref.label} />
         {rr && value !== null ? <span className="text-xs text-muted">Repeats {num(rr.min, t.digits)} to {num(rr.max, t.digits)}</span> : null}
@@ -348,7 +364,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {HERO.map((t) => <HeroTile key={t.field} run={run} pool={pool} t={t} />)}
         </dl>
       </section>

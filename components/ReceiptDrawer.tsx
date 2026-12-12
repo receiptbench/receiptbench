@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { day, num, recipeLabel, shortSha } from "@/lib/format";
 import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { FIDELITY_META, resolveFidelity } from "@/lib/fidelity";
-import { LEVELS } from "@/lib/levels";
+import { LEVELS, isRanked } from "@/lib/levels";
 import { overallScore, type RankTilt } from "@/lib/ranking";
 import { UVX } from "@/lib/site";
 import type { MetricKey, Run } from "@/lib/types";
@@ -199,17 +199,28 @@ export function ReceiptDrawer({
                 <dl className="space-y-1">
                   <PaperLeader k="Index (bal)" v={overallScore(run, "balanced") != null ? `${num(overallScore(run, "balanced"), 1)} / 100` : "not recorded"} />
                   <PaperLeader k="C1 tok/s" v={num(run.metrics.c1_draftable_toks, 1) ?? "not recorded"} />
-                  <PaperLeader k="C4 tok/s" v={num(run.metrics.c4_agg_toks, 1) ?? "not recorded"} />
-                  <PaperLeader k="TTFT p50" v={run.metrics.ttft_ms_p50 != null ? `${num(run.metrics.ttft_ms_p50, 0)} ms` : "not recorded"} />
-                  {typeof run.metrics.prefill_32k_toks === "number" ? (
-                    <PaperLeader k="32K prefill" v={`${num(run.metrics.prefill_32k_toks, 0)} tok/s`} />
+                  {typeof run.metrics.c1_adversarial_toks === "number" ? (
+                    <PaperLeader k="C1 adv tok/s" v={num(run.metrics.c1_adversarial_toks, 1) ?? "not recorded"} />
                   ) : null}
+                  <PaperLeader k="C4 tok/s" v={num(run.metrics.c4_agg_toks, 1) ?? "not recorded"} />
+                  {typeof run.metrics.c8_agg_toks === "number" ? (
+                    <PaperLeader k="C8 tok/s" v={num(run.metrics.c8_agg_toks, 1) ?? "not recorded"} />
+                  ) : null}
+                  <PaperLeader
+                    k="Cold 32K prefill"
+                    v={
+                      typeof run.metrics.prefill_32k_toks === "number"
+                        ? `${num(run.metrics.prefill_32k_toks, 0)} tok/s${typeof run.metrics.cold_32k_ttft_ms === "number" ? ` (${num(run.metrics.cold_32k_ttft_ms, 0)} ms)` : ""}`
+                        : "not recorded"
+                    }
+                  />
                   {typeof run.metrics.replay_32k_ttft_ms === "number" ? (
                     <PaperLeader
                       k="32K replay"
                       v={`${num(run.metrics.replay_32k_ttft_ms, 0)} ms${typeof run.metrics.replay_32k_speedup_x === "number" ? ` (${num(run.metrics.replay_32k_speedup_x, 1)}x)` : ""}`}
                     />
                   ) : null}
+                  <PaperLeader k="TTFT p50" v={run.metrics.ttft_ms_p50 != null ? `${num(run.metrics.ttft_ms_p50, 0)} ms` : "not recorded"} />
                   <PaperLeader k="Tool-Eval (self)" v={run.metrics.quality_score != null ? `${num(run.metrics.quality_score, 1)} / 100` : "not recorded"} />
                 </dl>
                 <hr className="paper-rule" />
@@ -218,6 +229,8 @@ export function ReceiptDrawer({
                   <PaperLeader k="Engine" v={engineFullLabel(run.software.engine, run.software.engine_version)} />
                   <PaperLeader k="Quant" v={run.quant} />
                   <PaperLeader k="Fidelity" v={`${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`} />
+                  <PaperLeader k="Decode sampler" v={`temp=1.0 · top_p=0.95 · max=512${isRanked(run.cert_level) ? "" : " (unverified)"}`} />
+                  <PaperLeader k="Tool-Eval sampler" v={`temp=0 · seed=42${isRanked(run.cert_level) ? "" : " (unverified)"}`} />
                   {run.recipe_url ? <PaperLeader k="Recipe" v={recipeLabel(run.recipe_url)} /> : null}
                   <PaperLeader k="Model rev" v={shortSha(run.model_revision, 12)} />
                   {spreadText(run, "c1_draftable_toks") ? <PaperLeader k="C1 spread" v={spreadText(run, "c1_draftable_toks")!} /> : null}
