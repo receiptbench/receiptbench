@@ -13,6 +13,9 @@ const MAX_RAW_HASHES = 128;
 export const SHA40_RE = /^[0-9a-f]{40}$/;
 export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other"];
+export const FIDELITY_TIERS = ["lossless", "calibrated", "lossy"];
+export const START_STATES = ["cold", "warm"];
+const EVENT_RE = /^[a-z0-9_]{1,48}$/;
 export const HW_CLASSES = [
   "spark-1x", "spark-2x", "spark-3x", "spark-4x",
   "rtx-3090", "rtx-3090-2x", "rtx-3090-4x",
@@ -53,6 +56,9 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.model_repo !== "string" || !REPO_RE.test(x.model_repo)) return false;
   if (typeof x.model_revision !== "string" || !SHA40_RE.test(x.model_revision)) return false;
   if (typeof x.quant !== "string" || !QUANT_RE.test(x.quant)) return false;
+  if (x.fidelity_tier !== undefined && x.fidelity_tier !== null) {
+    if (typeof x.fidelity_tier !== "string" || !FIDELITY_TIERS.includes(x.fidelity_tier)) return false;
+  }
   if (typeof x.cert_level !== "string" || !LEVELS_OK.includes(x.cert_level)) return false;
   if (x.hidden !== undefined && typeof x.hidden !== "boolean") return false;
   if (!isAscii(x.cli_version, 40)) return false;
@@ -65,6 +71,10 @@ export function checkRow(x: unknown): boolean {
   for (const k of ["parallelism", "interconnect", "cable", "cooling", "kernel"]) if (!isAscii(hw[k], 200)) return false;
   if (!isAscii(hw.driver_cuda, 200)) return false;
   if (!isNum(hw.clock_cap_mhz) || !isNum(hw.power_limit_w)) return false;
+  if (!isNum(hw.ambient_c) || !isNum(hw.wall_watts) || !isNum(hw.wall_watts_idle)) return false;
+  if (hw.start_state !== undefined && hw.start_state !== null) {
+    if (typeof hw.start_state !== "string" || !START_STATES.includes(hw.start_state)) return false;
+  }
   if (!isStrList(hw.gpus, 16, 200)) return false;
   const sw = x.software;
   if (!isObj(sw) || typeof sw.engine !== "string" || !ENGINES.includes(sw.engine)) return false;
@@ -72,7 +82,21 @@ export function checkRow(x: unknown): boolean {
   if (!isStrList(sw.launch_args, 64, 300)) return false;
   const m = x.metrics;
   if (!isObj(m)) return false;
-  for (const k of ["c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "quality_score", "repeats", "error_count"]) {
+  for (const k of [
+    "c1_draftable_toks",
+    "c1_adversarial_toks",
+    "c4_agg_toks",
+    "c8_agg_toks",
+    "ttft_ms_p50",
+    "quality_score",
+    "fidelity_nll",
+    "prefill_32k_toks",
+    "cold_32k_ttft_ms",
+    "replay_32k_ttft_ms",
+    "replay_32k_speedup_x",
+    "repeats",
+    "error_count",
+  ]) {
     if (!isNum(m[k])) return false;
   }
   if (m.tool_eval_hard_score !== undefined && m.tool_eval_hard_score !== null) {
@@ -91,6 +115,53 @@ export function checkRow(x: unknown): boolean {
     if (!isObj(x.repeat_values)) return false;
     for (const v of Object.values(x.repeat_values)) {
       if (!Array.isArray(v) || v.length > 50 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return false;
+    }
+  }
+  if (x.thermal !== undefined && x.thermal !== null) {
+    const t = x.thermal;
+    if (!isObj(t)) return false;
+    if (typeof t.has_gpu_telemetry !== "boolean") return false;
+    if (t.scope !== "sampled_gpu") return false;
+    if (t.thermal_slowdown !== undefined && typeof t.thermal_slowdown !== "boolean") return false;
+    if (t.throttle_malformed !== undefined && typeof t.throttle_malformed !== "boolean") return false;
+    for (const k of [
+      "before_temp_c",
+      "after_temp_c",
+      "peak_temp_c",
+      "before_power_w",
+      "after_power_w",
+      "sustained_power_w",
+      "peak_power_w",
+      "min_sm_clock_mhz",
+      "c1_draft_drift_pct",
+      "worst_spread_pct",
+    ]) {
+      if (!isNum(t[k])) return false;
+    }
+    if (t.clock_events !== undefined && t.clock_events !== null) {
+      if (!Array.isArray(t.clock_events) || t.clock_events.length > 16 || !t.clock_events.every((e) => typeof e === "string" && EVENT_RE.test(e))) return false;
+    }
+    if (t.series !== undefined && t.series !== null) {
+      if (!Array.isArray(t.series) || t.series.length > 12) return false;
+      for (const s of t.series) {
+        if (!isObj(s)) return false;
+        if (s.workload !== "draftable" && s.workload !== "adversarial") return false;
+        if (typeof s.concurrency !== "number" || !Number.isInteger(s.concurrency) || s.concurrency < 1 || s.concurrency > 256) return false;
+        if (typeof s.repeats !== "number" || !Number.isInteger(s.repeats) || s.repeats < 0 || s.repeats > 50) return false;
+        for (const sk of ["drift_pct", "spread_pct", "temp_c_max", "power_w_mean_max", "power_w_peak", "sm_clock_min_mhz"]) {
+          if (!isNum(s[sk])) return false;
+        }
+        for (const ak of ["temp_c_by_repeat", "gpu_samples_by_repeat"]) {
+          if (s[ak] !== undefined && s[ak] !== null) {
+            if (!Array.isArray(s[ak]) || s[ak].length > 50 || !s[ak].every((n) => typeof n === "number" && Number.isFinite(n))) return false;
+          }
+        }
+        if (s.clock_events !== undefined && s.clock_events !== null) {
+          if (!Array.isArray(s.clock_events) || s.clock_events.length > 16 || !s.clock_events.every((e) => typeof e === "string" && EVENT_RE.test(e))) return false;
+        }
+        if (s.thermal_slowdown !== undefined && typeof s.thermal_slowdown !== "boolean") return false;
+        if (s.throttle_malformed !== undefined && typeof s.throttle_malformed !== "boolean") return false;
+      }
     }
   }
   if (x.verifications !== undefined && x.verifications !== null) {

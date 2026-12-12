@@ -1,4 +1,42 @@
 export type Level = "submitted" | "valid" | "verified" | "reference";
+export type FidelityTier = "lossless" | "calibrated" | "lossy";
+export type StartState = "cold" | "warm";
+
+export type ThermalSeries = {
+  workload: "draftable" | "adversarial";
+  concurrency: number;
+  repeats: number;
+  drift_pct?: number | null;
+  spread_pct?: number | null;
+  temp_c_by_repeat?: number[];
+  temp_c_max?: number | null;
+  power_w_mean_max?: number | null;
+  power_w_peak?: number | null;
+  sm_clock_min_mhz?: number | null;
+  gpu_samples_by_repeat?: number[];
+  clock_events?: string[];
+  thermal_slowdown?: boolean;
+  throttle_malformed?: boolean;
+};
+
+export type ThermalSummary = {
+  has_gpu_telemetry: boolean;
+  scope: "sampled_gpu";
+  before_temp_c?: number | null;
+  after_temp_c?: number | null;
+  peak_temp_c?: number | null;
+  before_power_w?: number | null;
+  after_power_w?: number | null;
+  sustained_power_w?: number | null;
+  peak_power_w?: number | null;
+  min_sm_clock_mhz?: number | null;
+  c1_draft_drift_pct?: number | null;
+  worst_spread_pct?: number | null;
+  thermal_slowdown?: boolean;
+  clock_events?: string[];
+  throttle_malformed?: boolean;
+  series?: ThermalSeries[];
+};
 
 export type HardwareClass =
   | "spark-1x" | "spark-2x" | "spark-3x" | "spark-4x"
@@ -39,6 +77,7 @@ export type Run = {
   model_repo: string;
   model_revision: string;
   quant: string;
+  fidelity_tier?: FidelityTier | null;
   context_window?: number | null;
   draft_model_repo?: string | null;
   draft_model_revision?: string | null;
@@ -53,6 +92,10 @@ export type Run = {
     driver_cuda?: string | null;
     clock_cap_mhz?: number | null;
     power_limit_w?: number | null;
+    ambient_c?: number | null;
+    wall_watts?: number | null;
+    wall_watts_idle?: number | null;
+    start_state?: StartState | null;
     gpus?: string[];
   };
   software: {
@@ -68,10 +111,16 @@ export type Run = {
       think?: number | null;
       no_think?: number | null;
     } | null;
+    fidelity_nll?: number | null;
+    prefill_32k_toks?: number | null;
+    cold_32k_ttft_ms?: number | null;
+    replay_32k_ttft_ms?: number | null;
+    replay_32k_speedup_x?: number | null;
     repeats?: number;
     error_count?: number;
   };
   repeat_values?: Partial<Record<MetricKey, number[]>>;
+  thermal?: ThermalSummary | null;
   raw_sha256?: Record<string, string>;
   verifications?: Verification[];
   notes?: string;

@@ -1,5 +1,6 @@
 import { SITE } from "./site";
 import { engineLabel, hardwareLabel } from "./hardware";
+import { FIDELITY_META, resolveFidelity } from "./fidelity";
 import { modelName, num, shortSha } from "./format";
 import { LEVELS } from "./levels";
 import type { Run } from "./types";
@@ -31,6 +32,15 @@ export function markdownReceipt(run: Run) {
   const m = run.metrics;
   const hw = hardwareLabel(run.hardware.hardware_class);
   const eng = `${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}`;
+  const fid = resolveFidelity(run);
+  const fidText = FIDELITY_META[fid.tier].label;
+  const extraBits = [
+    `Fidelity: ${fidText}`,
+    typeof m.prefill_32k_toks === "number" ? `32K Prefill: ${v(m.prefill_32k_toks, 0, " tok/s")}` : "",
+    typeof m.replay_32k_ttft_ms === "number"
+      ? `32K Replay: ${v(m.replay_32k_ttft_ms, 0, " ms")}${typeof m.replay_32k_speedup_x === "number" ? ` (${v(m.replay_32k_speedup_x, 1, "x")})` : ""}`
+      : "",
+  ].filter(Boolean).join(" · ");
   return [
     `### ReceiptBench — ${modelName(run)} (${eng})`,
     "",
@@ -38,6 +48,6 @@ export function markdownReceipt(run: Run) {
     "| --- | --- | ---: | ---: | ---: | ---: | --- |",
     `| ${hw} | ${eng} | ${v(m.c1_draftable_toks, 1)} | ${v(m.c4_agg_toks, 1)} | ${v(m.ttft_ms_p50, 0)} | ${v(m.quality_score, 1)} | ${LEVELS[run.cert_level].label} |`,
     "",
-    `Model: \`${run.model_repo}@${shortSha(run.model_revision, 12)}\` · Receipt: ${runUrl(run)}`,
+    `Model: \`${run.model_repo}@${shortSha(run.model_revision, 12)}\` · ${extraBits} · Receipt: ${runUrl(run)}`,
   ].join("\n");
 }

@@ -3,6 +3,7 @@ import type { MetricKey, Run } from "./types";
 export type RankTilt = "speed" | "balanced" | "quality";
 
 export const QUALITY_EXPONENT = 2.5;
+export const QUALITY_TILT_EXPONENT = 5.0;
 export const TTFT_HALF_MS = 1500;
 export const SPEED_REF_TOKS = 100;
 export const MIN_QUALITY_OPTIONS = [70, 80, 85] as const;
@@ -12,6 +13,7 @@ export const RANK_TILTS: {
   label: string;
   short: string;
   alpha: number;
+  qualityExponent: number;
   summary: string;
 }[] = [
   {
@@ -19,6 +21,7 @@ export const RANK_TILTS: {
     label: "Speed",
     short: "Speed",
     alpha: 0.75,
+    qualityExponent: QUALITY_EXPONENT,
     summary: "Throughput and responsiveness lead; Tool-Eval still gates low-accuracy models.",
   },
   {
@@ -26,21 +29,29 @@ export const RANK_TILTS: {
     label: "Balanced",
     short: "Balanced",
     alpha: 0.5,
+    qualityExponent: QUALITY_EXPONENT,
     summary: "Default whole-package score across C1, adversarial, C4/C8, TTFT, and Tool-Eval.",
   },
   {
     value: "quality",
     label: "Quality",
     short: "Quality",
-    alpha: 0.25,
-    summary: "Tool-Eval accuracy leads while still requiring usable interactive speed.",
+    alpha: 0.15,
+    qualityExponent: QUALITY_TILT_EXPONENT,
+    summary: "Tool-Eval accuracy strongly leads (Q^5.0) while still filtering out unusable crawl speeds.",
   },
 ];
 
 const TILT_ALPHA: Record<RankTilt, number> = {
   speed: 0.75,
   balanced: 0.5,
-  quality: 0.25,
+  quality: 0.15,
+};
+
+const TILT_QUALITY_EXP: Record<RankTilt, number> = {
+  speed: QUALITY_EXPONENT,
+  balanced: QUALITY_EXPONENT,
+  quality: QUALITY_TILT_EXPONENT,
 };
 
 const SPEED_REPEAT_KEYS: MetricKey[] = [
@@ -99,8 +110,9 @@ export function effectiveSpeed(run: Run): number | null {
 
 /**
  * Whole-package Overall score:
- *   100 * (V / 100)^alpha * (ToolEval / 100)^2.5
+ *   100 * (V / 100)^alpha * (ToolEval / 100)^beta
  *
+ * Speed (alpha=0.75, beta=2.5), Balanced (alpha=0.50, beta=2.5), Quality (alpha=0.15, beta=5.0).
  * Anchor: V = 100 effective tok/s and Tool-Eval = 100 scores exactly 100.0 on every tilt.
  * Returns null if Tool-Eval or throughput is missing/non-positive so unscored runs cannot game the board.
  */
@@ -112,7 +124,8 @@ export function overallScore(run: Run, tilt: RankTilt = "balanced"): number | nu
 
   const qNorm = Math.min(q, 100) / 100;
   const alpha = TILT_ALPHA[tilt];
-  const score = 100 * Math.pow(v / SPEED_REF_TOKS, alpha) * Math.pow(qNorm, QUALITY_EXPONENT);
+  const beta = TILT_QUALITY_EXP[tilt];
+  const score = 100 * Math.pow(v / SPEED_REF_TOKS, alpha) * Math.pow(qNorm, beta);
   return Number.isFinite(score) ? score : null;
 }
 

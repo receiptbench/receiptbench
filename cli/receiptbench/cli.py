@@ -9,10 +9,10 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__, bundle, capture, harness, hub, retok, rows as row_schema
-from .metrics import summarize, parse_csv
+from . import __version__, bundle, capture, fidelity, harness, hub, prefix_replay, retok, rows as row_schema
+from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
-from .pins import ENGINES, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION
+from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
 from .util import sha256_bytes
 from .validate import check_dataset_rows, compare, validate_members
 
@@ -60,7 +60,7 @@ def _sanitize_run_args(args):
     for attr in (
         "base_url", "model_repo", "served_model", "revision", "quant", "engine", "engine_version",
         "cooling", "cable", "interconnect", "parallelism", "hardware_class", "container",
-        "draft_model_repo", "draft_model_revision", "tokenizer_repo", "recipe_url", "submitter",
+        "draft_model_repo", "draft_model_revision", "tokenizer_repo", "recipe_url", "submitter", "fidelity_tier", "start_state",
     ):
         val = getattr(args, attr, None)
         if isinstance(val, str):
@@ -386,6 +386,11 @@ def cmd_run(args):
             print(f"Auto-detected --container {args.container}", file=sys.stderr)
     nodes = args.nodes or 1
     args.launch_args = redact_args(args.launch_args)
+    explicit_fidelity = (getattr(args, "fidelity_tier", "") or "").strip().lower()
+    fidelity_tier = explicit_fidelity or fidelity.infer_fidelity_tier(args.quant, launch_args=args.launch_args)
+    fidelity_tier_source = "declared" if explicit_fidelity else "inferred"
+    if not is_quick and not args.dry_run:
+        print(f"Fidelity tier: {fidelity_tier} ({fidelity_tier_source})", file=sys.stderr, flush=True)
     key = bundle.keygen(args.key)
     signer = bundle.key_id(bundle.raw_public(key))
     hw_class = args.hardware_class or capture.detect_hardware_class(nodes)
@@ -417,6 +422,10 @@ def cmd_run(args):
                 spec_decoding=getattr(args, "spec_decoding", "none"),
                 clock_cap_mhz=getattr(args, "clock_cap_mhz", None),
                 ambient_c=getattr(args, "ambient_c", None),
+                wall_watts=getattr(args, "wall_watts", None),
+                wall_watts_idle=getattr(args, "wall_watts_idle", None),
+                start_state=(getattr(args, "start_state", "") or "").strip() or None,
+                fidelity_tier=fidelity_tier,
             )
         except row_schema.RowError as e:
             sys.exit(
@@ -523,9 +532,54 @@ def cmd_run(args):
             for mode, p in harness.run_tool_eval(paths["tool-eval-bench"], args, out).items():
                 files[f"raw/tool-eval-{mode}.json"] = p.read_bytes()
                 tool_eval[mode] = _tool_eval_score(p)
-            _step(4, 4, "Hashing weights and signing bundle...", t0)
+            _step(4, 4, "Running fidelity & 32K prefix-cache replay probes, hashing weights, and signing bundle...", t0)
+            served = args.served_model or args.model_repo
+            if getattr(args, "skip_fidelity_probe", False):
+                fid_probe = {"available": False, "status": "skipped", "reason": "skipped via --skip-fidelity-probe"}
+            else:
+                fid_probe = fidelity.probe_teacher_forced_nll(args.base_url, served)
+                if fid_probe.get("available"):
+                    print(
+                        f"Fidelity NLL probe: {fid_probe['mean_nll']:.4f} nats ({fid_probe['tokens_scored']} tokens)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"Fidelity NLL probe: unverified ({fid_probe.get('reason') or 'unavailable'})",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            fid_probe["tier"] = fidelity_tier
+            fid_probe["tier_source"] = fidelity_tier_source
+            prov["fidelity"] = fid_probe
+            if getattr(args, "skip_prefix_replay", False):
+                rep_probe = {"available": False, "skipped": True, "reason": "skipped via --skip-prefix-replay"}
+            else:
+                rep_probe = prefix_replay.probe_prefix_replay(
+                    args.base_url,
+                    served,
+                    context_window=getattr(args, "context_window", None),
+                )
+                if rep_probe.get("available"):
+                    print(
+                        f"32K prefix replay: {rep_probe['prefill_32k_toks']:.1f} tok/s cold "
+                        f"({rep_probe['cold_ttft_ms']:.0f} ms) -> {rep_probe['replay_ttft_ms']:.1f} ms warm "
+                        f"({rep_probe['replay_speedup_x']:.1f}x)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"32K prefix replay: skipped ({rep_probe.get('reason') or 'unavailable'})",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            prov["prefix_replay"] = rep_probe
         else:
             _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
+            prov["fidelity"] = {"available": False, "status": "skipped", "tier": fidelity_tier, "tier_source": fidelity_tier_source, "reason": "dry run"}
+            prov["prefix_replay"] = {"available": False, "skipped": True, "reason": "dry run"}
     prov["clocks_after"] = capture.clocks()
     prov["kernel_errors"] = capture.kernel_errors(since=started)
     prov["container"] = capture.container_digest(args.container)
@@ -537,6 +591,8 @@ def cmd_run(args):
     prov["raw_csv_sha256"] = {n: sha256_bytes(v) for n, v in files.items() if n.endswith(".csv")}
     rows = [r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())]
     s = summarize(rows)
+    if rows:
+        prov["thermal"] = summarize_thermal(rows, prov.get("clocks_before"), prov.get("clocks_after"))
     gpus = capture.gpus()
     sysinfo = capture.system()
     digest = (prov["container"].get("repo_digests") or [prov["container"].get("image_id")])[0] if prov["container"].get("available") else None
@@ -545,6 +601,20 @@ def cmd_run(args):
         digest = m.group(0) if m else None
     # Public bundle: keep only image content digests, never the container name, tag or registry host (N4).
     prov["container"] = image_digest(prov["container"])
+    fid_info = prov.get("fidelity") or {}
+    rep_info = prov.get("prefix_replay") or {}
+    extra_metrics = {}
+    if fid_info.get("available") and isinstance(fid_info.get("mean_nll"), (int, float)):
+        extra_metrics["fidelity_nll"] = fid_info["mean_nll"]
+    if rep_info.get("available"):
+        for mk, pk in (
+            ("prefill_32k_toks", "prefill_32k_toks"),
+            ("cold_32k_ttft_ms", "cold_ttft_ms"),
+            ("replay_32k_ttft_ms", "replay_ttft_ms"),
+            ("replay_32k_speedup_x", "replay_speedup_x"),
+        ):
+            if isinstance(rep_info.get(pk), (int, float)):
+                extra_metrics[mk] = rep_info[pk]
     result = {
         "run_id": run_id,
         "submitter": args.submitter,
@@ -559,6 +629,7 @@ def cmd_run(args):
         "model_repo": args.model_repo,
         "model_revision": args.revision,
         "quant": args.quant,
+        "fidelity_tier": fidelity_tier,
         "context_window": args.context_window,
         "draft_model_repo": args.draft_model_repo,
         "draft_model_revision": args.draft_model_revision,
@@ -570,6 +641,9 @@ def cmd_run(args):
             "cable": args.cable,
             "cooling": args.cooling,
             "ambient_c": args.ambient_c,
+            "wall_watts": getattr(args, "wall_watts", None),
+            "wall_watts_idle": getattr(args, "wall_watts_idle", None),
+            "start_state": (getattr(args, "start_state", "") or "").strip() or None,
             "kernel": sysinfo["kernel"],
             "driver_cuda": " / ".join(filter(None, [gpus[0]["driver"] if gpus else None, capture.cuda_version()])) or None,
             "clock_cap_mhz": args.clock_cap_mhz,
@@ -589,6 +663,7 @@ def cmd_run(args):
             **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")},
             "quality_score": tool_eval.get("no_think"),
             "tool_eval_hard_score": tool_eval or None,
+            **extra_metrics,
         },
         "repeat_values": s["repeat_values"],
         "retokenized": retokenized,
@@ -621,7 +696,8 @@ def _print_report(rep, as_json=False):
         return
     for c in rep.checks:
         mark = "PASS" if c["ok"] else "FAIL"
-        print(f"  {mark}  [{c['kind']}] {c['label']}" + (f"  ({c['note']})" if c["note"] and not c["ok"] else ""))
+        show_note = bool(c["note"]) and (not c["ok"] or "flagged over 5%" in str(c["note"]))
+        print(f"  {mark}  [{c['kind']}] {c['label']}" + (f"  ({c['note']})" if show_note else ""))
     print(f"level: {rep.level}")
 
 
@@ -903,6 +979,9 @@ def main(argv=None):
     r.add_argument("--engine", default="", choices=["", *ENGINES])
     r.add_argument("--engine-version", default="")
     r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
+    r.add_argument("--fidelity-tier", default="", choices=["", *FIDELITY_TIERS], help="optional precision tier override (lossless, calibrated, lossy; auto-inferred if omitted)")
+    r.add_argument("--skip-prefix-replay", action="store_true", help="skip the optional 32K prefix-cache replay TTFT probe")
+    r.add_argument("--skip-fidelity-probe", action="store_true", help="skip the optional teacher-forced NLL probe")
     r.add_argument("--cooling", default="", help="the one field you type by hand")
     r.add_argument("--cable", default="", help="multi-box rigs only")
     r.add_argument("--hardware-class", choices=HARDWARE_CLASSES)
@@ -916,7 +995,10 @@ def main(argv=None):
     r.add_argument("--spec-decoding", default="none", choices=["none", "ngram", "draft", "eagle", "mtp"])
     r.add_argument("--launch-args", nargs="*", default=[])
     r.add_argument("--clock-cap-mhz", type=int)
-    r.add_argument("--ambient-c", type=float)
+    r.add_argument("--ambient-c", type=float, help="optional self-reported ambient room temperature in C (-100 to 100)")
+    r.add_argument("--wall-watts", type=float, help="optional self-reported whole-system wall power under load (W)")
+    r.add_argument("--wall-watts-idle", type=float, help="optional self-reported whole-system wall power at idle (W)")
+    r.add_argument("--start-state", default="", choices=["", *START_STATES], help="optional self-reported thermal state before warmup (cold or warm)")
     r.add_argument("--submitter", default="", help="your HF username; with --submit it must match your Hugging Face sign-in")
     r.add_argument("--notes", default="")
     r.add_argument("--out")

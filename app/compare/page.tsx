@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AutoSubmit } from "@/components/AutoSubmit";
-import { Badge } from "@/components/Badge";
+import { Badge, FidelityBadge } from "@/components/Badge";
 import { CompareActions } from "@/components/CompareActions";
 import { Delta } from "@/components/Delta";
 import { Icon } from "@/components/Icon";
 import { ModelLabel } from "@/components/ModelLabel";
 import { getRuns } from "@/lib/data";
 import { modelName, num } from "@/lib/format";
+import { FIDELITY_META, resolveFidelity } from "@/lib/fidelity";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { overallScore } from "@/lib/ranking";
@@ -36,6 +37,8 @@ const METRICS: Metric[] = [
   { id: "c4", label: "C4 aggregate estimate", short: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s", hero: true },
   { id: "c8", label: "C8 aggregate estimate", short: "C8 tok/s", get: (r) => r.metrics.c8_agg_toks, better: "desc", unit: "tok/s" },
   { id: "ttft", label: "TTFT p50", short: "TTFT ms", get: (r) => r.metrics.ttft_ms_p50, better: "asc", unit: "ms", hero: true },
+  { id: "prefill_32k", label: "32K Prefill (cold)", short: "32K Prefill", get: (r) => r.metrics.prefill_32k_toks, better: "desc", unit: "tok/s" },
+  { id: "replay_32k", label: "32K Replay TTFT", short: "32K Replay", get: (r) => r.metrics.replay_32k_ttft_ms, better: "asc", unit: "ms" },
   { id: "tool", label: "Tool-Eval Hard", short: "Tool-Eval", get: (r) => r.metrics.quality_score, digits: 1, better: "desc", unit: "pts", hero: true },
 ];
 
@@ -56,6 +59,8 @@ function buildMarkdownDiff(a: Run, b: Run) {
   const rigA = hardwareLabel(a.hardware.hardware_class, a.hardware.gpus);
   const rigB = hardwareLabel(b.hardware.hardware_class, b.hardware.gpus);
 
+  const fidA = resolveFidelity(a);
+  const fidB = resolveFidelity(b);
   const lines = [
     `### ReceiptBench Compare: ${nameA} vs ${nameB}`,
     "",
@@ -63,6 +68,7 @@ function buildMarkdownDiff(a: Run, b: Run) {
     `| --- | ---: | ---: | ---: |`,
     `| Engine | ${engineLabel(a.software.engine, a.software.engine_version)} | ${engineLabel(b.software.engine, b.software.engine_version)} | ${engineLabel(a.software.engine, a.software.engine_version) === engineLabel(b.software.engine, b.software.engine_version) ? "same" : "diff"} |`,
     `| Quant | \`${a.quant}\` | \`${b.quant}\` | ${a.quant === b.quant ? "same" : "diff"} |`,
+    `| Fidelity | ${FIDELITY_META[fidA.tier].label} | ${FIDELITY_META[fidB.tier].label} | ${fidA.tier === fidB.tier ? "same" : "diff"} |`,
     `| Context | ${fmtContext(a.context_window)} | ${fmtContext(b.context_window)} | ${(a.context_window ?? null) === (b.context_window ?? null) ? "same" : "diff"} |`,
   ];
 
@@ -143,9 +149,12 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
   const b = runs.find((r) => r.run_id === sp.b) ?? null;
 
   const diffs: string[] = [];
+  const fidA = a ? resolveFidelity(a) : null;
+  const fidB = b ? resolveFidelity(b) : null;
   if (a && b) {
     if (a.hardware.hardware_class !== b.hardware.hardware_class) diffs.push("rig");
     if (a.quant !== b.quant) diffs.push("quant");
+    if (fidA && fidB && fidA.tier !== fidB.tier) diffs.push("fidelity");
     if (a.software.engine !== b.software.engine) diffs.push("engine");
     if ((a.context_window ?? null) !== (b.context_window ?? null)) diffs.push("context");
     if ((a.software.spec_decoding ?? "none") !== (b.software.spec_decoding ?? "none")) diffs.push("spec decoding");
@@ -363,6 +372,16 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                   <td className="td font-mono text-sm">{b.quant}</td>
                   <td className="td text-right font-mono text-xs text-muted">{a.quant === b.quant ? "match" : "different"}</td>
                 </tr>
+                {fidA && fidB ? (
+                  <tr>
+                    <th scope="row" className="td text-left font-normal text-muted">
+                      Fidelity<Ne on={fidA.tier !== fidB.tier} />
+                    </th>
+                    <td className="td"><FidelityBadge tier={fidA.tier} inferred={fidA.inferred} /></td>
+                    <td className="td"><FidelityBadge tier={fidB.tier} inferred={fidB.inferred} /></td>
+                    <td className="td text-right font-mono text-xs text-muted">{fidA.tier === fidB.tier ? "match" : "different"}</td>
+                  </tr>
+                ) : null}
                 <tr>
                   <th scope="row" className="td text-left font-normal text-muted">
                     Context<Ne on={(a.context_window ?? null) !== (b.context_window ?? null)} />
@@ -423,6 +442,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
               { label: "Rig", a: hardwareLabel(a.hardware.hardware_class, a.hardware.gpus), b: hardwareLabel(b.hardware.hardware_class, b.hardware.gpus), d: null as null | ReturnType<typeof delta> },
               { label: "Engine", a: engineLabel(a.software.engine, a.software.engine_version), b: engineLabel(b.software.engine, b.software.engine_version), d: null },
               { label: "Quant", a: a.quant, b: b.quant, d: null },
+              ...(fidA && fidB ? [{ label: "Fidelity", a: FIDELITY_META[fidA.tier].label, b: FIDELITY_META[fidB.tier].label, d: null }] : []),
               { label: "Context", a: fmtContext(a.context_window), b: fmtContext(b.context_window), d: null },
               { label: "Spec decoding", a: a.software.spec_decoding ?? "none", b: b.software.spec_decoding ?? "none", d: null },
               ...METRICS.map((mm) => {

@@ -8,7 +8,7 @@ import math
 import re
 from datetime import datetime
 
-from .pins import ENGINES, HARDWARE_CLASSES
+from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, START_STATES
 
 MAX_RESULT_BYTES = 64 * 1024
 MAX_NOTES = 1000
@@ -32,6 +32,13 @@ TEST_RUN_ID = re.compile(r"^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$")
 VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$")
 SPEC = ("none", "ngram", "draft", "eagle", "mtp")
 METRIC_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "quality_score")
+OPTIONAL_METRIC_BOUNDS = {
+    "fidelity_nll": (0.0, 50.0),
+    "prefill_32k_toks": (0.0, 1e7),
+    "cold_32k_ttft_ms": (0.0, 1e7),
+    "replay_32k_ttft_ms": (0.0, 1e7),
+    "replay_32k_speedup_x": (0.0, 1e6),
+}
 REPEAT_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")
 HARNESS_NAMES = ("sparklab", "tool-eval-bench")
 
@@ -171,6 +178,10 @@ def validate_run_metadata(
     spec_decoding="none",
     clock_cap_mhz=None,
     ambient_c=None,
+    wall_watts=None,
+    wall_watts_idle=None,
+    start_state=None,
+    fidelity_tier=None,
 ):
     """Validate CLI inputs against the exact same rules build_row() enforces in the submission bot."""
     _str(model_repo, "model_repo", 193, REPO)
@@ -200,11 +211,19 @@ def validate_run_metadata(
         _num(clock_cap_mhz, "hardware.clock_cap_mhz", 0, 10000)
     if ambient_c is not None:
         _num(ambient_c, "hardware.ambient_c", -100, 100)
+    if wall_watts is not None:
+        _num(wall_watts, "hardware.wall_watts", 0.1, 50000)
+    if wall_watts_idle is not None:
+        _num(wall_watts_idle, "hardware.wall_watts_idle", 0.1, 50000)
+    if start_state not in (None, ""):
+        _enum(start_state, "hardware.start_state", START_STATES)
     _enum(engine, "software.engine", ENGINES)
     if engine_version not in (None, ""):
         _text(engine_version, "software.engine_version", MAX_SHORT)
     if spec_decoding is not None:
         _enum(spec_decoding, "software.spec_decoding", SPEC)
+    if fidelity_tier is not None:
+        _enum(fidelity_tier, "fidelity_tier", FIDELITY_TIERS)
 
 
 def build_row(result, name, sha, pr_num, author, accepted_at):
@@ -234,16 +253,26 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
         row["draft_model_revision"] = _str(r.get("draft_model_revision"), "draft_model_revision", 40, SHA40)
     if r.get("recipe_url"):
         row["recipe_url"] = _str(r.get("recipe_url"), "recipe_url", 300, RECIPE_URL)
+    if r.get("fidelity_tier") is not None:
+        row["fidelity_tier"] = _enum(r.get("fidelity_tier"), "fidelity_tier", FIDELITY_TIERS)
 
     hw_in = _obj(r.get("hardware"), "hardware")
     hw = {"hardware_class": _enum(hw_in.get("hardware_class"), "hardware.hardware_class", tuple(HARDWARE_CLASSES))}
     for k in ("parallelism", "interconnect", "cable", "kernel", "driver_cuda"):
         if hw_in.get(k) not in (None, ""):
             hw[k] = _text(hw_in.get(k), "hardware." + k)
-    for k, hi in (("clock_cap_mhz", 10000), ("power_limit_w", 10000), ("ambient_c", 100)):
-        v = _num(hw_in.get(k), "hardware." + k, -100 if k == "ambient_c" else 0, hi)
+    for k, lo, hi in (
+        ("clock_cap_mhz", 0, 10000),
+        ("power_limit_w", 0, 10000),
+        ("ambient_c", -100, 100),
+        ("wall_watts", 0.1, 50000),
+        ("wall_watts_idle", 0.1, 50000),
+    ):
+        v = _num(hw_in.get(k), "hardware." + k, lo, hi)
         if v is not None:
             hw[k] = v
+    if hw_in.get("start_state") not in (None, ""):
+        hw["start_state"] = _enum(hw_in.get("start_state"), "hardware.start_state", START_STATES)
     gpus = _str_list(hw_in.get("gpus"), "hardware.gpus", MAX_LIST)
     if gpus is not None:
         hw["gpus"] = [_text(g, "hardware.gpus[]") for g in gpus]
@@ -268,6 +297,10 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
     metrics = {}
     for k in METRIC_KEYS:
         v = _num(m_in.get(k), "metrics." + k, 0, 100 if k == "quality_score" else 1e7)
+        if v is not None:
+            metrics[k] = v
+    for k, (lo, hi) in OPTIONAL_METRIC_BOUNDS.items():
+        v = _num(m_in.get(k), "metrics." + k, lo, hi)
         if v is not None:
             metrics[k] = v
     for k, hi in (("repeats", 1000), ("error_count", 1_000_000)):
@@ -314,3 +347,78 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
     row["pr"] = pr_num
     row["accepted_at"] = accepted_at
     return row
+
+
+_EVENT_NAME_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+
+
+def sanitize_thermal(t):
+    """Allowlist and bounds-check a bot-reconstructed thermal summary for runs.jsonl."""
+    if not isinstance(t, dict) or not t.get("available"):
+        return None
+    out = {
+        "has_gpu_telemetry": bool(t.get("has_gpu_telemetry")),
+        "scope": "sampled_gpu",
+        "thermal_slowdown": bool(t.get("thermal_slowdown")),
+    }
+    if t.get("throttle_malformed"):
+        out["throttle_malformed"] = True
+    for k, lo, hi in (
+        ("before_temp_c", -50, 200),
+        ("after_temp_c", -50, 200),
+        ("peak_temp_c", -50, 200),
+        ("before_power_w", 0, 5000),
+        ("after_power_w", 0, 5000),
+        ("sustained_power_w", 0, 5000),
+        ("peak_power_w", 0, 5000),
+        ("min_sm_clock_mhz", 0, 10000),
+        ("c1_draft_drift_pct", -100, 1000),
+        ("worst_spread_pct", 0, 1000),
+    ):
+        v = _num(t.get(k), "thermal." + k, lo, hi)
+        if v is not None:
+            out[k] = v
+    ev = t.get("clock_events")
+    if isinstance(ev, list):
+        out["clock_events"] = [x for x in ev[:16] if isinstance(x, str) and _EVENT_NAME_RE.fullmatch(x)]
+    raw_series = t.get("series")
+    if isinstance(raw_series, list):
+        clean_series = []
+        for s in raw_series[:12]:
+            if not isinstance(s, dict):
+                continue
+            wl = s.get("workload")
+            c = _num(s.get("concurrency"), "thermal.series.concurrency", 1, 256, integer=True)
+            if not isinstance(wl, str) or wl not in ("draftable", "adversarial") or c is None:
+                continue
+            item = {
+                "workload": wl,
+                "concurrency": c,
+                "repeats": _num(s.get("repeats"), "thermal.series.repeats", 0, MAX_REPEATS, integer=True) or 0,
+                "thermal_slowdown": bool(s.get("thermal_slowdown")),
+            }
+            for sk, lo, hi in (
+                ("drift_pct", -100, 1000),
+                ("spread_pct", 0, 1000),
+                ("temp_c_max", -50, 200),
+                ("power_w_mean_max", 0, 5000),
+                ("power_w_peak", 0, 5000),
+                ("sm_clock_min_mhz", 0, 10000),
+            ):
+                sv = _num(s.get(sk), "thermal.series." + sk, lo, hi)
+                if sv is not None:
+                    item[sk] = sv
+            temps = s.get("temp_c_by_repeat")
+            if isinstance(temps, list) and len(temps) <= MAX_REPEATS:
+                item["temp_c_by_repeat"] = [_num(x, "thermal.series.temp_c_by_repeat", -50, 200, required=True) for x in temps]
+            samps = s.get("gpu_samples_by_repeat")
+            if isinstance(samps, list) and len(samps) <= MAX_REPEATS:
+                item["gpu_samples_by_repeat"] = [_num(x, "thermal.series.gpu_samples_by_repeat", 0, 1_000_000, integer=True, required=True) for x in samps]
+            sev = s.get("clock_events")
+            if isinstance(sev, list):
+                item["clock_events"] = [x for x in sev[:16] if isinstance(x, str) and _EVENT_NAME_RE.fullmatch(x)]
+            if s.get("throttle_malformed"):
+                item["throttle_malformed"] = True
+            clean_series.append(item)
+        out["series"] = clean_series
+    return out

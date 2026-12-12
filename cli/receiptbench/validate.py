@@ -3,8 +3,8 @@ import json
 import re
 
 from . import bundle
-from .metrics import finite_number, parse_csv, summarize, workload_worst_spread
-from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
+from .metrics import finite_number, parse_csv, summarize, summarize_thermal, workload_worst_spread
+from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
                    QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
                    TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, WORKLOADS)
 from .rows import MAX_REPEATS
@@ -116,6 +116,68 @@ def check_rank(rep, r, members):
             lines = k.get("lines") if isinstance(k.get("lines"), list) else []
             add("Kernel error log empty", bool(k.get("available")) and not lines, (k.get("reason") if isinstance(k.get("reason"), str) else "") or f"{len(lines)} lines")
     add("Weights hashed", bool(_dict(p.get("weights", {})).get("files")))
+    _check_optional_probes(add, r, m, members)
+
+
+def _check_optional_probes(add, r, metrics, members):
+    """Validate optional v0.3 fidelity and 32K prefix-replay claims against signed provenance files."""
+    ft = r.get("fidelity_tier")
+    if ft is not None:
+        add("Fidelity tier recognized", ft in FIDELITY_TIERS, f"expected one of: {', '.join(FIDELITY_TIERS)}")
+
+    claimed_nll = metrics.get("fidelity_nll")
+    if claimed_nll is not None or "provenance/fidelity.json" in members:
+        try:
+            fprov = _dict(json.loads(members["provenance/fidelity.json"]))
+        except (KeyError, ValueError, RecursionError):
+            fprov = None
+        if claimed_nll is not None:
+            ok = bool(fprov and fprov.get("available") is True and _matches_number(claimed_nll, fprov.get("mean_nll")))
+            add("Fidelity NLL matches signed probe provenance", ok, "signed metric differs from provenance/fidelity.json" if not ok else "")
+
+    replay_map = (
+        ("prefill_32k_toks", "prefill_32k_toks"),
+        ("cold_32k_ttft_ms", "cold_ttft_ms"),
+        ("replay_32k_ttft_ms", "replay_ttft_ms"),
+        ("replay_32k_speedup_x", "replay_speedup_x"),
+    )
+    has_replay_claim = any(metrics.get(mk) is not None for mk, _ in replay_map)
+    if has_replay_claim:
+        try:
+            rprov = _dict(json.loads(members["provenance/prefix_replay.json"]))
+        except (KeyError, ValueError, RecursionError):
+            rprov = None
+        if not rprov or rprov.get("available") is not True:
+            add("32K prefix-replay metrics match signed provenance", False, "missing or unavailable provenance/prefix_replay.json")
+        else:
+            drift = [
+                mk for mk, pk in replay_map
+                if metrics.get(mk) is not None and not _matches_number(metrics.get(mk), rprov.get(pk))
+            ]
+            add("32K prefix-replay metrics match signed provenance", not drift, ", ".join(drift))
+
+    if "provenance/thermal.json" in members:
+        try:
+            tprov = _dict(json.loads(members["provenance/thermal.json"]))
+        except (KeyError, ValueError, RecursionError):
+            tprov = None
+        if tprov and tprov.get("available"):
+            raw = [v for n, v in members.items() if n.startswith("raw/") and n.endswith(".csv")]
+            csv_rows = []
+            for data in raw:
+                try:
+                    csv_rows.extend(parse_csv(data.decode()))
+                except (csv.Error, UnicodeError):
+                    pass
+            if csv_rows:
+                cb = _dict(json.loads(members["provenance/clocks_before.json"])) if "provenance/clocks_before.json" in members else None
+                ca = _dict(json.loads(members["provenance/clocks_after.json"])) if "provenance/clocks_after.json" in members else None
+                expected_t = summarize_thermal(csv_rows, cb, ca)
+                ok = (
+                    _matches_number(tprov.get("worst_spread_pct"), expected_t.get("worst_spread_pct"))
+                    and (expected_t.get("c1_draft_drift_pct") is None or _matches_number(tprov.get("c1_draft_drift_pct"), expected_t.get("c1_draft_drift_pct")))
+                )
+                add("Thermal summary matches raw CSV telemetry", ok, "provenance/thermal.json disagrees with raw CSV" if not ok else "")
 
 
 def _matches_number(value, expected):
