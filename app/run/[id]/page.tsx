@@ -15,7 +15,7 @@ import { Tip } from "@/components/Tip";
 import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
-import { FIDELITY_META, computeDeltaNll, resolveFidelity } from "@/lib/fidelity";
+import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
 import { engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { frontierIds, overallScore, rankOverallWithTies } from "@/lib/ranking";
@@ -204,6 +204,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
   const te = m.tool_eval_hard_score;
   const fid = resolveFidelity(run);
+  const base = modelBaseFamily(run.model_repo);
   const deltaNll = computeDeltaNll(run, pool);
   const draftRatio =
     typeof m.c1_draftable_toks === "number" && typeof m.c1_adversarial_toks === "number" && m.c1_adversarial_toks > 0
@@ -264,6 +265,14 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]"><ModelLabel repo={run.model_repo} stacked /></h1>
+            {base ? (
+              <span
+                className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
+                title={"Base model: " + base.baseModel}
+              >
+                {base.label}
+              </span>
+            ) : null}
             {run.example ? <ExampleTag /> : null}
           </div>
           <p className="text-sm text-muted">

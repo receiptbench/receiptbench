@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
-import { FIDELITY_META, FIDELITY_ORDER, computeDeltaNll, dedupBestPerModel, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "@/lib/fidelity";
+import { FIDELITY_META, FIDELITY_ORDER, computeDeltaNll, dedupBestPerModel, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "@/lib/fidelity";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { modelName, num, recipeLabel } from "@/lib/format";
 import {
@@ -278,7 +278,8 @@ function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant" | "fidelity"
   if (LEVELS[r.cert_level].tier < (LEVELS[s.cert as Level]?.tier ?? 1)) return false;
   if (s.q.trim()) {
     const fidLabel = FIDELITY_META[resolveFidelity(r).tier].label;
-    const hay = [modelName(r), r.model_repo, r.submitter, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant, fidLabel, recipeLabel(r.recipe_url)].join(" ").toLowerCase();
+    const base = modelBaseFamily(r.model_repo);
+    const hay = [modelName(r), r.model_repo, base?.baseModel, base?.label, r.submitter, hardwareLabel(r.hardware.hardware_class), engineLabel(r.software.engine, r.software.engine_version), r.quant, fidLabel, recipeLabel(r.recipe_url)].join(" ").toLowerCase();
     if (!hay.includes(s.q.trim().toLowerCase())) return false;
   }
   return true;
@@ -832,6 +833,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
       .map(([familyKey, items]) => {
         const rep = items[0];
         const title = modelFamilyTitle(rep.model_repo) || modelName(rep);
+        const base = modelBaseFamily(rep.model_repo);
         const bestQuality = items.reduce<number | null>((acc, r) => {
           const q = r.metrics.quality_score;
           if (typeof q !== "number" || !Number.isFinite(q)) return acc;
@@ -859,7 +861,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           const rk = rankWithTies(measured, field);
           groupRanks = new Map(measured.map((r, i) => [r.run_id, rk[i]]));
         }
-        return { familyKey, title, runs: items, bestQuality, bestC1, bestOverall, groupRanks };
+        return { familyKey, title, base, runs: items, bestQuality, bestC1, bestOverall, groupRanks };
       })
       .sort((a, b) => {
         const qa = a.bestQuality ?? -1;
@@ -1154,8 +1156,16 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
             {modelGroups.map((g) => (
               <section key={g.familyKey} className="card space-y-3" aria-label={g.title}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
-                  <div className="flex flex-wrap items-baseline gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold tracking-tight text-ink">{g.title}</h2>
+                    {g.base ? (
+                      <span
+                        className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
+                        title={"Base model: " + g.base.baseModel}
+                      >
+                        {g.base.label}
+                      </span>
+                    ) : null}
                     <span className="font-mono text-xs text-muted">{g.runs.length} {g.runs.length === 1 ? "run" : "runs"}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
@@ -1365,6 +1375,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                       const onFrontier = frontierSet.has(r.run_id);
                       const fid = resolveFidelity(r);
                       const dnll = computeDeltaNll(r, pool);
+                      const base = modelBaseFamily(r.model_repo);
                       return (
                         <tr
                           key={r.run_id}
@@ -1381,6 +1392,14 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                           <th scope="row" className="td pin-2 whitespace-normal text-left font-normal">
                             <Link href={"/run/" + encodeURIComponent(r.run_id)} title={r.model_repo} className="row-link block font-semibold text-ink"><ModelLabel repo={r.model_repo} stacked /></Link>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              {base ? (
+                                <span
+                                  className="relative z-10 inline-flex items-center rounded border border-line bg-panel2 px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                                  title={"Base model: " + base.baseModel}
+                                >
+                                  {base.label}
+                                </span>
+                              ) : null}
                               {onFrontier ? <FrontierTag /> : null}
                               {r.recipe_url ? (
                                 <a
