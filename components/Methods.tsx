@@ -254,6 +254,12 @@ export function Methods() {
           results. It has no effect on certification or the upstream grade.
         </p>
         <details>
+          <summary>What can the hard tasks tell me?</summary>
+          <p>Choose the 40 Hard Mode tool tasks and remove the time limit to compare correct completions. Keep the hardware and thinking request the same. A single extra pass moves the result by 2.5 percentage points.</p>
+          <p>These runs do not establish which model can finish a long, multi-step project. That requires fresh tasks with verifiable end results, equal resource budgets and repeated trials.</p>
+          <Link className="rb-link" href="/?v=2&hw=spark-2x&m=timed&set=hard&limit=0&mode=no_think">Compare the 40 hard tasks</Link>
+        </details>
+        <details>
           <summary>Worked example · two DGX Sparks</summary>
           <p>
             In the original sample with thinking off, #12 passed 86 of 109 tasks at 10 seconds (78.9%). Four tasks
@@ -350,13 +356,12 @@ export function Methods() {
           </div>
         </details>
         <details>
-          <summary>Long prompts and custom priorities</summary>
+          <summary>Long prompts and ReceiptIndex</summary>
           <p>
             One first request and one replay are observations. Reported length alone cannot prove cache state,
-            retrieval quality or repeatability. The legacy 32K field name describes a target. Custom priorities
-            retains the{" "}
+            retrieval quality or repeatability. The legacy 32K field name describes a target. ReceiptIndex uses the{" "}
             <a href="#ranking" className="rb-link">
-              historical index formula
+              v0.3 formula
             </a>{" "}
             with a shared reference pool.
           </p>

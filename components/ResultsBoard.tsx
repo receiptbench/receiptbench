@@ -8,6 +8,7 @@ import {
   display,
   engine,
   label,
+  isCyberFrost,
   low,
   name,
   parseView,
@@ -28,6 +29,7 @@ import {
   Mark,
   Pop,
   resetFilters,
+  RunSource,
   Select,
   Toggle,
   Workload,
@@ -76,7 +78,12 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
             title="Table order"
             value={s.sort}
             onChange={(sort) => change({ sort: sort as View["sort"], reverse: false })}
-            options={{ rank: "Ranking order", name: "Model name", points: "Tool points", warnings: "Warnings" }}
+            options={{
+              rank: "Ranking order",
+              name: "Model name",
+              points: "Tool points",
+              warnings: "Warnings",
+            }}
           />
           <button className="rb-btn" aria-pressed={s.reverse} onClick={() => change({ reverse: !s.reverse })}>
             Reverse
@@ -105,12 +112,18 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
                     {c.rank(r) ?? "—"}
                   </td>
                   <td>
-                    <button className="rb-row" onClick={() => change({ sel: r.run_id })}>
+                    <button
+                      className="rb-row rb-model-select"
+                      title={name(r)}
+                      onClick={() => change({ sel: r.run_id })}
+                    >
                       <Glyph r={r} />
-                      {name(r)}
+                      <span>{isCyberFrost(r) ? "Qwen4 35B" : name(r)}</span>
                     </button>
                     <small>
-                      {ref(r)} · {r.quant} · {r.model_revision.slice(0, 9)}
+                      {r.example && "Example · "}
+                      {ref(r)} · {isCyberFrost(r) && "Cyber-Frost · "}
+                      {r.quant} · {r.model_revision.slice(0, 9)}
                     </small>
                   </td>
                   <td>
@@ -119,7 +132,7 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
                   </td>
                   <td>
                     <span className="rb-compact">{label(s)} </span>
-                    <strong>{display(c.score(r), s)}</strong>
+                    <strong className="rb-result-number">{display(c.score(r), s)}</strong>
                   </td>
                   <td>
                     <span className="rb-compact">Tool points </span>
@@ -169,7 +182,8 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
         </table>
       </div>
       <small>
-        Tool points and warnings cover all 109 tasks for the selected mode. Unavailable measurements stay last.
+        Tool points and warnings cover all 109 tasks for the selected mode. Unavailable measurements stay
+        last.
       </small>
     </div>
   );
@@ -184,28 +198,23 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   const intro = useRef<HTMLHeadingElement>(null);
   const pending = useRef(false);
   useLayoutEffect(() => {
-    if (pending.current && document.activeElement === document.body) intro.current?.focus({ preventScroll: true });
+    if (pending.current && document.activeElement === document.body)
+      intro.current?.focus({ preventScroll: true });
     pending.current = false;
   }, [params]);
   const filters = chips(s);
   const change = (patch: Partial<View>, save = true) => {
     const next = { ...s, ...patch };
-    if (save && Object.keys(patch).some((k) => !["sel", "table", "curve", "sort", "reverse", "group"].includes(k)))
+    if (
+      save &&
+      Object.keys(patch).some((k) => !["sel", "table", "curve", "sort", "reverse", "group"].includes(k))
+    )
       setUndo(s);
     if (!save) setUndo(null);
     pending.current = true;
     window.history.replaceState(null, "", "/?" + query(next));
   };
   const props = { s, change, c };
-  const contributors = new Set(pool.map((r) => r.submitter.toLowerCase())).size;
-  const reruns = pool.reduce(
-    (n, r) =>
-      n +
-      (r.verifications ?? []).filter(
-        (v) => v.result === "pass" && v.verifier.toLowerCase() !== r.submitter.toLowerCase(),
-      ).length,
-    0,
-  );
   const hardware = [...new Set(runs.map((r) => r.hardware.hardware_class))].sort();
   const outside = runs.find((r) => r.run_id === s.sel && !pool.includes(r));
   const show = s.table || !measured.length;
@@ -232,10 +241,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           <h1 tabIndex={-1} ref={intro}>
             Local AI leaderboard
           </h1>
-          <p className="rb-meta">
-            {count(pool.length, "receipt")} · {count(contributors, "contributor")} ·{" "}
-            {count(reruns, "independent rerun")}
-          </p>
+          <RunSource runs={pool} dataset={dataset} />
         </div>
         <div className="rb-row rb-tools">
           <Select
@@ -334,7 +340,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               aria-label={"Unpin " + ref(r)}
             >
               <Mark k="pin" size={14} />
-              {ref(r)} {!pool.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
+              {ref(r)} <span className="rb-pin-name">{name(r)}</span>{" "}
+              {!pool.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
             </button>
           ))}
           {pins.length > 0 && (
@@ -389,7 +396,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             {!pool.length ? (
               <>
                 {reason}
-                <button className="rb-btn primary" onClick={() => change({ ...resetFilters, hw: "all", sel: "" })}>
+                <button
+                  className="rb-btn primary"
+                  onClick={() => change({ ...resetFilters, hw: "all", sel: "" })}
+                >
                   Reset filters
                 </button>
               </>

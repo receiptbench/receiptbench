@@ -167,7 +167,12 @@ export function Pop({
         <div className="rb-pad rb-stack">
           <div className="rb-row spread">
             <h2>{title}</h2>
-            <button type="button" className="rb-btn" aria-label="Close" onClick={() => dialog.current?.close()}>
+            <button
+              type="button"
+              className="rb-btn"
+              aria-label="Close"
+              onClick={() => dialog.current?.close()}
+            >
               <Mark k="close" />
             </button>
           </div>
@@ -178,20 +183,103 @@ export function Pop({
   );
 }
 
+const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
+
+export function RunSource({ runs, dataset }: { runs: Run[]; dataset: string }) {
+  if (!runs.length) return null;
+  const real = runs.filter((r) => !r.example);
+  const examples = runs.length - real.length;
+  const contributors = new Set(real.map((r) => r.submitter.trim().toLowerCase())).size;
+  const reruns = real.reduce(
+    (n, r) =>
+      n +
+      (r.verifications ?? []).filter(
+        (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== r.submitter.trim().toLowerCase(),
+      ).length,
+    0,
+  );
+  const source = [real.length && count(real.length, "published run"), examples && count(examples, "example")]
+    .filter(Boolean)
+    .join(" + ");
+  return (
+    <div className="rb-meta rb-source">
+      <Pop
+        title={source + " · Data source"}
+        style="rb-link"
+        button={
+          <>
+            <Mark k="paper" size={15} />
+            {source}
+          </>
+        }
+      >
+        {real.length > 0 && (
+          <>
+            <p>
+              These results come from real benchmark runs. Each receipt records the model, hardware, settings
+              and measurements for one run. Its number identifies that run, even when the model names match.
+            </p>
+            <p>
+              {count(contributors, "contributor")} · {count(reruns, "independent rerun")}. Each independent
+              rerun counts a matching result from another account.
+            </p>
+            <p>
+              The timing pilot counts recorded results using your time limit. Changing it doesn’t run another
+              test or change certification.
+            </p>
+            <a className="rb-link" href={dataset}>
+              View the published dataset
+            </a>
+          </>
+        )}
+        {examples > 0 && (
+          <p>
+            Runs marked Example are simulated. We exclude them from contributor and independent rerun counts.
+          </p>
+        )}
+      </Pop>
+      {real.length > 0 && (
+        <span>
+          {count(contributors, "contributor")} · {count(reruns, "independent rerun")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export const taskCount = (s: View) => ({ all: 109, core: 69, hard: 40 })[s.set];
+export const seconds = (s: View) => s.limit + (s.limit === 1 ? " second" : " seconds");
+
 export function Timing({ s, change }: Controls) {
   const limits = [5, 10, 15, 30, 0];
-  if (!limits.includes(s.limit)) limits.push(s.limit);
+  const custom = !limits.includes(s.limit);
   return (
-    <div className="rb-row spread">
-      <div className="rb-row">
-        <strong className="rb-small">Deadline</strong>
+    <div className="rb-time">
+      <div className="rb-time-prompt">
+        <strong>How long can you wait per task?</strong>
+        <p className="rb-small">
+          {s.limit
+            ? "Count tasks completed correctly in " + seconds(s) + " or less."
+            : "Count every correct task, however long it took."}
+        </p>
+      </div>
+      <div className="rb-row rb-time-buttons">
         <Toggle
-          title="Deadline per task"
+          title="Time limit per task"
           value={String(s.limit)}
-          options={limits.map((n) => [String(n), n ? n + " s" : "All"])}
+          options={limits.map((n) => [String(n), n ? n + " s" : "No limit"])}
           onChange={(n) => change({ limit: +n })}
         />
-        <Pop button={<Mark k="timer" />} style="rb-icon" title="Custom deadline">
+        <Pop
+          button={
+            <>
+              <Mark k="timer" size={16} />
+              {custom ? s.limit + " s" : "Custom"}
+            </>
+          }
+          style={"rb-time-custom rb-btn" + (custom ? " chosen" : "")}
+          title={custom ? s.limit + " s · Custom time" : "Custom time"}
+        >
           <form
             method="dialog"
             className="rb-stack"
@@ -210,19 +298,37 @@ export function Timing({ s, change }: Controls) {
                 defaultValue={s.limit || 10}
               />
             </label>
-            <button className="rb-btn primary">Apply deadline</button>
+            <button className="rb-btn primary">Apply time limit</button>
           </form>
         </Pop>
       </div>
-      <div className="rb-row rb-sets">
-        <Select
-          title="Task set"
-          options={setName}
-          value={s.set}
-          onChange={(set) => change({ set: set as View["set"] })}
-        />
-        <Mode {...{ s, change }} />
-      </div>
+      <details className="rb-test-options">
+        <summary>
+          <span>Test settings</span>
+          <small>
+            {taskCount(s)} tasks · Thinking {s.mode === "think" ? "on" : "off"}
+          </small>
+        </summary>
+        <div className="rb-row rb-sets">
+          <label>
+            Tasks to count
+            <Select
+              title="Tasks to count"
+              options={setName}
+              value={s.set}
+              onChange={(set) => change({ set: set as View["set"] })}
+            />
+          </label>
+          <label>
+            Thinking request and token cap
+            <Mode {...{ s, change }} />
+          </label>
+        </div>
+        <p className="rb-small">
+          Each task ran once per mode. Thinking on requests more room for reasoning. The token cap limits the
+          length of the response. Actual reasoning depends on the server.
+        </p>
+      </details>
     </div>
   );
 }
@@ -269,6 +375,25 @@ export function Workload({ s, change }: Controls) {
           onChange={choose}
         />
       </div>
+      {kind !== "timed" && (
+        <p className="rb-explain">
+          {kind === "solo"
+            ? s.m === "ttft"
+              ? "How long until the first piece of text arrives? Shorter waits are better."
+              : "How fast can one conversation produce text? More tokens per second means faster output."
+            : kind === "shared"
+              ? "Estimated total speed across " +
+                (s.m === "c4" ? "four" : "eight") +
+                " simultaneous requests. Higher is faster."
+              : kind === "tools"
+                ? s.m === "passes"
+                  ? "What percentage of the 109 tasks did the AI get completely right? There’s no time limit."
+                  : "How well did the AI use tools? Correct tasks earn two points and partial answers earn one."
+                : kind === "long"
+                  ? "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
+                  : "Combine quality, speed and wait time into one score out of 100. Choose what matters most to you."}
+        </p>
+      )}
       {kind === "timed" ? (
         <Timing {...{ s, change }} />
       ) : (
@@ -309,7 +434,7 @@ export function Workload({ s, change }: Controls) {
               />
             </div>
           )}
-          {kind === "custom" && <small>v0.3 uses thinking off for every preset.</small>}
+          {kind === "custom" && <small>Preset scores always use thinking off.</small>}
         </div>
       )}
     </>
@@ -445,7 +570,8 @@ export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
         )}
       </div>
       <p className="rb-small">
-        Leave limits blank for any result. Scores and warnings use the full suite with {modeName(s).toLowerCase()}.{" "}
+        Leave limits blank for any result. Scores and warnings use the full suite with{" "}
+        {modeName(s).toLowerCase()}.{" "}
         {perf &&
           "The wait limit applies to every repeat median for " +
             waitScope(s) +

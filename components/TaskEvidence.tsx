@@ -17,45 +17,91 @@ import {
 import { loadKeys } from "@/lib/evidence";
 import { spreadPct } from "@/lib/format";
 import type { Run } from "@/lib/types";
-import { Timing, Select } from "./BoardControls";
+import { Timing, Select, Mark } from "./BoardControls";
 import { Track } from "./BoardCharts";
 import { parseTilt, type IndexBreakdown, type RankTilt } from "@/lib/ranking";
 import { IndexDetails } from "./IndexBreakdown";
 
-type HistoricalScore = {
+type PresetScore = {
   breakdown: IndexBreakdown | null;
   rankAll?: { rank: number; tied: boolean };
   rankRig?: { rank: number; tied: boolean };
   count: number;
 };
 
-export function ReceiptHistory({ run, hardware, onFrontier, scores }: {
+export function ReceiptIndex({
+  run,
+  hardware,
+  onFrontier,
+  scores,
+}: {
   run: Run;
   hardware: string;
   onFrontier: boolean;
-  scores: Record<RankTilt, HistoricalScore>;
+  scores: Record<RankTilt, PresetScore>;
 }) {
   const view = useSearchParams();
   const selected = view.get("m") ?? view.get("tilt");
-  const tilt = parseTilt(selected);
+  const [choice, choose] = useState<{ from: string | null; value: RankTilt } | null>(null);
+  const tilt = choice?.from === selected ? choice.value : parseTilt(selected);
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
   const { breakdown, rankAll, rankRig, count } = scores[tilt];
   return (
-    <details className="card" open={selected === tilt}>
-      <summary className="cursor-pointer font-semibold">Historical ReceiptIndex v0.3 · {preset}</summary>
+    <details className="card rb-index" open={selected === parseTilt(selected)}>
+      <summary className="cursor-pointer font-semibold">
+        ReceiptIndex v0.3 · {preset}{" "}
+        {breakdown ? "· " + Number(breakdown.total.toFixed(2)) + " / 100" : "· Unavailable"}
+      </summary>
+      <p className="mt-3 text-sm">
+        This score combines tool quality, output speed, capacity and wait time. The preset changes their
+        weights. It uses the thinking-off grade and ignores the time limit above.
+      </p>
+      <div className="rb rb-row spread mt-3">
+        <div className="rb-switch" role="group" aria-label="ReceiptIndex preset">
+          {(["quality", "balanced", "speed"] as const).map((k) => (
+            <button
+              type="button"
+              key={k}
+              aria-pressed={tilt === k}
+              onClick={() => choose({ from: selected, value: k })}
+            >
+              {k[0].toUpperCase() + k.slice(1)}
+            </button>
+          ))}
+        </div>
+        <Link className="rb-link" href="/standard#ranking">
+          Formula and assumptions
+        </Link>
+      </div>
+      {breakdown && (
+        <p className="mt-3 text-sm text-muted" role="status">
+          {preset} gives {breakdown.weights.quality} of 100 points to tool use and fidelity.{" "}
+          {breakdown.weights.decode + breakdown.weights.concurrency} points come from output speed and
+          capacity, and {breakdown.weights.latency} from wait time, long prompts and stability.
+        </p>
+      )}
       <p className="my-3 text-sm text-muted">
         {rankAll ? (
           <>
             {rankAll.tied ? "Tied at " : ""}#{rankAll.rank} of {count}
-            {breakdown ? " by historical ReceiptIndex (" + preset + ")" : " by C1 speed"}
-            {rankRig && <> · {rankRig.tied ? "Tied at " : ""}#{rankRig.rank} on {hardware}</>}
+            {breakdown ? " by ReceiptIndex (" + preset + ")" : " by C1 speed"}
+            {rankRig && (
+              <>
+                {" "}
+                · {rankRig.tied ? "Tied at " : ""}#{rankRig.rank} on {hardware}
+              </>
+            )}
           </>
-        ) : "Historical rank unavailable."}
-        {onFrontier && " · On the historical frontier for C1 speed vs. published tool grade."}
+        ) : (
+          "No comparable rank."
+        )}
+        {onFrontier && " · No other run beats it on both single-user speed and published tool grade."}
       </p>
       {breakdown && (
         <section aria-labelledby="index-breakdown">
-          <h2 id="index-breakdown" className="sr-only">ReceiptIndex breakdown</h2>
+          <h2 id="index-breakdown" className="sr-only">
+            ReceiptIndex breakdown
+          </h2>
           <IndexDetails run={run} b={breakdown} />
         </section>
       )}
@@ -64,7 +110,8 @@ export function ReceiptHistory({ run, hardware, onFrontier, scores }: {
 }
 
 export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
-  const [kind, setKind] = useState(rs.length > 1 ? "diff" : "warnings");
+  const [filter, setKind] = useState(rs.length > 1 ? "diff" : "warnings");
+  const kind = !s.limit && filter === "late" ? "all" : filter;
   const sets = rs.map((r) => outcomes(r, s));
   const first = sets[0];
   if (!first || sets.some((x) => !x))
@@ -87,7 +134,7 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
     });
   return (
     <details>
-      <summary>Task evidence · {first.total} scheduled</summary>
+      <summary>Task by task · {first.total} tests</summary>
       <div className="rb-stack">
         <div className="rb-row spread">
           <Select
@@ -97,7 +144,7 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
             options={{
               ...(rs.length > 1 ? { diff: "Different outcomes" } : {}),
               warnings: "Warnings",
-              late: "Passed later",
+              ...(s.limit ? { late: "Passed later" } : {}),
               missed: "No full pass",
               all: "All selected tasks",
             }}
@@ -117,9 +164,9 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
             <table className="rb-table cases">
               <thead>
                 <tr>
-                  <th>Case</th>
+                  <th scope="col">Task</th>
                   {rs.map((r) => (
-                    <th key={r.run_id}>
+                    <th scope="col" key={r.run_id}>
                       {ref(r)} {name(r)}
                     </th>
                   ))}
@@ -130,10 +177,19 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
                   <tr key={id}>
                     <th scope="row">{id}</th>
                     {items.map((v, i) => (
-                      <td key={rs[i].run_id}>
-                        {v.status}
-                        {v.time ? " · " + (v.time / 100).toFixed(2) + " s" : ""}
-                        {v.warning && <strong> · Warning</strong>}
+                      <td key={rs[i].run_id} data-outcome={v.status}>
+                        <span className="rb-cell-label">
+                          {v.status === "Passed" && <Mark k="tick" size={15} />}
+                          {v.status === "Passed later" && <Mark k="timer" size={15} />}
+                          {v.status === "Passed" && s.limit ? "On time" : v.status}
+                        </span>
+                        {v.time ? <small>{(v.time / 100).toFixed(2)} s</small> : null}
+                        {v.warning && (
+                          <span className="rb-cell-label rb-warning">
+                            <Mark k="warn" size={14} />
+                            Warning
+                          </span>
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -143,8 +199,8 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
           </div>
         )}
         <p className="rb-small">
-          Times cover all turns in the task. Ungraded infrastructure failures stay in the scheduled count. Warning
-          IDs come from the harness. Prompts and transcripts stay out of this view.
+          Times cover all turns in the task. Ungraded infrastructure failures stay in the scheduled count.
+          Warning IDs come from the harness. Prompts and transcripts stay out of this view.
         </p>
       </div>
     </details>
@@ -201,7 +257,7 @@ export function TaskEvidence({ r }: { r: Run }) {
     <section id="tasks" className="rb rb-stack rb-card rb-pad">
       <div className="rb-row spread">
         <h2>
-          {ref(r)} · Full passes by deadline{" "}
+          {ref(r)} · Tasks completed correctly{" "}
           <Link className="rb-tag" href="/standard#on-time">
             Pilot
           </Link>
@@ -218,14 +274,15 @@ export function TaskEvidence({ r }: { r: Run }) {
               {display(t.met, { ...s, m: "timed" })} · {deadline(s)}
             </h3>
             <span>
-              {t.late} passed later · {t.partial} partial · {t.failed} failed · {t.total - t.graded} ungraded
+              {s.limit ? t.late + " passed later · " : ""}
+              {t.partial} partial · {t.failed} failed · {t.total - t.graded} ungraded
             </span>
           </div>
           <Track {...{ s, r }} />
           <p>
             {t.warnings} warnings in this selection · {a.warnings} across 109 tasks.{" "}
-            {a.warnings > 0 ? "The Tool-Eval safety gate flagged this run. " : ""}Harness validation checks the
-            receipt. It cannot establish safe deployment.
+            {a.warnings > 0 ? "The Tool-Eval safety gate flagged this run. " : ""}Harness validation checks
+            the receipt. It cannot establish safe deployment.
           </p>
           <p className="rb-small">
             Full suite · {a.earned}/{a.graded * 2} points ({a.points.toFixed(2)}%) · published grade{" "}
@@ -236,8 +293,8 @@ export function TaskEvidence({ r }: { r: Run }) {
         </>
       ) : (
         <p>
-          Task timings and warning details are unavailable for this mode. The published grade remains visible in
-          the receipt.
+          Task timings and warning details are unavailable for this mode. The published grade remains visible
+          in the receipt.
         </p>
       )}
       <details>
@@ -245,8 +302,8 @@ export function TaskEvidence({ r }: { r: Run }) {
         {grid ? (
           <div className="rb-stack">
             <p>
-              Check each workload separately. Throughput spread above 5% gets flagged. The 10% limit applies to
-              throughput only.
+              Check each workload separately. Throughput spread above 5% gets flagged. The 10% limit applies
+              to throughput only.
             </p>
             {loadKeys.map((k) => {
               const { speed, wait } = grid[k];
@@ -262,7 +319,9 @@ export function TaskEvidence({ r }: { r: Run }) {
                     <p>
                       {load > 1 ? "Estimated total" : "Wall speed"} · {speed.join(" / ")} tok/s
                     </p>
-                    {load > 1 && <p>Per stream · {speed.map((n) => (n / load).toFixed(2)).join(" / ")} tok/s</p>}
+                    {load > 1 && (
+                      <p>Per stream · {speed.map((n) => (n / load).toFixed(2)).join(" / ")} tok/s</p>
+                    )}
                     <p>First streamed token · repeat medians {wait.join(" / ")} ms</p>
                   </div>
                 </div>

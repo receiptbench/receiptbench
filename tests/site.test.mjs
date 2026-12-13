@@ -1,7 +1,8 @@
 // Attacker-input and ranking tests for the site. Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { board, defaults, outcomes, paired, parseView, query, reasons, totals, value } from "../lib/board.ts";
+import { board, defaults, name, outcomes, paired, parseView, query, reasons, totals, value } from "../lib/board.ts";
+import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
@@ -653,4 +654,46 @@ test("shared URLs round-trip active limits and preserve TensorFold aliases", () 
   const r=timedRun(1);
   r.software={engine:"other",engine_version:"TensorFold 1.3.0"};
   assert.deepEqual(reasons(r,{...defaults,engine:"tensorfold"}),[]);
+});
+
+test("compare highlights actual measurements, preserves ties and never rewards missing data", () => {
+  assert.deepEqual(compareReadings([86, 81, 82], "higher").leaders, [0]);
+  assert.deepEqual(compareReadings([44, 309, 39], "lower").leaders, [2]);
+  assert.deepEqual(compareReadings([0, 0, 1], "lower").leaders, [0, 1]);
+  assert.equal(compareReadings([1, 1], "higher").same, true);
+  assert.deepEqual(compareReadings([null, 0, null], "higher").leaders, []);
+  assert.deepEqual(compareReadings([1.001, 1.002], "higher").leaders, [1]);
+  assert.equal(compareReadings([null, null]).same, false);
+  assert.deepEqual(compareReadings(["FP8", "FP8", null]), { incomplete:true, different:false, same:false, leaders:[] });
+  assert.deepEqual(compareReadings(["FP8", "FP4", null]), { incomplete:true, different:true, same:false, leaders:[] });
+});
+
+test("unique passes include all three setups, use the active time and require complete evidence", () => {
+  const a = timedRun(1), b = timedRun(2, 11), c = timedRun(3, 11);
+  c.evidence.no_think.centiseconds[0] = 1000;
+  const counts = (runs, s = defaults) => sharedPasses(runs.map(r => outcomes(r, s)));
+  assert.deepEqual(counts([a,b]), {common:0, exclusive:[106,0]});
+  assert.deepEqual(counts([a,b,c]), {common:0, exclusive:[105,0,0]});
+  assert.deepEqual(counts([a,b,c], {...defaults,limit:0}), {common:106, exclusive:[0,0,0]});
+  assert.deepEqual(counts([c,b,a], {...defaults,set:"hard"}), {common:0, exclusive:[0,0,39]});
+  assert.equal(counts([a,b,c], {...defaults,mode:"think"}), null);
+});
+
+test("detailed receipts start open and a collapsed table survives a shared URL", () => {
+  const s = parseView(new URLSearchParams(), []);
+  assert.equal(s.table, true);
+  assert.equal(parseView(new URLSearchParams(query({...s, table: false})), []).table, false);
+  assert.equal(parseView(new URLSearchParams("view=chart"), []).table, false);
+});
+
+test("identify the Blackfrost derivative in results while retaining its own family", () => {
+  for (const quant of ["FP8", "NVFP4"]) {
+    const r = {...timedRun(1), model_repo: "Blackfrost-AI/Cyber-Frost-35B-" + quant};
+    assert.equal(name(r), "Qwen4 35B · Cyber-Frost");
+    for (const q of ["Qwen 4 35B", "Cyber-Frost", "Qwen4-35B-A3B"]) {
+      assert.deepEqual(reasons(r,{...defaults, q}), []);
+    }
+    assert.equal(modelFamilyKey(r.model_repo), "cyber-frost-35b");
+    assert.equal(name({...r,model_repo:"other/Cyber-Frost-35B-FP8"}), "Cyber-Frost 35B");
+  }
 });

@@ -17,7 +17,7 @@ const SECTION_JUMPS = [
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
-  { href: "#ranking", label: "Historical index" },
+  { href: "#ranking", label: "ReceiptIndex" },
   { href: "#tol", label: "Tolerances" },
   { href: "#cheats", label: "Threat model" },
   { href: "#schema", label: "Result schema" },
@@ -45,7 +45,7 @@ const RANKING_RATIONALE: {
   {
     title: "How the quality gate affects scores",
     formula: `gate = Tool-Eval >= ${INDEX_ANCHORS.qualityGate} ? 1.0 : (Tool-Eval / ${INDEX_ANCHORS.qualityGate})^2`,
-    reason: "Below 70 Tool-Eval points, the historical formula reduces fidelity, output, concurrency, wait and context points by the quality gate factor.",
+    reason: "Below 70 Tool-Eval points, the v0.3 formula reduces fidelity, output, concurrency, wait and context points by the quality gate factor.",
     icon: "check-check",
   },
   {
@@ -348,9 +348,9 @@ export default function Standard() {
       {/* 3. How the Leaderboard Ranks Runs */}
       <section aria-labelledby="ranking" className="space-y-4">
         <div>
-          <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">Historical ReceiptIndex v0.3</h2>
+          <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">ReceiptIndex v0.3 · Choose your priorities</h2>
           <p className="mt-1 text-sm text-muted">
-            Custom priorities uses the original 0–100 ReceiptIndex. The three presets express preferences. They use the published thinking-off grade, fixed anchors and the full reference pool even when you filter.
+            ReceiptIndex combines several measurements on a 0–100 scale. Balanced assigns 40 points to tool use and fidelity, 45 to throughput and 15 to latency, long prompts and stability. A fast setup can lead even when another solves more tasks. The three presets express preferences. They use the published thinking-off grade, fixed anchors and the full reference pool even when you filter.
           </p>
         </div>
 
@@ -395,7 +395,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         <div className="card space-y-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Index weights">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-ink">Pillar grading &amp; tilt weights (0-100)</h3>
-            <span className="font-mono text-xs text-muted">Applies to Custom priorities only</span>
+            <span className="font-mono text-xs text-muted">Applies to ReceiptIndex only</span>
           </div>
           <table className="w-full border-collapse text-left text-xs sm:text-sm">
             <thead>
@@ -484,7 +484,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         </ul>
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
-          <strong className="font-semibold text-ink">Historical receipt ties (=)</strong> The board ranks numeric values. The legacy rank on an individual receipt also groups nearby scores. These groups use each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
+          <strong className="font-semibold text-ink">ReceiptIndex ties on receipts (=)</strong> The board ranks numeric values. The legacy rank on an individual receipt also groups nearby scores. These groups use each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
         </div>
       </section>
 

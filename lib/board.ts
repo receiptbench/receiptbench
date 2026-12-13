@@ -10,7 +10,7 @@ export const workloads = {
   shared: ["Shared server", "server", ["c4", "c8"]],
   tools: ["Tool use", "tool", ["points", "passes"]],
   long: ["Long prompts", "paper", ["replay", "cold", "strict"]],
-  custom: ["Custom priorities", "tune", ["balanced", "speed", "quality"]],
+  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
 } as const;
 export const labels = {
   timed: "Tasks completed on time",
@@ -79,7 +79,7 @@ export const defaults: View = {
   clean: false,
   complete: false,
   group: false,
-  table: false,
+  table: true,
   curve: false,
   sel: "",
   pins: "",
@@ -100,7 +100,12 @@ export const setName = { all: "All 109 tasks", core: "Core · 69", hard: "Hard M
 export const corpusName = { both: "Both prompt sets", draftable: "Draftable", adversarial: "Adversarial" };
 export const rig = (r: Run) =>
   hardwareLabel(r.hardware.hardware_class, r.hardware.gpus).replace(/^(\d+)x /, "$1× ");
-export const name = (r: Run) => modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
+// Keep the tested derivative visible. Family keys, signed receipts and score pools stay unchanged.
+export const isCyberFrost = (r: Run) =>
+  /^Blackfrost-AI\/Cyber-Frost-35B(?:-|$)/i.test(r.model_repo) &&
+  modelBaseFamily(r.model_repo)?.baseModel === "Qwen/Qwen4-35B-A3B";
+export const name = (r: Run) =>
+  isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
 export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
 export const engineId = (r: Run) =>
   r.software.engine === "other" && /^tensorfold\b/i.test(r.software.engine_version ?? "")
@@ -168,8 +173,8 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.set = choice("set", ["all", "core", "hard"]);
   s.sort = choice("order", ["rank", "name", "points", "warnings"]);
   s.cert = choice("cert", ["valid", "verified", "reference"]);
-  for (const k of ["clean", "complete", "curve", "group", "table", "reverse"] as const) s[k] = p.get(k) === "1";
-  if (p.get("view") === "table") s.table = true;
+  for (const k of ["clean", "complete", "curve", "group", "reverse"] as const) s[k] = p.get(k) === "1";
+  s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
 }
@@ -177,7 +182,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
 export function query(s: View) {
   const p = new URLSearchParams({ v: "2", hw: s.hw, m: s.m, mode: s.mode, limit: String(s.limit), set: s.set });
   for (const k of Object.keys(s) as (keyof View)[]) {
-    if (s[k] !== defaults[k]) p.set(k === "sort" ? "order" : k, typeof s[k] === "boolean" ? "1" : String(s[k]));
+    if (s[k] !== defaults[k]) p.set(k === "sort" ? "order" : k, typeof s[k] === "boolean" ? String(Number(s[k])) : String(s[k]));
   }
   return p.toString();
 }
@@ -326,6 +331,7 @@ export function reasons(r: Run, s: View) {
     const hay = [
       r.model_repo,
       modelBaseFamily(r.model_repo)?.label,
+      isCyberFrost(r) ? "Qwen 4 35B Cyberfrost" : "",
       name(r),
       ref(r),
       r.run_id,

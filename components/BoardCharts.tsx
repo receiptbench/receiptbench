@@ -5,6 +5,7 @@ import {
   deadline,
   display,
   label,
+  isCyberFrost,
   low,
   name,
   outcomes,
@@ -25,6 +26,7 @@ import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
 
 type Chart = Controls & { c: Result };
 const colors = ["#007566", "#b56d00", "#6262c5", "#aa4671", "#4581ab", "#6b8333"];
+const patterns = ["none", "7 3", "2 3", "8 3 2 3", "4 2", "10 3 2 3 2 3", "12 4", "3 3 6 3"];
 export const detail = (r: Run, s: View) => "/run/" + r.run_id + "?" + query({ ...s, sel: r.run_id });
 export function Track({ r, s }: { r: Run; s: View }) {
   const t = outcomes(r, s);
@@ -50,7 +52,9 @@ function Curve({ s, c, change }: Chart) {
         className="rb-plot"
         viewBox="0 0 540 205"
         role="img"
-        aria-label={"Cumulative full passes through " + max + " seconds. Select a receipt below for exact counts."}
+        aria-label={
+          "Cumulative full passes through " + max + " seconds. Select a receipt below for exact counts."
+        }
       >
         {[0, 25, 50, 75, 100].map((n) => (
           <g key={n}>
@@ -87,7 +91,8 @@ function Curve({ s, c, change }: Chart) {
             <path
               key={r.run_id}
               d={"M40 170" + line + "H520"}
-              stroke={colors[i % 6]}
+              stroke={colors[i % colors.length]}
+              strokeDasharray={patterns[i]}
               fill="none"
               opacity={r === c.pick ? 1 : 0.62}
               strokeWidth={r === c.pick ? 3.5 : 1.6}
@@ -103,11 +108,23 @@ function Curve({ s, c, change }: Chart) {
             aria-pressed={r === c.pick}
             onClick={() => change({ sel: r.run_id })}
           >
-            <i style={{ background: colors[i % 6] }} />
+            <svg width="32" height="10" aria-hidden="true">
+              <path
+                d="M0 5H32"
+                stroke={colors[i % colors.length]}
+                strokeDasharray={patterns[i]}
+                strokeWidth="3"
+              />
+            </svg>
             {ref(r)} · {c.score(r)}
           </button>
         ))}
       </div>
+      {s.sel === c.pick.run_id && (
+        <a className="rb-selected-link rb-link" href="#selected-run">
+          View {ref(c.pick)} and compare <Mark k="desc" size={14} />
+        </a>
+      )}
       <small>
         Up to 8 receipts. The curve stops at {max} s. Counts use {deadline(s)}.
       </small>
@@ -125,9 +142,15 @@ function Tasks({ s, c, change }: Chart) {
     <figure className="rb-card rb-pad rb-stack">
       <div className="rb-row spread">
         <div className="rb-row">
-          <h2>{label(s)}</h2>
+          <h2>
+            {s.set === "hard"
+              ? s.limit
+                ? "Hard tasks on time"
+                : "Hard tasks completed correctly"
+              : label(s)}
+          </h2>
           <Link className="rb-tag" href="/standard#on-time" title="Read the pilot rules">
-            Pilot <Mark k="info" size={14} />
+            Ranking pilot <Mark k="info" size={14} />
           </Link>
         </div>
         <Toggle
@@ -135,16 +158,16 @@ function Tasks({ s, c, change }: Chart) {
           options={[
             [
               "bars",
-              <span key="bars">
+              <span className="rb-chart-choice" key="bars">
                 <Mark k="bars" />
-                <span className="sr-only">Task bars</span>
+                Bars
               </span>,
             ],
             [
               "curve",
-              <span key="curve">
+              <span className="rb-chart-choice" key="curve">
                 <Mark k="chart" />
-                <span className="sr-only">Completion curves</span>
+                Over time
               </span>,
             ],
           ]}
@@ -176,27 +199,39 @@ function Tasks({ s, c, change }: Chart) {
             {c.measured.map((r) => {
               const v = outcomes(r, s)!;
               return (
-                <button
-                  key={r.run_id}
-                  className="rb-bar"
-                  onClick={() => change({ sel: r.run_id })}
-                  aria-pressed={c.pick === r}
-                >
-                  <span className="rb-barname">
-                    <Glyph r={r} />
-                    <span>{name(r)}</span>
-                    <small>{ref(r)}</small>
-                  </span>
-                  <Track {...{ s, r }} />
-                  <strong>
-                    {v.met}
-                    <small> / {v.total}</small>
-                  </strong>
-                  <span className="sr-only">
-                    {" "}
-                    full passes by the deadline, {v.late} later, {v.total - v.late - v.met} without a full pass
-                  </span>
-                </button>
+                <div key={r.run_id}>
+                  <button
+                    className="rb-bar"
+                    onClick={() => change({ sel: r.run_id })}
+                    aria-pressed={c.pick === r}
+                  >
+                    <span className="rb-barname">
+                      <Glyph r={r} />
+                      <span className="rb-run-label" title={name(r)}>
+                        {name(r)}
+                      </span>
+                      <small>
+                        {r.example && "Example "}
+                        {ref(r)}
+                      </small>
+                    </span>
+                    <Track {...{ s, r }} />
+                    <strong>
+                      {v.met}
+                      <small> / {v.total}</small>
+                    </strong>
+                    <span className="sr-only">
+                      {" "}
+                      {s.limit ? "correct on time, " + v.late + " later," : "correct,"}{" "}
+                      {v.total - v.late - v.met} without a full pass
+                    </span>
+                  </button>
+                  {s.sel === r.run_id && (
+                    <a className="rb-selected-link rb-link" href="#selected-run">
+                      View {ref(r)} and compare <Mark k="desc" size={14} />
+                    </a>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -208,15 +243,15 @@ function Tasks({ s, c, change }: Chart) {
         ) : (
           <>
             <strong>
-              {ref(a)} {tie ? "shares the lead" : s.limit ? "leads at " + deadline(s) : "has the most full passes"}
-              .
+              {ref(a)}{" "}
+              {tie ? "shares the lead" : s.limit ? "leads at " + deadline(s) : "has the most full passes"}.
             </strong>{" "}
             {best !== a && (
               <>
-                {ref(best)} passed {overall(best) - overall(a)} more tasks overall.{" "}
+                Without a time limit, {ref(best)} passed {overall(best) - overall(a)} more tasks.{" "}
               </>
             )}
-            <Link className="rb-link" href={compareHref([a, other], s)}>
+            <Link className="rb-link rb-compare-pair" href={compareHref([a, other], s)}>
               Compare {ref(a)} and {ref(other)}
             </Link>
           </>
@@ -224,8 +259,27 @@ function Tasks({ s, c, change }: Chart) {
       </figcaption>
       <p className="rb-note">
         <Mark k="info" /> One trial per task.{" "}
-        {s.limit ? "Only full passes by the deadline count." : "All full passes count, regardless of time."}
+        {s.set === "hard"
+          ? "These tasks test tool use. Longer projects need separate testing."
+          : "The timer uses recorded results."}
       </p>
+      <div className="rb-row rb-hard-choice">
+        <button
+          className="rb-link"
+          onClick={() =>
+            change({
+              set: s.set === "hard" && !s.limit ? "all" : "hard",
+              limit: s.set === "hard" && !s.limit ? 10 : 0,
+              sel: "",
+              sort: "rank",
+              reverse: false,
+              curve: false,
+            })
+          }
+        >
+          {s.set === "hard" && !s.limit ? "All 109 tasks · 10 s each" : "40 hard tasks · No time limit"}
+        </button>
+      </div>
     </figure>
   );
 }
@@ -246,7 +300,8 @@ function Frontier({ s, c, change }: Chart) {
   const scale = (v: number, vs: number[]) =>
     Math.max(...vs) === Math.min(...vs) ? 0.5 : (v - Math.min(...vs)) / (Math.max(...vs) - Math.min(...vs));
   const edge = points.filter(
-    (p) => !points.some((q) => (low(s) ? q.x <= p.x : q.x >= p.x) && q.y >= p.y && (q.x !== p.x || q.y !== p.y)),
+    (p) =>
+      !points.some((q) => (low(s) ? q.x <= p.x : q.x >= p.x) && q.y >= p.y && (q.x !== p.x || q.y !== p.y)),
   );
   return (
     <figure className="rb-card rb-pad rb-stack">
@@ -305,7 +360,7 @@ function Frontier({ s, c, change }: Chart) {
       )}
       <figcaption className="rb-note">
         {profile(s) === "custom"
-          ? "The historical index uses fixed assumptions for missing data."
+          ? "ReceiptIndex uses fixed assumptions for missing data."
           : low(s)
             ? "First streamed token can include reasoning."
             : "Token rates depend on the tokenizer. Speed includes the initial wait."}
@@ -320,21 +375,20 @@ function Measurements({ s, c, change }: Chart) {
     <figure className="rb-card rb-pad rb-stack">
       <h2>{long ? "Long prompt observations" : "Estimated throughput · " + waitScope(s)}</h2>
       <div className="rb-small">
-        {long ? "Reported prompt length · first request → replay" : "Estimated total · slowest repeat median wait"}
+        {long
+          ? "Reported prompt length · first request → replay"
+          : "Estimated total · slowest repeat median wait"}
       </div>
       {c.measured.map((r) => {
         const w = waits(r, s);
         return (
-          <button
-            className="rb-measure rb-row spread"
-            key={r.run_id}
-            aria-pressed={r === c.pick}
-            onClick={() => change({ sel: r.run_id })}
-          >
-            <span className="rb-row">
+          <div key={r.run_id} className="rb-measure rb-row spread" data-active={r === c.pick}>
+            <button className="rb-row" aria-pressed={r === c.pick} onClick={() => change({ sel: r.run_id })}>
               <Glyph r={r} />
-              {name(r)} {ref(r)}
-            </span>
+              <span className="rb-run-label">
+                {name(r)} {ref(r)}
+              </span>
+            </button>
             {long ? (
               <span>
                 {r.evidence?.prompt_tokens?.toLocaleString("en-US") ?? "Unknown"} tokens ·{" "}
@@ -345,7 +399,7 @@ function Measurements({ s, c, change }: Chart) {
                 {display(c.score(r), s)} · {w.length ? Math.max(...w) + " ms" : "Unknown"}
               </span>
             )}
-          </button>
+          </div>
         );
       })}
       <figcaption className="rb-note">
@@ -378,18 +432,25 @@ export function Ticket({ s, c, change }: Chart) {
     full = c.pins.length === 3 && !pinned;
   const url = detail(r, s);
   return (
-    <aside className="rb-ticket rb-stack" aria-label="Selected receipt">
+    <aside id="selected-run" tabIndex={-1} className="rb-ticket rb-stack" aria-label="Selected receipt">
       <div className="rb-row spread">
         <span className="rb-kicker">
           Receipt {ref(r)} {rank ? "· Rank " + rank + " / " + c.measured.length : "· Unranked"}
         </span>
         <span className="rb-row">
-          <Mark k="check" />
-          {LEVELS[r.cert_level].label}
+          <Mark k={r.example ? "info" : "check"} />
+          {r.example ? "Example" : r.cert_level === "valid" ? "Checks passed" : LEVELS[r.cert_level].label}
         </span>
       </div>
       <div>
         <h2>{name(r)}</h2>
+        {isCyberFrost(r) && (
+          <p>
+            <a href={"https://huggingface.co/" + r.model_repo + "/tree/" + r.model_revision}>
+              Blackfrost fine-tune of Qwen4-35B-A3B
+            </a>
+          </p>
+        )}
         <p>
           {rig(r)} · {r.quant}
         </p>
@@ -420,10 +481,12 @@ export function Ticket({ s, c, change }: Chart) {
         {timed && t ? (
           <>
             <div>
-              <b>{t.late}</b>Passed later
+              <b>{s.limit ? t.late : t.partial}</b>
+              {s.limit ? "Passed later" : "Partial credit"}
             </div>
             <div>
-              <b>{t.total - t.met - t.late}</b>No full pass
+              <b>{t.total - t.met - t.late - (s.limit ? 0 : t.partial)}</b>
+              {s.limit ? "No full pass" : "Failed or ungraded"}
             </div>
           </>
         ) : (
@@ -453,7 +516,7 @@ export function Ticket({ s, c, change }: Chart) {
       </div>
       <div className="rb-ticketacts">
         <Link className="rb-btn primary" href={url}>
-          Inspect receipt <Mark k="arrow" />
+          View run details <Mark k="arrow" />
         </Link>
         <button
           className="rb-btn"
@@ -465,8 +528,8 @@ export function Ticket({ s, c, change }: Chart) {
             })
           }
         >
-          <Mark k="compare" />
-          {pinned ? "Pinned" : full ? "3 pinned" : "Compare"}
+          <Mark k="pin" />
+          {pinned ? "Pinned" : full ? "3 pinned" : "Pin to compare"}
         </button>
       </div>
     </aside>

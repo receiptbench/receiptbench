@@ -16,8 +16,8 @@ const ENTRIES: ChangelogEntry[] = [
     title: "Tasks completed on time and workload comparisons",
     scopes: ["site", "standard"],
     items: [
-      {scope:"site", text:"The board opens with a 10-second deadline. In the original two-Spark results with thinking off, #12 led at 10 seconds and #11 at 30 seconds. You can inspect the tasks behind the change."},
-      {scope:"standard", text:"The timing pilot uses full passes and scheduled tasks. It leaves the published Tool-Eval grade, certification and historical ReceiptIndex v0.3 intact. Exact ties share a place on the board."},
+      {scope:"site", text:"The board opens with a 10-second limit per task. In the original two-Spark results with thinking off, #12 led at 10 seconds and #11 at 30 seconds. You can inspect the tasks behind the change."},
+      {scope:"standard", text:"The timing pilot uses full passes and scheduled tasks. It leaves the published Tool-Eval grade, certification and ReceiptIndex v0.3 intact. Exact ties share a place on the board."},
       {scope:"site", text:"The repeat chart separates first-token waits from throughput checks. Comparisons show missing setup details and link back to the original receipts."},
     ],
   },

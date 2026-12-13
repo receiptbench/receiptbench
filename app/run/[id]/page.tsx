@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { loadKeys } from "@/lib/evidence";
-import { TaskEvidence, ReceiptCompare, SetupCheck, ReceiptHistory } from "@/components/TaskEvidence";
+import { TaskEvidence, ReceiptCompare, SetupCheck, ReceiptIndex } from "@/components/TaskEvidence";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
@@ -255,9 +255,6 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       ? `${num(m.replay_32k_ttft_ms, 0)} ms${typeof m.replay_32k_speedup_x === "number" ? ` (${num(m.replay_32k_speedup_x, 1)}x)` : ""}`
       : null;
   const extra: [string, string | null, string][] = [
-    ["ReceiptIndex (Balanced)", num(overallScore(run, "balanced", pool), 1), "/100"],
-    ["ReceiptIndex (Speed tilt)", num(overallScore(run, "speed", pool), 1), "/100"],
-    ["ReceiptIndex (Quality tilt)", num(overallScore(run, "quality", pool), 1), "/100"],
     ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
     ["Fidelity tier", `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`, ""],
@@ -291,7 +288,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   ];
 
   return (
-    <article className="space-y-6 md:space-y-8">
+    <article className="rb-detail space-y-4">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
         <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>Receipt {ref(run)}</span>
       </nav>
@@ -299,7 +296,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]">{name(run)} · {ref(run)}</h1>
+            <h1 className="break-words text-[28px] font-bold tracking-tight lg:text-[40px]">{name(run)} · {ref(run)}</h1>
             {base ? (
               <span
                 className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
@@ -354,8 +351,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} /></Suspense>}
 
-      <Suspense fallback={<p>Loading historical scores…</p>}>
-        <ReceiptHistory
+      <Suspense fallback={<p>Loading ReceiptIndex…</p>}>
+        <ReceiptIndex
           run={run}
           hardware={hardwareLabel(hw.hardware_class)}
           onFrontier={onFrontier}
@@ -370,18 +367,77 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </dl>
       </section>
 
-      <div className="grid items-start gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5"><Receipt run={run} /></div>
-        <section aria-labelledby="variance" className="card lg:col-span-7">
-          <h2 id="variance" className="flex items-center gap-2 text-xl font-semibold">
-            Repeat spread
-            <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Shaded band is ±5% tight; the standard accepts up to 10% spread." />
-          </h2>
-          <div className="mt-3">
-            <p className="mb-3 text-sm text-muted">{grid?"D and A show draftable and adversarial throughput at 1, 4 and 8 streams.":"Summary series only. Shared averages can hide variation within a workload."} See task evidence for first-token waits.</p>
-            <VarianceChart series={repeats} thermal={run.thermal} />
-          </div>
-        </section>
+      <div className="grid items-start gap-4 lg:grid-cols-12">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
+          <Receipt run={run} />
+          <section aria-labelledby="history" className="card">
+            <h2 id="history" className="flex items-center gap-2 text-xl font-semibold">
+              Who checked it
+              <Tip label="Who checked it" text="A verifier must be a different account with a different key." />
+            </h2>
+            <ol className="mt-3 space-y-4">
+              {history.map((e, i) => (
+                <li key={i} className="flex gap-3">
+                  <span aria-hidden="true" className={"flex w-6 shrink-0 justify-center pt-1 " + e.tone}><Icon name={e.icon} /></span>
+                  <div>
+                    <p><span className="font-semibold">{e.who}</span> <span className="text-sm text-muted">· {day(e.when)}</span></p>
+                    <p className="text-sm text-muted">{e.what}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+        <div className="min-w-0 space-y-4 lg:col-span-7">
+          <section aria-labelledby="variance" className="card">
+            <h2 id="variance" className="flex items-center gap-2 text-xl font-semibold">
+              Repeat spread
+              <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Shaded band is ±5% tight; the standard accepts up to 10% spread." />
+            </h2>
+            <div className="mt-3">
+              <p className="mb-3 text-sm text-muted">{grid?"D and A show draftable and adversarial throughput at 1, 4 and 8 streams.":"Summary series only. Shared averages can hide variation within a workload."} See task evidence for first-token waits.</p>
+              <VarianceChart series={repeats} thermal={run.thermal} />
+            </div>
+          </section>
+          <section aria-labelledby="more" className="card">
+            <h2 id="more" className="text-xl font-semibold">More metrics</h2>
+            <table className="mt-3 w-full rb-facts">
+              <caption className="sr-only">More metrics for this run</caption>
+              <tbody>
+                {extra.map(([k, v, u]) => (
+                  <tr key={k}>
+                    <th scope="row" className="td text-left font-normal text-muted">{k}</th>
+                    <td className="td num text-right font-mono">{v === null ? <span className="text-muted">not recorded</span> : <>{v}{u ? <span className="ml-1 text-sm text-muted">{u}</span> : null}</>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <details className="disclosure mt-3">
+              <summary>Full hardware declaration</summary>
+              <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-2">
+                {declared.filter(([, v]) => v).map(([k, v]) => (
+                  <div key={k} className="min-w-0">
+                    <dt className="text-sm text-muted">{k}</dt>
+                    <dd className="break-all font-mono text-sm">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+            {rawHashes.length ? (
+              <details className="disclosure mt-3">
+                <summary>Raw artifact SHA-256 hashes ({rawHashes.length})</summary>
+                <dl className="mt-2 space-y-2">
+                  {rawHashes.map(([file, sha]) => (
+                    <div key={file} className="min-w-0">
+                      <dt className="break-all font-mono text-xs text-muted">{file}</dt>
+                      <dd className="break-all font-mono text-xs text-ink">{sha}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            ) : null}
+          </section>
+        </div>
       </div>
 
       {run.thermal && run.thermal.series && run.thermal.series.length > 0 ? (
@@ -392,7 +448,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed by the bot from signed SparkLab telemetry and before/after GPU snapshots. Thermal slowdown halves the historical stability points. The on-time pilot uses task results alone."
+                  text="Reconstructed by the bot from signed SparkLab telemetry and before/after GPU snapshots. Thermal slowdown halves the ReceiptIndex stability points. The on-time pilot uses task results alone."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -481,64 +537,6 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           </div>
         </section>
       ) : null}
-
-      <div className="grid items-start gap-6 lg:grid-cols-12">
-        <section aria-labelledby="history" className="card lg:col-span-5">
-          <h2 id="history" className="flex items-center gap-2 text-xl font-semibold">
-            Who checked it
-            <Tip label="Who checked it" text="A verifier must be a different account with a different key." />
-          </h2>
-          <ol className="mt-3 space-y-4">
-            {history.map((e, i) => (
-              <li key={i} className="flex gap-3">
-                <span aria-hidden="true" className={"flex w-6 shrink-0 justify-center pt-1 " + e.tone}><Icon name={e.icon} /></span>
-                <div>
-                  <p><span className="font-semibold">{e.who}</span> <span className="text-sm text-muted">· {day(e.when)}</span></p>
-                  <p className="text-sm text-muted">{e.what}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-        <section aria-labelledby="more" className="card lg:col-span-7">
-          <h2 id="more" className="text-xl font-semibold">More metrics</h2>
-          <table className="mt-3 w-full rb-facts">
-            <caption className="sr-only">More metrics for this run</caption>
-            <tbody>
-              {extra.map(([k, v, u]) => (
-                <tr key={k}>
-                  <th scope="row" className="td text-left font-normal text-muted">{k}</th>
-                  <td className="td num text-right font-mono">{v === null ? <span className="text-muted">not recorded</span> : <>{v}{u ? <span className="ml-1 text-sm text-muted">{u}</span> : null}</>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <details className="disclosure mt-3">
-            <summary>Full hardware declaration</summary>
-            <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-2">
-              {declared.filter(([, v]) => v).map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-sm text-muted">{k}</dt>
-                  <dd className="break-all font-mono text-sm">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-          {rawHashes.length ? (
-            <details className="disclosure mt-3">
-              <summary>Raw artifact SHA-256 hashes ({rawHashes.length})</summary>
-              <dl className="mt-2 space-y-2">
-                {rawHashes.map(([file, sha]) => (
-                  <div key={file} className="min-w-0">
-                    <dt className="break-all font-mono text-xs text-muted">{file}</dt>
-                    <dd className="break-all font-mono text-xs text-ink">{sha}</dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
-          ) : null}
-        </section>
-      </div>
 
       <RunProofTabs
         receiptJson={receiptJson}
