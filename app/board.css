@@ -1095,6 +1095,10 @@ button.rb-link {
     margin-left: 8px;
   }
   .rb-receipts tr td:nth-child(4) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 5px;
     font-size: 17px;
   }
   .rb-receipts tr td:last-child .rb-btn {

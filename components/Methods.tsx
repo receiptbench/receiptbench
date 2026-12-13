@@ -238,14 +238,14 @@ export function Methods() {
           and 10.01 is late.
         </p>
         <p>
-          We start with all 109 tasks, thinking off, and a 10-second deadline. The default view uses two DGX Sparks
-          when timing data exists for that class. Change the hardware or deadline to see how the order changes.
+          The leaderboard opens on ReceiptIndex with the Balanced preset. Choose On time to count full passes
+          across all 109 tasks with thinking off and a 10-second limit per task. Change the limit to see how the order changes.
         </p>
         <div className="rb-row">
-          <Link className="rb-btn primary" href="/?hw=spark-2x&limit=10">
+          <Link className="rb-btn primary" href="/?hw=spark-2x&m=timed&limit=10">
             Try 10 seconds
           </Link>
-          <Link className="rb-btn" href="/?hw=spark-2x&limit=30">
+          <Link className="rb-btn" href="/?hw=spark-2x&m=timed&limit=30">
             Try 30 seconds
           </Link>
         </div>

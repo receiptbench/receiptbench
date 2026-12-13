@@ -510,8 +510,16 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     return magnitude + " " + unit + " than A";
   };
   const deltas = rs.map(difference);
+  const explain =
+    s.m === "timed"
+      ? "/standard#on-time"
+      : profile(s) === "custom"
+        ? "/standard#ranking"
+        : "/standard#workloads";
   const md = [
-    "### ReceiptBench · " + title + " · " + deadline(s) + " · " + setName[s.set] + " · " + modeName(s),
+    "### ReceiptBench · " + title,
+    "Task settings · " + deadline(s) + " · " + setName[s.set] + " · " + modeName(s),
+    "",
     [
       "Measure",
       ...rs.map(
@@ -540,7 +548,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     note,
     "Derived from " +
       dataset +
-      " · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · https://receiptbench.dev/standard#on-time",
+      " · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · https://receiptbench.dev" + explain,
   ].join("\n");
   const leadName = leader && identify(leader);
   const result = summary.incomplete
@@ -557,12 +565,6 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 : " got the most tasks right.")
           : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
         : summary.leaders.map((i) => identify(rs[i])).join(" and ") + " tied for the top result.";
-  const explain =
-    s.m === "timed"
-      ? "/standard#on-time"
-      : profile(s) === "custom"
-        ? "/standard#ranking"
-        : "/standard#workloads";
   return (
     <article className="rb rb-stack rb-home rb-compare">
       <div className="rb-row spread rb-intro">

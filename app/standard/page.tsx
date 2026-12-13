@@ -213,7 +213,7 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default view" v="On time · 10 s pilot" />
+              <ReceiptRow k="Default view" v="ReceiptIndex · Balanced" />
               <ReceiptRow k="Tilt presets" v="Speed · Bal · Quality" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />

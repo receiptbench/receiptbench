@@ -62,7 +62,7 @@ export type View = {
   ids: string;
 };
 export const defaults: View = {
-  m: "timed",
+  m: "balanced",
   limit: 10,
   set: "all",
   mode: "no_think",
@@ -211,8 +211,11 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
   for (const key of ["limit", "floor", "ctx", "wait"] as const) {
     const v = p.get(key) ?? (key === "floor" ? p.get("minq") : null);
-    if (v && /^\d+(\.\d{1,2})?$/.test(v) && +v <= { limit: 86400, floor: 100, ctx: 1e8, wait: 1e9 }[key])
+    if (v && /^\d+(\.\d{1,2})?$/.test(v) && +v <= { limit: 86400, floor: 100, ctx: 1e8, wait: 1e9 }[key]) {
       s[key] = +v;
+      // Older deadline examples omitted the workload. Current links always specify m.
+      if (metric == null && key === "limit") s.m = "timed";
+    }
   }
   const choice = <T extends string>(k: string, values: readonly T[]) =>
     values.find((v) => v === p.get(k)) ?? values[0];
@@ -224,6 +227,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.cert = choice("cert", ["valid", "verified", "reference"]);
   for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
     s[k] = p.get(k) === "1";
+  if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
   if (!p.has("group") && p.get("view") === "models") s.group = true;
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");

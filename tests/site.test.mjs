@@ -576,6 +576,40 @@ function timedRun(n, seconds = 10) {
   return r;
 }
 
+test("fresh visits open Balanced ReceiptIndex and rank by its score", () => {
+  const fast = timedRun(1), accurate = timedRun(2, 11);
+  accurate.metrics.quality_score = 95;
+  const runs = [fast, accurate];
+  const home = parseView(new URLSearchParams(), runs);
+  assert.equal(home.m, "balanced");
+  assert.equal(home.group, false);
+  assert.equal(home.table, true);
+  assert.equal(board(runs, home).pick, accurate);
+  assert.equal(board(runs, home).score(accurate), overallScore(accurate, "balanced", runs));
+  assert.equal(parseView(new URLSearchParams("model=Qwen"), runs).m, "balanced");
+  assert.deepEqual(parseView(new URLSearchParams(query(home)), runs), home);
+  const timed = parseView(new URLSearchParams("m=timed"), runs);
+  assert.equal(board(runs, timed).pick, fast);
+  assert.deepEqual(parseView(new URLSearchParams(query(timed)), runs), timed);
+});
+
+test("explicit workload links take priority over legacy timing shortcuts", () => {
+  const read = (q) => parseView(new URLSearchParams(q), []);
+  for (const limit of [0, 10, 30, 5.25]) {
+    const s = read("hw=spark-2x&limit=" + limit);
+    assert.equal(s.m, "timed");
+    assert.equal(s.limit, limit);
+  }
+  for (const m of ["balanced", "speed", "quality", "timed", "adv", "c8", "passes", "cold"]) {
+    assert.equal(read("m=" + m + "&limit=10&set=hard&curve=1").m, m);
+  }
+  assert.equal(read("sort=overall&tilt=speed&limit=10").m, "speed");
+  assert.equal(read("sort=quality").m, "points");
+  assert.equal(read("set=hard").m, "timed");
+  assert.equal(read("curve=1").m, "timed");
+  assert.equal(read("limit=-5").m, "balanced");
+});
+
 test("pilot uses inclusive centiseconds, separate sets, full passes and scheduled denominators", () => {
   const r = timedRun(1);
   const t = outcomes(r, defaults);
@@ -603,17 +637,18 @@ test("rank is independent of table order, selection and model grouping", () => {
   assert.equal(matched.n,108);
   assert.deepEqual([matched.lo,matched.hi],[0,0]);
   const runs=[d,c,b,a];
-  const result=board(runs,{...defaults,reverse:true});
+  const timed={...defaults,m:"timed"};
+  const result=board(runs,{...timed,reverse:true});
   assert.deepEqual([a,b,c,d].map(result.rank),[1,1,3,null]);
   assert.deepEqual(result.rows.map(r=>r.pr),[3,1,2,4]);
-  assert.equal(board([a,d],defaults).rank(a),null);
+  assert.equal(board([a,d],timed).rank(a),null);
   assert.equal(board([a,b],{...defaults,m:"cold"}).rank(a),null);
-  const grouped = board(runs,{...defaults,group:true,reverse:true,pins:b.run_id,sel:d.run_id});
+  const grouped = board(runs,{...timed,group:true,reverse:true,pins:b.run_id,sel:d.run_id});
   assert.deepEqual(grouped.rows,[c,a,b,d]);
   assert.deepEqual(grouped.pins,[b]);
   assert.equal(grouped.pick,d);
   assert.deepEqual(grouped.all,[a,b,c,d]);
-  const pinned=board(runs,{...defaults,pins:"test-2,test-2,test-1",q:"#3"});
+  const pinned=board(runs,{...timed,pins:"test-2,test-2,test-1",q:"#3"});
   assert.deepEqual(pinned.pins,[b,a]);
   assert.deepEqual(pinned.pool,[c]);
 });
@@ -646,7 +681,7 @@ test("By model is optional and keeps every setup, selection and pin in its model
   const other = { ...timedRun(3, 12), model_repo: "org/DeepSeek-V4.1-Flash-EXL3" };
   const missing = { ...timedRun(4), model_repo: "org/Qwen4-35B", evidence: undefined };
   const runs = [other, missing, best, top];
-  const s = { ...defaults, group: true, sel: other.run_id, pins: other.run_id };
+  const s = { ...defaults, m: "timed", group: true, sel: other.run_id, pins: other.run_id };
   assert.equal(parseView(new URLSearchParams(), runs).group, false);
   assert.equal(parseView(new URLSearchParams("view=models"), runs).group, true);
   assert.equal(parseView(new URLSearchParams("view=models&group=0"), runs).group, false);
@@ -674,14 +709,15 @@ test("model sections collect interleaved recipes without merging different versi
   const c = { ...timedRun(3, 12), model_repo: "org/DeepSeek-V4.1-Flash-1017-EXL3" };
   const d = { ...timedRun(4), model_repo: "org/DeepSeek-R1" };
   const runs = [c, b, a, d];
-  const flat = board(runs, defaults);
+  const timed = { ...defaults, m: "timed" };
+  const flat = board(runs, timed);
   assert.deepEqual(flat.rows, [a, b, d, c]);
-  const grouped = board(runs, { ...defaults, group: true });
+  const grouped = board(runs, { ...timed, group: true });
   assert.deepEqual(grouped.sections.map(g => g.items), [[a,c], [b], [d]]);
   assert.deepEqual(grouped.chartRows, [a,c,b,d]);
   assert.deepEqual(grouped.rows.map(grouped.rank), [1,4,1,1]);
   assert.deepEqual(grouped.measured, flat.measured);
-  const family = board(runs, { ...defaults, group: true, model: "DeepSeek", reverse: true });
+  const family = board(runs, { ...timed, group: true, model: "DeepSeek", reverse: true });
   assert.deepEqual(family.sections.map(g => g.items), [[c,a], [d]]);
   assert.equal(family.pick, a);
 });
@@ -723,9 +759,9 @@ test("wait limits are specific to concurrency, prompt set and every repeat media
 });
 
 test("shared URLs round-trip active limits and preserve TensorFold aliases", () => {
-  const s={...defaults,limit:5.25,set:"hard",mode:"think",pins:"test-1,test-2",sel:"test-2",sort:"warnings",reverse:true,table:true,hw:"spark-2x"};
+  const s={...defaults,m:"timed",limit:5.25,set:"hard",mode:"think",pins:"test-1,test-2",sel:"test-2",sort:"warnings",reverse:true,table:true,hw:"spark-2x"};
   assert.deepEqual(parseView(new URLSearchParams(query(s)),[]),s);
-  assert.equal(parseView(new URLSearchParams("m=constructor&limit=-5"),[]).m,"timed");
+  assert.equal(parseView(new URLSearchParams("m=constructor&limit=-5"),[]).m,"balanced");
   const r=timedRun(1);
   r.software={engine:"other",engine_version:"TensorFold 1.3.0"};
   assert.deepEqual(reasons(r,{...defaults,engine:"tensorfold"}),[]);
@@ -768,7 +804,7 @@ test("model filter matches versions independently of search, hardware, grouping 
   const d = { ...timedRun(4), model_repo: "org/DeepSeeking-8B-FP8" };
   const runs = [a,b,c,d];
   assert.deepEqual(runs.map(modelFamily), ["DeepSeek", "DeepSeek", "GLM", "DeepSeeking 8B"]);
-  const s = { ...defaults, model: "DeepSeek", pins: c.run_id, sel: c.run_id };
+  const s = { ...defaults, m: "timed", model: "DeepSeek", pins: c.run_id, sel: c.run_id };
   assert.deepEqual(parseView(new URLSearchParams(query(s)), []), s);
   assert.equal(parseView(new URLSearchParams("family=spark&model=GLM"), runs).hw, "spark");
   assert.equal(parseView(new URLSearchParams("model=deepseek"), runs).model, "DeepSeek");
