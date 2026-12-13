@@ -737,6 +737,9 @@ button.rb-link {
   font-size: 12px;
   flex-shrink: 0;
 }
+.rb-hero figure:has(.rb-scatter) {
+  container-type: inline-size;
+}
 .rb-scatter {
   position: relative;
   height: 246px;
@@ -1693,11 +1696,17 @@ button.rb-link {
     padding: 0;
   }
 }
-@media (max-width: 380px) {
+/* Give dense plots more vertical separation without shifting measured values. */
+@container (max-width: 540px) {
+  .rb-scatter {
+    height: clamp(246px, 442px - 40cqi, 340px);
+  }
   .rb-scatter button {
     width: 28px;
     height: 28px;
   }
+}
+@media (max-width: 380px) {
   .rb-receipts .rb-model-select .rb-glyph {
     display: none;
   }
