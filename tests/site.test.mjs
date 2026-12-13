@@ -1,6 +1,8 @@
 // Attacker-input and ranking tests for the site. Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
 import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
@@ -550,4 +552,51 @@ test("v0.3 & #39: checkRow accepts valid fidelity, 32K replay, env, and thermal 
   const badThermal = good();
   badThermal.thermal = { has_gpu_telemetry: true, scope: "evil_scope" };
   assert.equal(checkRow(badThermal), false);
+});
+
+// Exercise the same self-contained math that runs on /dual-spark and offline.
+function calculator() {
+  const html = readFileSync(new URL("../public/dual-spark.html", import.meta.url), "utf8");
+  const script = html.match(/<script id="round-model">([\s\S]+?)<\/script>/);
+  assert.ok(script);
+  return runInNewContext(script[1] + "\n({ model, defaults, receiptC8 })");
+}
+
+test("dual Spark reference, bandwidth ceiling and target gaps", () => {
+  const { model, defaults, receiptC8 } = calculator();
+  const result = model(defaults, false);
+  assert.equal(receiptC8, 194.04);
+  assert.deepEqual([230, 280, 300].map((t) => ((t / receiptC8 - 1) * 100).toFixed(1)), ["18.5", "44.3", "54.6"]);
+  assert.equal(result.gb, 56.623104);
+  assert.equal(result.speed.toFixed(1), "231.4");
+  assert.equal(result.readMs.toFixed(1), "103.7");
+  assert.equal(result.budget.toFixed(1), "85.7");
+  assert.equal(result.readLimit.toFixed(2), "105.79");
+  assert.equal(model(defaults, true).speed, result.speed);
+});
+
+test("dual Spark charges for rejected rows and counts only committed tokens", () => {
+  const { model, defaults } = calculator();
+  const base = model(defaults, true);
+  const more = model([...defaults.slice(0, 7), 32, 16, 2], true);
+  assert.equal(more.active, 160);
+  assert.equal(more.committed, base.committed);
+  assert.ok(more.speed < base.speed);
+  const noDraft = model([...defaults.slice(0, 7), 0, 0, 1], true);
+  assert.equal(noDraft.committed, 8);
+  assert.equal(noDraft.active, 64);
+  assert.equal(model([...defaults.slice(0, 9), 4], true).speed, base.speed * 2);
+});
+
+test("dual Spark adds uncovered time once and bounds the read budget at zero", () => {
+  const { model, defaults } = calculator();
+  const inputs = [...defaults];
+  inputs[4] = 50;
+  inputs[5] = 3;
+  inputs[6] = 7;
+  const result = model(inputs, false);
+  assert.equal(result.roundMs, 2 * model(defaults, false).readMs + 10);
+  assert.equal(result.speed, 24000 / result.roundMs);
+  inputs[5] = 120;
+  assert.equal(model(inputs, false).readLimit, 0);
 });
