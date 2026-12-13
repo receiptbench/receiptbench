@@ -149,6 +149,11 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   if (metric && Object.hasOwn(labels, metric)) s.m = metric as Metric;
   for (const key of ["model", "engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
     s[key] = (p.get(key) || "").slice(0, key === "ids" ? 4000 : key === "pins" ? 320 : 160);
+  if (s.model) {
+    const family = s.model.trim().toLowerCase();
+    const match = runs.find((r) => modelFamily(r).toLowerCase() === family);
+    s.model = match ? modelFamily(match) : s.model.trim();
+  }
   const legacy =
     [
       "family",

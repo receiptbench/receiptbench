@@ -721,6 +721,7 @@ test("model filter matches versions independently of search, hardware, grouping 
   const s = { ...defaults, model: "DeepSeek", pins: c.run_id, sel: c.run_id };
   assert.deepEqual(parseView(new URLSearchParams(query(s)), []), s);
   assert.equal(parseView(new URLSearchParams("family=spark&model=GLM"), runs).hw, "spark");
+  assert.equal(parseView(new URLSearchParams("model=deepseek"), runs).model, "DeepSeek");
   const filtered = board(runs, s);
   assert.deepEqual(filtered.rows, [a,b]);
   assert.deepEqual(filtered.chartRows, [a,b]);
