@@ -611,6 +611,28 @@ test("rank is independent of table order, selection and model grouping", () => {
   assert.deepEqual(pinned.pool,[c]);
 });
 
+test("chart and table share ordering, grouped rows and stable tied ranks", () => {
+  const a = timedRun(12), b = timedRun(6), c = timedRun(7), d = timedRun(14);
+  const runs = [a, b, c, d];
+  a.metrics.c1_draftable_toks = 156.57;
+  b.metrics.c1_draftable_toks = c.metrics.c1_draftable_toks = 88.38;
+  delete d.metrics.c1_draftable_toks;
+  const s = { ...defaults, m: "c1", tradeoffs: true, reverse: true };
+  assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);
+  const result = board(runs, s);
+  assert.deepEqual(result.rows, [b, c, a, d]);
+  assert.deepEqual(result.chartRows, [b, c, a]);
+  assert.deepEqual(result.rows.map(result.rank), [2, 2, 1, null]);
+  const grouped = board(runs, { ...s, group: true, sel: c.run_id });
+  assert.deepEqual(grouped.chartRows, [c, a]);
+  assert.equal(grouped.rank(c), 2);
+  assert.equal(grouped.pick, c);
+  assert.equal(board([a], s).rank(a), null);
+  for (const sort of ["points", "warnings", "name"]) {
+    assert.equal(board([d, a], { ...s, sort }).rows.at(-1), d);
+  }
+});
+
 test("missing or corrupt pilot evidence cannot imply a score or a clean warning report", () => {
   const r=timedRun(1);
   assert.equal(r.evidence.no_think.raw_log,undefined);

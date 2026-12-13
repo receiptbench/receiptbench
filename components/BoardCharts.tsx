@@ -1,4 +1,5 @@
 "use client";
+import { useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import {
   compareHref,
@@ -13,6 +14,7 @@ import {
   query,
   ref,
   rig,
+  scoreHeading,
   totals,
   value,
   waits,
@@ -25,7 +27,7 @@ import type { Run } from "@/lib/types";
 import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
 
 type Chart = Controls & { c: Result };
-const colors = ["#007566", "#b56d00", "#6262c5", "#aa4671", "#4581ab", "#6b8333"];
+const colors = ["var(--rb-pass)", "var(--rb-accent)", "var(--rb-caution)", "var(--muted)"];
 const patterns = ["none", "7 3", "2 3", "8 3 2 3", "4 2", "10 3 2 3 2 3", "12 4", "3 3 6 3"];
 export const detail = (r: Run, s: View) => "/run/" + r.run_id + "?" + query({ ...s, sel: r.run_id });
 export function Track({ r, s }: { r: Run; s: View }) {
@@ -39,11 +41,99 @@ export function Track({ r, s }: { r: Run; s: View }) {
   );
 }
 
+function RunLabel({ r, c }: { r: Run; c: Result }) {
+  const rank = c.rank(r);
+  return (
+    <span className="rb-run-identity">
+      {c.measured.length > 1 && (
+        <span className="rb-place"><span className="sr-only">Rank </span>{rank ?? "—"}</span>
+      )}
+      <span className="rb-run-name">
+        <span className="rb-run-label" title={name(r)}>{name(r)}</span>
+        <small>{r.example && "Example · "}Receipt {ref(r)}</small>
+      </span>
+      {r === c.pick && <Mark k="tick" size={16} />}
+    </span>
+  );
+}
+
+function SelectedLink({ r }: { r: Run }) {
+  return (
+    <a className="rb-selected-link rb-link" href="#selected-run">
+      View receipt {ref(r)} and compare <Mark k="desc" size={14} />
+    </a>
+  );
+}
+
+// Primary values, ranks, units, selection and ordering all come from the same board as the table.
+function RankedBars({ s, c, change }: Chart) {
+  const timed = s.m === "timed";
+  const tools = profile(s) === "tools";
+  const fixed = tools || profile(s) === "custom";
+  const max = fixed ? 100 : Math.max(1, ...c.measured.map((r) => c.score(r)!));
+  const second = tools ? "Draftable speed" : "Tool points";
+  return (
+    <div className="rb-bars" data-timed={timed}>
+      <div className="rb-rank-row rb-rank-head" aria-hidden="true">
+        <span>{c.measured.length > 1 && <span className="rb-place">Rank</span>}Model</span>
+        <span>{scoreHeading(s)}</span>
+        {!timed && <span>{second}</span>}
+      </div>
+      {c.rows.map((r) => {
+        const score = c.score(r);
+        const points = !tools && !timed ? totals(r, s)?.points : null;
+        const secondary = tools
+          ? display(r.metrics.c1_draftable_toks ?? null, { ...s, m: "c1" })
+          : points == null ? "Unknown" : points.toFixed(2) + "%";
+        const tasks = timed ? outcomes(r, s) : null;
+        return (
+          <div key={r.run_id}>
+            <button
+              className="rb-rank-row rb-bar"
+              data-run={r.run_id}
+              onClick={() => change({ sel: r.run_id })}
+              aria-pressed={c.pick === r}
+            >
+              <RunLabel r={r} c={c} />
+              <span className="rb-bar-value">
+                <span className="sr-only">{scoreHeading(s)} </span>
+                <strong>{display(score, s)}</strong>
+              </span>
+              {tasks ? (
+                <>
+                  <Track {...{ s, r }} />
+                  <span className="sr-only">
+                    {s.limit ? tasks.late + " later, " : ""}{tasks.total - tasks.late - tasks.met} without a full pass
+                  </span>
+                </>
+              ) : (
+                <span className="rb-meter" aria-hidden="true">
+                  {score != null && <i style={{ width: (100 * score) / max + "%" }} />}
+                </span>
+              )}
+              {!timed && (
+                <span className="rb-secondary">
+                  <span className="sr-only">{second} </span>
+                  <span aria-hidden="true">{second} </span>{secondary}
+                </span>
+              )}
+            </button>
+            {s.sel === r.run_id && <SelectedLink r={r} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Curve({ s, c, change }: Chart) {
-  const list = c.measured.slice(0, 8);
-  if (!list.includes(c.pick) && c.measured.includes(c.pick)) list[list.length - 1] = c.pick;
-  const max = Math.max(30, s.limit);
-  const ticks = Array.from(new Set([5, 10, 15, 30, s.limit].filter((n) => n > 0 && n / max >= 0.05))).sort(
+  const list = c.chartRows.slice(0, 8);
+  if (!list.includes(c.pick) && c.chartRows.includes(c.pick)) list[list.length - 1] = c.pick;
+  if (!list.length) return <p>No measured tasks in these rows.</p>;
+  const max = s.limit ? Math.max(30, s.limit) : Math.max(30, ...list.map((r) =>
+    Math.ceil(Math.max(0, ...outcomes(r, s)!.items.filter((x) => x.score === 2).map((x) => x.time)) / 100)
+  ));
+  const ticks = Array.from(new Set([5, 10, 15, 30, s.limit, max].filter((n) => n > 0 && n / max >= 0.05))).sort(
     (a, b) => a - b,
   );
   return (
@@ -72,7 +162,7 @@ function Curve({ s, c, change }: Chart) {
               strokeDasharray="4 4"
             />
             {(!i || (n - ticks[i - 1]) / max > 0.1) && (
-              <text textAnchor="middle" x={40 + (480 * n) / max} y="190">
+              <text textAnchor={n === max ? "end" : "middle"} x={40 + (480 * n) / max} y="190">
                 {n} s
               </text>
             )}
@@ -100,7 +190,7 @@ function Curve({ s, c, change }: Chart) {
           );
         })}
       </svg>
-      <div className="rb-row">
+      <div className="rb-plot-key">
         {list.map((r, i) => (
           <button
             className="rb-key"
@@ -116,15 +206,12 @@ function Curve({ s, c, change }: Chart) {
                 strokeWidth="3"
               />
             </svg>
-            {ref(r)} · {c.score(r)}
+            <RunLabel r={r} c={c} />
+            <strong>{display(c.score(r), s)}</strong>
           </button>
         ))}
       </div>
-      {s.sel === c.pick.run_id && (
-        <a className="rb-selected-link rb-link" href="#selected-run">
-          View {ref(c.pick)} and compare <Mark k="desc" size={14} />
-        </a>
-      )}
+      {s.sel === c.pick.run_id && <SelectedLink r={c.pick} />}
       <small>
         Up to 8 receipts. The curve stops at {max} s. Counts use {deadline(s)}.
       </small>
@@ -195,46 +282,7 @@ function Tasks({ s, c, change }: Chart) {
               No full pass
             </span>
           </div>
-          <div className="rb-bars">
-            {c.measured.map((r) => {
-              const v = outcomes(r, s)!;
-              return (
-                <div key={r.run_id}>
-                  <button
-                    className="rb-bar"
-                    onClick={() => change({ sel: r.run_id })}
-                    aria-pressed={c.pick === r}
-                  >
-                    <span className="rb-barname">
-                      <Glyph r={r} />
-                      <span className="rb-run-label" title={name(r)}>
-                        {name(r)}
-                      </span>
-                      <small>
-                        {r.example && "Example "}
-                        {ref(r)}
-                      </small>
-                    </span>
-                    <Track {...{ s, r }} />
-                    <strong>
-                      {v.met}
-                      <small> / {v.total}</small>
-                    </strong>
-                    <span className="sr-only">
-                      {" "}
-                      {s.limit ? "correct on time, " + v.late + " later," : "correct,"}{" "}
-                      {v.total - v.late - v.met} without a full pass
-                    </span>
-                  </button>
-                  {s.sel === r.run_id && (
-                    <a className="rb-selected-link rb-link" href="#selected-run">
-                      View {ref(r)} and compare <Mark k="desc" size={14} />
-                    </a>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <RankedBars {...{ s, c, change }} />
         </>
       )}
       <figcaption className="rb-small">
@@ -243,16 +291,16 @@ function Tasks({ s, c, change }: Chart) {
         ) : (
           <>
             <strong>
-              {ref(a)}{" "}
+              {name(a)} (receipt {ref(a)}){" "}
               {tie ? "shares the lead" : s.limit ? "leads at " + deadline(s) : "has the most full passes"}.
             </strong>{" "}
             {best !== a && (
               <>
-                Without a time limit, {ref(best)} passed {overall(best) - overall(a)} more tasks.{" "}
+                Without a time limit, {name(best)} (receipt {ref(best)}) passed {overall(best) - overall(a)} more tasks.{" "}
               </>
             )}
             <Link className="rb-link rb-compare-pair" href={compareHref([a, other], s)}>
-              Compare {ref(a)} and {ref(other)}
+              Compare receipts {ref(a)} and {ref(other)}
             </Link>
           </>
         )}
@@ -284,86 +332,161 @@ function Tasks({ s, c, change }: Chart) {
   );
 }
 
+// Keep each marker at its measured value. Label it directly when space allows.
+// The name buttons below the plot remain available even for coincident points.
+function labelPoints(field: HTMLDivElement) {
+  const bounds = field.getBoundingClientRect();
+  const markers = Array.from(field.querySelectorAll("button"));
+  const boxes = markers.map((marker) => marker.getBoundingClientRect());
+  const occupied = [...boxes];
+  const overlaps = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right + 3 && b.left < a.right + 3 && a.top < b.bottom + 3 && b.top < a.bottom + 3;
+  const sides = markers.map((marker, i) => {
+    const label = marker.querySelector("span.rb-point-label")!.getBoundingClientRect();
+    const box = boxes[i];
+    for (const side of ["right", "left"]) {
+      const x = side === "right" ? box.right + 5 : box.left - 5 - label.width;
+      const y = box.top + (box.height - label.height) / 2;
+      const slot = new DOMRect(x, y, label.width, label.height);
+      if (x < bounds.left - 12 || slot.right > bounds.right + 12 || occupied.some((r) => overlaps(slot, r))) continue;
+      occupied.push(slot);
+      return side;
+    }
+    return "hidden";
+  });
+  markers.forEach((marker, i) => { marker.dataset.side = sides[i]; });
+}
+
 function Frontier({ s, c, change }: Chart) {
+  const field = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = field.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => labelPoints(node));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [c]);
   const tool = profile(s) === "tools";
-  const points = c.measured
-    .map((r) => ({
-      r,
-      x: tool ? r.metrics.c1_draftable_toks : c.score(r),
-      y: tool ? c.score(r) : totals(r, s)?.points,
-    }))
-    .filter((p): p is { r: Run; x: number; y: number } => p.x != null && p.y != null);
-  const xTitle = tool ? "Draftable speed" : label(s),
-    yTitle = s.m === "passes" ? "Full passes" : "Tool points";
-  const xs = points.map((p) => p.x),
-    ys = points.map((p) => p.y);
-  const scale = (v: number, vs: number[]) =>
-    Math.max(...vs) === Math.min(...vs) ? 0.5 : (v - Math.min(...vs)) / (Math.max(...vs) - Math.min(...vs));
-  const edge = points.filter(
+  const xView = tool ? { ...s, m: "c1" as const } : s;
+  const yView = tool ? s : { ...s, m: "points" as const };
+  const xTitle = label(xView);
+  const yTitle = label(yView);
+  const points = c.chartRows.flatMap((r) => {
+    const x = tool ? r.metrics.c1_draftable_toks : c.score(r);
+    const y = tool ? c.score(r) : totals(r, s)?.points;
+    return x == null || y == null ? [] : [{ r, x, y }];
+  });
+  if (!points.length) return <p>No paired measurements. Switch to bars to see the available results.</p>;
+
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  const xMin = Math.min(...xs), xMax = Math.max(...xs), yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const scale = (v: number, min: number, max: number) => min === max ? 50 : 100 * (v - min) / (max - min);
+  const edge = points.length < 2 ? [] : points.filter(
     (p) =>
       !points.some((q) => (low(s) ? q.x <= p.x : q.x >= p.x) && q.y >= p.y && (q.x !== p.x || q.y !== p.y)),
   );
+  const active = points.find(({ r }) => r === c.pick);
+  const describe = (p: (typeof points)[number]) =>
+    name(p.r) + " Receipt " + ref(p.r) + " · " + xTitle + " " + display(p.x, xView) +
+    " · " + yTitle + " " + display(p.y, yView) + (edge.includes(p) ? " · Best tradeoff" : "");
+  return (
+    <>
+      <div className="rb-small">{yTitle} ↑</div>
+      <div className="rb-scatter" role="group" aria-label={xTitle + " versus " + yTitle}>
+        <div className="rb-field" ref={field}>
+          {yMax !== yMin && <small className="rb-ymax">{display(yMax, yView)}</small>}
+          <small className={yMax === yMin ? "rb-middle" : "rb-ymin"}>{display(yMin, yView)}</small>
+          {points.map((p) => (
+            <button
+              key={p.r.run_id}
+              className={edge.includes(p) ? "edge" : ""}
+              title={describe(p)}
+              aria-label={describe(p)}
+              aria-pressed={p.r === c.pick}
+              onClick={() => change({ sel: p.r.run_id })}
+              style={{ left: scale(p.x, xMin, xMax) + "%", bottom: scale(p.y, yMin, yMax) + "%" }}
+            >
+              <Glyph r={p.r} />
+              <span className="rb-point-label" aria-hidden="true">
+                {name(p.r)}{" "}
+                <span>Receipt {ref(p.r)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="rb-axis rb-small">
+        <span>{xMin !== xMax && display(xMin, xView)}</span>
+        <span>{xTitle} {low(s) ? "← lower" : "higher →"}</span>
+        <span>{display(xMax, xView)}</span>
+      </div>
+      <div className="rb-plot-reading" role="status">
+        {active ? (
+          <>
+            <b>{c.rank(active.r) != null && "Rank " + c.rank(active.r) + " · "}{name(active.r)} · Receipt {ref(active.r)}</b>
+            <span>{display(active.x, xView)} · {display(active.y, yView)} {yTitle.toLowerCase()}</span>
+          </>
+        ) : "The selected receipt is missing a measurement."}
+      </div>
+      <div className="rb-plot-key">
+        {points.map((p) => (
+          <button
+            key={p.r.run_id}
+            className="rb-key"
+            aria-pressed={p.r === c.pick}
+            title={describe(p)}
+            onClick={() => change({ sel: p.r.run_id })}
+          >
+            <Glyph r={p.r} />
+            <RunLabel r={p.r} c={c} />
+            {edge.includes(p) && <span className="rb-edge">Best tradeoff</span>}
+          </button>
+        ))}
+      </div>
+      {active && <SelectedLink r={active.r} />}
+      <small>
+        {points.length < 2
+          ? "One paired measurement. No head-to-head comparison."
+          : "Best tradeoff means no other plotted run improves one measure without losing ground on the other."}
+        {points.length < c.rows.length && " Only runs with both measurements appear here."}
+      </small>
+    </>
+  );
+}
+
+function MetricChart(props: Chart) {
+  const { s, change } = props;
+  const tool = profile(s) === "tools";
   return (
     <figure className="rb-card rb-pad rb-stack">
       <div className="rb-row spread">
         <h2>
-          {xTitle} vs. {yTitle.toLowerCase()}
+          {s.tradeoffs
+            ? (tool ? "Draftable speed" : label(s)) + " vs. " + (s.m === "passes" ? "full passes" : "tool points")
+            : low(s) ? "Time to first token" : tool ? "Tool use" : profile(s) === "custom" ? "ReceiptIndex" : "Output speed"}
         </h2>
-        <Link className="rb-link" href="/standard#workloads">
-          Method
-        </Link>
+        <Toggle
+          title="Chart view"
+          options={[["bars", "Bars"], ["tradeoffs", "Tradeoffs"]]}
+          value={s.tradeoffs ? "tradeoffs" : "bars"}
+          onChange={(view) => change({ tradeoffs: view === "tradeoffs" })}
+        />
       </div>
-      {points.length > 0 ? (
-        <>
-          <div className="rb-scatter" role="group" aria-label={xTitle + " versus " + yTitle}>
-            <small className="rb-ymax">{Math.max(...ys).toFixed(1)}%</small>
-            <small className="rb-ymin">{Math.min(...ys).toFixed(1)}%</small>
-            {points.map((p) => (
-              <button
-                key={p.r.run_id}
-                className={edge.includes(p) ? "edge" : ""}
-                title={name(p.r) + " · " + p.x.toFixed(2) + " · " + p.y.toFixed(2) + "%"}
-                aria-label={
-                  ref(p.r) +
-                  " " +
-                  name(p.r) +
-                  ", " +
-                  xTitle +
-                  " " +
-                  p.x.toFixed(2) +
-                  ", " +
-                  yTitle +
-                  " " +
-                  p.y.toFixed(2) +
-                  "%"
-                }
-                aria-pressed={p.r === c.pick}
-                onClick={() => change({ sel: p.r.run_id })}
-                style={{ left: 6 + 88 * scale(p.x, xs) + "%", bottom: 9 + 82 * scale(p.y, ys) + "%" }}
-              >
-                {ref(p.r)}
-              </button>
-            ))}
-          </div>
-          <div className="rb-row spread rb-small">
-            <span>{Math.min(...xs).toFixed(1)}</span>
-            {xTitle} {low(s) ? "← lower" : "higher →"}
-            <span>{Math.max(...xs).toFixed(1)}</span>
-          </div>
-          <p className="rb-small">
-            Best tradeoffs · {edge.map((p) => ref(p.r)).join(", ")}. Selected in blue.{" "}
-            {points.length < c.measured.length ? "Some receipts lack exact tool results." : ""}
-          </p>
-        </>
-      ) : (
-        <p>No paired measurements for this chart.</p>
-      )}
+      {s.tradeoffs ? <Frontier {...props} /> : <RankedBars {...props} />}
       <figcaption className="rb-note">
-        {profile(s) === "custom"
-          ? "ReceiptIndex uses fixed assumptions for missing data."
-          : low(s)
-            ? "First streamed token can include reasoning."
-            : "Token rates depend on the tokenizer. Speed includes the initial wait."}
+        <Mark k="info" />
+        <span>
+          {profile(s) === "custom"
+            ? "ReceiptIndex uses fixed assumptions for missing data."
+            : low(s)
+              ? "Shorter waits are better. The first token can include reasoning."
+              : tool
+                ? "Tool points include partial credit. Full passes require a completely correct result."
+                : "Tokens per second include the initial wait. Token sizes vary by model."}{" "}
+          <Link className="rb-link" href={profile(s) === "custom" ? "/standard#ranking" : "/standard#workloads"}>
+            Method
+          </Link>
+        </span>
       </figcaption>
     </figure>
   );
@@ -379,15 +502,12 @@ function Measurements({ s, c, change }: Chart) {
           ? "Reported prompt length · first request → replay"
           : "Estimated total · slowest repeat median wait"}
       </div>
-      {c.measured.map((r) => {
+      {c.rows.map((r) => {
         const w = waits(r, s);
         return (
           <div key={r.run_id} className="rb-measure rb-row spread" data-active={r === c.pick}>
             <button className="rb-row" aria-pressed={r === c.pick} onClick={() => change({ sel: r.run_id })}>
-              <Glyph r={r} />
-              <span className="rb-run-label">
-                {name(r)} {ref(r)}
-              </span>
+              {long ? <span>{name(r)} · Receipt {ref(r)}</span> : <RunLabel r={r} c={c} />}
             </button>
             {long ? (
               <span>
@@ -418,7 +538,7 @@ export function ChartPanel(props: Chart) {
   ) : kind === "shared" || kind === "long" ? (
     <Measurements {...props} />
   ) : (
-    <Frontier {...props} />
+    <MetricChart {...props} />
   );
 }
 export function Ticket({ s, c, change }: Chart) {

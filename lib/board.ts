@@ -52,6 +52,7 @@ export type View = {
   group: boolean;
   table: boolean;
   curve: boolean;
+  tradeoffs: boolean;
   sel: string;
   pins: string;
   sort: "rank" | "name" | "points" | "warnings";
@@ -81,6 +82,7 @@ export const defaults: View = {
   group: false,
   table: true,
   curve: false,
+  tradeoffs: false,
   sel: "",
   pins: "",
   sort: "rank",
@@ -94,6 +96,8 @@ export const profile = (s: View) =>
 export const mix = (s: View) => s.m === "c4" || s.m === "c8";
 export const low = (s: View) => s.m === "ttft" || profile(s) === "long";
 export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
+export const scoreHeading = (s: View) =>
+  s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
 export const modeName = (s: View) =>
   s.mode === "think" ? "Thinking on · 16,384 tokens" : "Thinking off · 4,096 tokens";
 export const setName = { all: "All 109 tasks", core: "Core · 69", hard: "Hard Mode · 40" };
@@ -173,7 +177,8 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.set = choice("set", ["all", "core", "hard"]);
   s.sort = choice("order", ["rank", "name", "points", "warnings"]);
   s.cert = choice("cert", ["valid", "verified", "reference"]);
-  for (const k of ["clean", "complete", "curve", "group", "reverse"] as const) s[k] = p.get(k) === "1";
+  for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
+    s[k] = p.get(k) === "1";
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
@@ -399,6 +404,7 @@ export function board(runs: Run[], s: View) {
     s.sort === "rank" ? score(r) : s.sort === "name" ? name(r) : (totals(r, s)?.[s.sort] ?? null);
   if (s.reverse || s.sort !== "rank")
     rows.sort((a, b) => {
+      if ((score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
       const x = sortVal(a),
         y = sortVal(b);
       if (x == null || y == null) return Number(x == null) - Number(y == null);
@@ -409,7 +415,9 @@ export function board(runs: Run[], s: View) {
           : (s.sort === "warnings" || (s.sort === "rank" && low(s)) ? 1 : -1) * (x - Number(y)))
       );
     });
-  return { pool, excluded, measured, missing, rank, score, all, rows, pick, pins };
+  // Grouping and sorting change which rows are drawn, never their comparison pool or ranks.
+  const chartRows = rows.filter((r) => score(r) != null);
+  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins };
 }
 export type Result = ReturnType<typeof board>;
 

@@ -16,6 +16,7 @@ import {
   query,
   ref,
   rig,
+  scoreHeading,
   totals,
   type Result,
   type View,
@@ -65,7 +66,7 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
         {s.group && <small>{c.rows.length} shown · best per model plus selected and pinned receipts</small>}
         {(s.reverse || s.sort !== "rank") && (
           <span className="rb-small">
-            Sorting changes row order only.{" "}
+            Sorting changes the order in both views. Ranks stay the same.{" "}
             <button className="rb-link" onClick={() => change({ sort: "rank", reverse: false })}>
               Restore order
             </button>
@@ -95,8 +96,8 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
               <th>Rank</th>
               {col("name", "Model & recipe")}
               <th>Hardware</th>
-              {col("rank", s.m === "timed" ? (s.limit ? "By " + s.limit + " s" : "Full passes") : label(s))}
-              {col("points", "Tool points")}
+              {col("rank", scoreHeading(s))}
+              {s.m === "points" ? <th>Points earned</th> : col("points", "Tool points")}
               {col("warnings", "Warnings")}
               <th>Actions</th>
             </tr>
@@ -106,7 +107,7 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
               const t = totals(r, s),
                 pinned = c.pins.includes(r);
               return (
-                <tr key={r.run_id} data-selected={r === c.pick}>
+                <tr key={r.run_id} data-selected={r === c.pick} data-run={r.run_id}>
                   <td>
                     <span className="rb-compact">Rank </span>
                     {c.rank(r) ?? "—"}
@@ -115,14 +116,16 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
                     <button
                       className="rb-row rb-model-select"
                       title={name(r)}
+                      aria-pressed={r === c.pick}
+                      aria-label={name(r) + " · Receipt " + ref(r)}
                       onClick={() => change({ sel: r.run_id })}
                     >
-                      <Glyph r={r} />
+                      {r === c.pick ? <Mark k="tick" /> : <Glyph r={r} />}
                       <span>{isCyberFrost(r) ? "Qwen4 35B" : name(r)}</span>
                     </button>
                     <small>
                       {r.example && "Example · "}
-                      {ref(r)} · {isCyberFrost(r) && "Cyber-Frost · "}
+                      Receipt {ref(r)} · {isCyberFrost(r) && "Cyber-Frost · "}
                       {r.quant} · {r.model_revision.slice(0, 9)}
                     </small>
                   </td>
@@ -131,17 +134,15 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
                     <small>{engine(r)}</small>
                   </td>
                   <td>
-                    <span className="rb-compact">{label(s)} </span>
+                    <span className="rb-compact">{scoreHeading(s)} </span>
                     <strong className="rb-result-number">{display(c.score(r), s)}</strong>
                   </td>
                   <td>
-                    <span className="rb-compact">Tool points </span>
+                    <span className="rb-compact">{s.m === "points" ? "Points earned " : "Tool points "}</span>
                     {t ? (
                       <>
-                        {t.points.toFixed(2)}%
-                        <small>
-                          {t.earned}/{2 * t.graded} · {t.graded} graded
-                        </small>
+                        {s.m === "points" ? t.earned + " / " + 2 * t.graded : t.points.toFixed(2) + "%"}
+                        <small>{s.m !== "points" && t.earned + "/" + 2 * t.graded + " · "}{t.graded} graded</small>
                       </>
                     ) : (
                       "Unknown"
@@ -208,7 +209,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
     const next = { ...s, ...patch };
     if (
       save &&
-      Object.keys(patch).some((k) => !["sel", "table", "curve", "sort", "reverse", "group"].includes(k))
+      Object.keys(patch).some((k) => !["sel", "table", "curve", "tradeoffs", "sort", "reverse", "group"].includes(k))
     )
       setUndo(s);
     if (!save) setUndo(null);
