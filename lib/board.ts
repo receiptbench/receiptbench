@@ -1,4 +1,4 @@
-import { modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
+import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
 import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
@@ -6,12 +6,12 @@ import { overallScore } from "./ranking.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
+  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
   timed: ["On time", "timer", ["timed"]],
   solo: ["One user", "user", ["c1", "adv", "ttft"]],
   shared: ["Shared server", "server", ["c4", "c8"]],
   tools: ["Tool use", "tool", ["points", "passes"]],
   long: ["Long prompts", "paper", ["replay", "cold", "strict"]],
-  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
 } as const;
 export const labels = {
   timed: "Tasks completed on time",
@@ -224,6 +224,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.cert = choice("cert", ["valid", "verified", "reference"]);
   for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
     s[k] = p.get(k) === "1";
+  if (!p.has("group") && p.get("view") === "models") s.group = true;
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
@@ -431,22 +432,17 @@ export function board(runs: Run[], s: View) {
   );
   const rank = (r: Run) => (measured.length < 2 || profile(s) === "long" ? null : (positions.get(r) ?? null));
   const all = measured.concat(missing);
-  const pick = all.find((r) => r.run_id === s.sel) ?? all[0];
+  const ordered = all.slice();
+  const selected = all.find((r) => r.run_id === s.sel);
+  const pick = selected ?? all[0];
   const pins = [...new Set(s.pins.split(","))]
     .map((id) => runs.find((r) => r.run_id === id))
     .filter((r): r is Run => !!r)
     .slice(0, 3);
-  const seen = new Set<string>();
-  const rows = all.filter((r) => {
-    const key = modelFamilyKey(r.model_repo) || r.model_repo;
-    if (s.group && seen.has(key) && !pins.includes(r) && pick !== r) return false;
-    seen.add(key);
-    return true;
-  });
   const sortVal = (r: Run) =>
     s.sort === "rank" ? score(r) : s.sort === "name" ? name(r) : (totals(r, s)?.[s.sort] ?? null);
   if (s.reverse || s.sort !== "rank")
-    rows.sort((a, b) => {
+    ordered.sort((a, b) => {
       if ((score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
       const x = sortVal(a),
         y = sortVal(b);
@@ -458,9 +454,27 @@ export function board(runs: Run[], s: View) {
           : (s.sort === "warnings" || (s.sort === "rank" && low(s)) ? 1 : -1) * (x - Number(y)))
       );
     });
-  // Grouping and sorting change which rows are drawn, never their comparison pool or ranks.
+  // Keep every matching recipe, including ties and unmeasured runs. The first
+  // appearance in the chosen sort determines the order of model sections.
+  const byModel = new Map<string, Run[]>();
+  if (s.group) {
+    for (const r of ordered) {
+      const key = name(r).toLowerCase();
+      const group = byModel.get(key);
+      if (group) group.push(r);
+      else byModel.set(key, [r]);
+    }
+  }
+  const sections = s.group
+    ? Array.from(byModel, ([key, items]) => ({ key, title: name(items[0]), items }))
+    : [{ key: "all", title: "", items: ordered }];
+  const rows = s.group ? sections.flatMap((section) => section.items) : ordered;
   const chartRows = rows.filter((r) => score(r) != null);
-  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins, variant: runVariants(runs) };
+  return {
+    pool, excluded, measured, sections, rank, score, all, rows, chartRows, pick, pins,
+    hasSelection: !!selected,
+    variant: runVariants(runs),
+  };
 }
 export type Result = ReturnType<typeof board>;
 

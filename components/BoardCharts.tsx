@@ -121,7 +121,7 @@ function RankedBars({ s, c, change }: Chart) {
                 </span>
               )}
             </button>
-            {s.sel === r.run_id && <SelectedLink r={r} />}
+            {c.hasSelection && c.pick === r && <SelectedLink r={r} />}
           </div>
         );
       })}
@@ -214,7 +214,7 @@ function Curve({ s, c, change }: Chart) {
           </button>
         ))}
       </div>
-      {s.sel === c.pick.run_id && <SelectedLink r={c.pick} />}
+      {c.hasSelection && <SelectedLink r={c.pick} />}
       <small>
         Up to 8 receipts. The curve stops at {max} s. Counts use {deadline(s)}.
       </small>

@@ -320,8 +320,9 @@ export function Methods() {
           hardware is exploratory.
         </p>
         <p>
-          Sorting the table preserves rank. By model groups names heuristically, keeping the top eligible receipt
-          per family plus pinned and selected receipts. Compare revisions before treating setups as equivalent.
+          All runs shows a single list. By model keeps every matching run and groups recipes under each
+          model name. Use the model family filter to show only one family. Ranks stay the same across
+          both views. Check revisions before treating setups as equivalent.
         </p>
         <details>
           <summary>One user, shared server and tool use</summary>
