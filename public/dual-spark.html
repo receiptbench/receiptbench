@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>How fast can two DGX Sparks go? · ReceiptBench</title>
-<meta name="description" content="Explore 230, 280 and 300 tok/s targets on two DGX Sparks. Model expert reuse, draft acceptance and communication, then compare public DeepSeek V4.1 Flash receipts.">
+<meta name="description" content="Choose a model with public dual DGX Spark receipts. Compare eight-stream throughput, set a target and explore the time available for each round.">
 <link rel="canonical" href="https://receiptbench.dev/dual-spark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cstyle%3E%3Aroot%7B--bg%3A%23F5F5F2%3B--gold%3A%238A6A2E%3B--paper%3A%230B0D10%7D%40media%20(prefers-color-scheme%3Adark)%7B%3Aroot%7B--bg%3A%230B0D10%3B--gold%3A%23D4B06A%3B--paper%3A%23F5F5F2%7D%7D%3C%2Fstyle%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20fill%3D%22var(--bg)%22%2F%3E%3Cpath%20fill%3D%22var(--paper)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2040.00H60V52.00L50.67%2056.00L41.33%2052.00L32.00%2056.00L22.67%2052.00L13.33%2056.00L4.00%2052.00H4ZM10.0%2042.64H10.0Q13%2042.64%2013%2045.64V46.36Q13%2049.36%2010.0%2049.36H10.0Q7%2049.36%207%2046.36V45.64Q7%2042.64%2010.0%2042.64ZM54.0%2042.64H54.0Q57%2042.64%2057%2045.64V46.36Q57%2049.36%2054.0%2049.36H54.0Q51%2049.36%2051%2046.36V45.64Q51%2042.64%2054.0%2042.64ZM19%2044.50H45V47.50H19Z%22%2F%3E%3Cpath%20fill%3D%22var(--gold)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2024.00H60V36.00H4ZM10.0%2026.64H10.0Q13%2026.64%2013%2029.64V30.36Q13%2033.36%2010.0%2033.36H10.0Q7%2033.36%207%2030.36V29.64Q7%2026.64%2010.0%2026.64ZM54.0%2026.64H54.0Q57%2026.64%2057%2029.64V30.36Q57%2033.36%2054.0%2033.36H54.0Q51%2033.36%2051%2030.36V29.64Q51%2026.64%2054.0%2026.64Z%22%2F%3E%3Cpath%20fill%3D%22var(--gold)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%208.00H60V20.00H4ZM10.0%2010.64H10.0Q13%2010.64%2013%2013.64V14.36Q13%2017.36%2010.0%2017.36H10.0Q7%2017.36%207%2014.36V13.64Q7%2010.64%2010.0%2010.64ZM54.0%2010.64H54.0Q57%2010.64%2057%2013.64V14.36Q57%2017.36%2054.0%2017.36H54.0Q51%2017.36%2051%2014.36V13.64Q51%2010.64%2054.0%2010.64Z%22%2F%3E%3C%2Fsvg%3E">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ReceiptBench">
 <meta property="og:title" content="How fast can two DGX Sparks go?">
 <meta property="og:url" content="https://receiptbench.dev/dual-spark">
-<meta property="og:description" content="Two Sparks, 546 GB/s of combined peak memory bandwidth. What would it take to reach 280 tokens per second across eight streams?">
+<meta property="og:description" content="Compare eight-stream throughput targets with each model’s latest public receipt on two DGX Sparks.">
 <meta property="og:image" content="https://receiptbench.dev/favicon-512.png">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="How fast can two DGX Sparks go?">
-<meta name="twitter:description" content="Compare public DeepSeek receipts and explore what it would take to reach 280 tok/s on two Sparks.">
+<meta name="twitter:description" content="Choose a model and compare your throughput target with public receipts on two DGX Sparks.">
 <meta name="twitter:image" content="https://receiptbench.dev/favicon-512.png">
 <style>
 :root{--paper:#f5f2ea;--ink:#191d22;--muted:#50575b;--rule:#cbd3c9;--teal:#006958;--hot:#ad4226;--navy:#121820;--lime:#ffbf43;--mono:'Cascadia Mono',Consolas,monospace}
@@ -132,8 +132,16 @@ tbody tr:first-child td{background:#eef4ec}
 }
 .intro{padding:24px 0 18px}
 .intro p{max-width:900px}
-.targets{display:grid;grid-template-columns:1fr 2fr;gap:14px;align-items:center;margin-bottom:20px}
-.targets h2{font-size:21px;margin-bottom:3px}
+.targets{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:18px;align-items:end;margin-bottom:12px}
+.targets label{font-weight:650}
+#family{display:block;width:100%;height:46px;margin-top:6px;font-size:16px;text-overflow:ellipsis}
+.targetLabel{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.targetLabel h2{font-size:17px;letter-spacing:-.015em}
+#comparison{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#e4eee5;color:#315447;border-radius:8px;padding:14px 0;margin:0 0 18px;font-size:14px}
+#comparison div{padding:0 18px;border-left:1px solid #c1d5c8}
+#comparison div:first-child{border:none}
+#comparison strong{display:block;color:var(--teal);font:600 clamp(18px,1.7vw,22px)/1.4 var(--mono);overflow-wrap:anywhere}
+#proofModel{overflow-wrap:anywhere}
 .goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .goals button{display:flex;gap:4px;justify-content:space-between;align-items:baseline;color:var(--teal);padding:10px 14px}
 .goals button[aria-pressed=true]{color:white}
@@ -172,9 +180,9 @@ td:first-child{overflow-wrap:anywhere}
  .goals span{font-size:12px}
 }
 @media(max-width:900px){
- .targets{grid-template-columns:1fr;gap:9px;margin-bottom:14px}
- .targets>div:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
- .targets h2{font-size:18px}
+ .targets{grid-template-columns:minmax(0,1fr);gap:12px}
+ #comparison div{padding:0 10px}
+ #comparison{font-size:13px}
  .legend{gap:5px 13px}
  .form{padding-bottom:14px}
 }
@@ -185,7 +193,10 @@ td:first-child{overflow-wrap:anywhere}
  .goals span{font-size:13px}
  .legend{font-size:12px;gap:4px 10px}
  .intro{padding-top:16px;padding-bottom:14px}
- .targets>div:first-child{display:block}
+ .targetLabel{display:block}
+ .targetLabel h2{margin-bottom:4px}
+ #comparison{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px;padding:12px 0}
+ #comparison div:nth-child(3){border:none}
  .form .group{margin-top:10px}
  .score .unit{font-size:14px}
  .scroll td span{font-size:12px}
@@ -193,6 +204,7 @@ td:first-child{overflow-wrap:anywhere}
  .form .presets button{flex:auto}
 }
 @media(max-width:360px){
+ .intro .kicker{font-size:11px;letter-spacing:.04em}
  .goals b{font-size:15px}.mark{font-size:16px}#copy{font-size:12px}
  .form,.panel{padding:12px}.form .row label{font-size:13px}
  .readout b{font-size:12px}.readout span{font-size:11px}
@@ -213,27 +225,39 @@ td:first-child{overflow-wrap:anywhere}
 </header>
 <main>
 <section class="intro">
-<div><div class="kicker">Dual Spark calculator &nbsp; / &nbsp; 8 streams</div>
+<div><div class="kicker">Dual Spark calculator &nbsp; / &nbsp; 8&nbsp;streams</div>
 <h1>How fast can two DGX Sparks go?</h1>
-<p>Pick an eight-stream target and see how expert reuse, accepted drafts and communication affect the time available for each round. Compare your target with <a href="#proof">public DeepSeek V4.1 Flash receipts</a>.</p>
+<p>Choose a model and compare your eight-stream target with its <a href="#proof">public receipts</a>. Then explore how expert reuse, draft acceptance and communication affect an example round.</p>
 <p id="shareResult" role="status"></p><input id="fallback" aria-label="Scenario link to copy" readonly hidden></div>
 </section>
 <section class="targets" aria-label="Throughput goals">
-<div><h2>Choose a target</h2><p id="reference" class="small" role="status">Eight streams combined</p></div>
+<div>
+<label for="family">Model family</label>
+<select id="family" disabled><option value="">Public models require JavaScript</option></select>
+</div>
+<div>
+<div class="targetLabel"><h2>Choose a target</h2><p id="reference" class="small" role="status">Eight streams combined</p></div>
 <div class="goals">
 <button data-goal="230"><b>230 <small>tok/s</small></b><span></span></button>
 <button data-goal="280" aria-pressed="true"><b>280 <small>tok/s</small></b><span></span></button>
 <button data-goal="300"><b>300 <small>tok/s</small></b><span></span></button>
 </div>
+</div>
 </section>
+<div id="comparison" role="status" hidden>
+<div>Latest C8 result<strong id="latestRate"></strong></div>
+<div><span id="gapLabel"></span><strong id="targetGap"></strong></div>
+<div><span id="paceLabel"></span><strong id="pace"></strong></div>
+<div><span id="budgetLabel"></span><strong id="targetTime"></strong></div>
+</div>
 <noscript><p class="soft">Enable JavaScript to change the inputs. The illustrated round reads 56.62 GB of weights for 24 committed tokens. Its bandwidth ceiling is 231.4 tok/s across eight streams.</p></noscript>
 <section id="model" aria-label="Illustrative eight-stream throughput model">
 <div class="form">
-<div class="bar"><h2>Set the assumptions</h2><button id="reset">Reset</button></div>
+<div class="bar"><h2>Example round</h2><button id="reset">Reset</button></div>
 <div class="presets" aria-label="Example settings">
 <button id="base">Example</button><button id="reuse">25% fewer reads</button><button id="extra">8 more tokens</button>
 </div>
-<div class="group"><div class="row"><label for="goal">Target throughput</label><output id="goalOut" for="goal">280 tok/s</output></div><input type="range" min="100" max="500" step="5" value="280" id="goal"></div>
+<div class="group"><div class="row"><label for="goal">Target throughput</label><output id="goalOut" for="goal">280 tok/s</output></div><input type="range" min="1" max="500" step="1" value="280" id="goal"></div>
 <div class="toggle" role="group" aria-label="Round inputs"><button id="direct" aria-pressed="true">Direct inputs</button><button id="derive" aria-pressed="false">Drafts &amp; reuse</button></div>
 <div id="manual">
 <div class="group"><div class="row"><label for="union">Expert reads per layer</label><output id="unionOut" for="union">128</output></div><input type="range" min="20" max="300" step="1" value="128" id="union"></div>
@@ -257,7 +281,7 @@ td:first-child{overflow-wrap:anywhere}
 </div>
 <div class="panel">
 <div>
-<div class="kicker" id="estimateLabel">Modeled ceiling · Expert weights only</div>
+<div class="kicker" id="estimateLabel">Example ceiling · Expert weights only</div>
 <div class="score"><strong id="speed">231.4</strong><span class="unit">tok/s &nbsp;·&nbsp; 8 streams total</span></div>
 <p id="answer" aria-live="polite">A 280 tok/s target allows 85.7 ms per round. Expert reads alone take 103.7 ms in this example.</p>
 </div>
@@ -274,11 +298,14 @@ td:first-child{overflow-wrap:anywhere}
 <svg id="chart" viewBox="0 0 490 193" role="img" aria-label="Modeled throughput by expert reads"></svg>
 <figcaption>Gold shows modeled throughput as reads change. The dashed line marks the target. All other inputs stay fixed.</figcaption>
 </figure>
-<p class="panelNote">Illustrative inputs. The receipts report throughput, not a breakdown of memory reads or time per round.</p>
+<p class="panelNote">This example uses the same expert sizes for every selection. Only the comparison above uses the selected model’s measured throughput.</p>
 </div>
 </section>
 <details id="math">
 <summary>What the hardware limit really means</summary>
+<h3>Comparing your target with a public result</h3>
+<p>For the same number of committed tokens, divide the count by the selected family’s latest C8 rate and multiply by 1,000 to estimate milliseconds at that pace. Repeat with the target rate for your time budget. These are steady-rate estimates. A receipt does not measure individual rounds or specify how many experts were read.</p>
+<h3>The illustrative expert model</h3>
 <p><a href="https://www.nvidia.com/en-us/products/workstations/dgx-spark/">NVIDIA rates each Spark at 273 GB/s</a> of memory bandwidth. The combined peak of <strong>546 GB/s</strong> assumes both machines read local memory in parallel and finish together. An uneven split leaves one machine waiting. The link between them has its own bandwidth and latency.</p>
 <p>That peak limits bytes per second. The number of useful tokens per byte depends on which experts the model needs, how often their weights are reused and how many draft tokens the target accepts.</p>
 <h3>From bytes to tokens</h3>
@@ -292,22 +319,22 @@ td:first-child{overflow-wrap:anywhere}
 <p>At 280 tok/s, 24 committed tokens allow 85.7 ms. The example’s 56.62 GB of weights take 103.7 ms at peak. At full bandwidth, a higher rate requires fewer bytes, more committed tokens or less uncovered work. Changes in precision can also change quality. For background, see <a href="https://arxiv.org/abs/2211.17192">Fast Inference from Transformers via Speculative Decoding</a>.</p>
 </details>
 <section id="proof" aria-labelledby="proofTitle">
-<div class="kicker">Public receipts &nbsp; / &nbsp; DeepSeek V4.1 Flash</div>
+<div class="kicker" id="proofModel">Public receipts</div>
 <h2 id="proofTitle">What did two Sparks actually deliver?</h2>
 <p id="receiptStatus" class="status" role="status">Enable JavaScript and connect to ReceiptBench to check public runs.</p>
 <p id="receiptSummary" hidden></p>
 <div class="scroll" hidden>
-<table aria-label="DeepSeek V4.1 Flash throughput in tokens per second, median first token time and tool scores">
+<table aria-labelledby="proofModel">
 <thead><tr><th scope="col">Receipt · Accepted (UTC)</th><th scope="col">C1 draftable</th><th scope="col">C1 adversarial</th><th scope="col">C4 total</th><th scope="col">C8 total</th><th scope="col">First token</th><th scope="col">Tool-Eval Hard</th></tr></thead>
 <tbody id="receipts"></tbody>
 </table>
 </div>
 <p class="small">Rates are in tok/s. C1 uses one stream. C4 and C8 are aggregate estimates. Under C8, the range shows the lowest and highest repeats when available. First token is the median wait. Tool-Eval Hard shows scores out of 100 with thinking on / off. A dash means the metric is missing.</p>
-<p>Target percentages use the most recently accepted qualifying receipt, even if an older run was faster. A negative percentage means the target is below that receipt’s C8 result. <a href="https://receiptbench.dev/changelog#c-dual-spark-public-receipts">What changed?</a></p>
+<p>Target percentages use the most recently accepted qualifying receipt for the selected family, even if an older run was faster. A negative percentage means the target is below that receipt’s C8 result. <a href="https://receiptbench.dev/changelog#c-dual-spark-models">What changed?</a></p>
 <details><summary>Which receipts qualify and when do they update?</summary>
-<p>This table uses the <a href="https://huggingface.co/datasets/receiptbench/results/blob/main/runs.jsonl">public results index</a>. It includes listed, ranked DeepSeek V4.1 Flash runs on two DGX Sparks across engines and fidelity tiers. Each needs a positive C8 result and a validation timestamp. The newest acceptance appears first. Ties go in receipt ID order. Pending submissions, examples and unranked runs are excluded.</p>
-<p>The page checks on load, when you return to the tab and every five minutes while visible. The site can cache a successful check for one minute. If a check fails, the comparison clears until a check succeeds. Shared links save your assumptions. The public baseline can change when you reopen a link.</p>
-<p>Each percentage is 100 × (target ÷ latest C8 − 1). The calculator uses your inputs for the round model. Receipt updates never adjust those inputs or change leaderboard scores.</p>
+<p>The dropdown comes from the <a href="https://huggingface.co/datasets/receiptbench/results/blob/main/runs.jsonl">public results index</a>. A model appears after its first listed, ranked run on two DGX Sparks with a positive C8 result and a validation timestamp. The calculator groups variants by model family using the leaderboard’s naming rules. The newest acceptance appears first within each family. Ties go in receipt ID order. Pending submissions, examples and unranked runs are excluded.</p>
+<p>The page checks on load, when you return to the tab and every five minutes while visible. The site can cache a successful check for one minute. If a check fails, the comparison clears until a check succeeds. Shared links save the selected family and your assumptions. The public baseline can change when you reopen a link.</p>
+<p>Each percentage is 100 × (target ÷ latest C8 − 1). DeepSeek V4.1 Flash keeps the original 230, 280 and 300 tok/s targets. Other families get suggested targets around 10%, 25% and 50% above their latest C8, rounded to whole tokens per second. Switching families keeps your target and other inputs. These scenarios have no effect on leaderboard scores.</p>
 </details>
 <details><summary>How should I compare these runs?</summary>
 <p>ReceiptBench estimates aggregate throughput by multiplying median per-stream throughput by concurrency. It averages the draftable and adversarial workloads within each repeat, then reports the median across repeats. Older receipts may use the harness’s window aggregate.</p>
@@ -324,6 +351,22 @@ const fields=['goal','union','bits','keep','share','sync','other','draft','accep
 const defaults=[280,128,2.5,24,100,0,0,24,16,2];
 const examples={base:[128,24],reuse:[96,24],extra:[128,32]};
 const streams=8;
+const originalFamily='deepseek-v4.1-flash';
+const originalTargets=[230,280,300];
+
+function targetChoices(family,c8){
+ if(!c8||family===originalFamily)return originalTargets;
+ // Whole-token suggestions are targets, never additional benchmark results.
+ const choices=[];
+ for(const ratio of [1.1,1.25,1.5]){
+  choices.push(Math.max((choices.at(-1)??0)+1,Math.round(c8*ratio)));
+ }
+ return choices;
+}
+
+function atPace(tokens,rate){
+ return 1000*tokens/rate;
+}
 
 function gap(target,c8){
  const percent=Number(((target/c8-1)*100).toFixed(1));
@@ -341,7 +384,7 @@ function model(inputs,useRouting){
  const readMs=1000*gb/(546*share/100);
  const added=sync+other;
  const roundMs=readMs+added;
- const budget=1000*committed/goal;
+ const budget=atPace(committed,goal);
  const speed=1000*committed/roundMs;
  const readLimit=Math.max(0,(budget-added)*active/readMs);
  return {goal,active,committed,gb,readMs,added,roundMs,budget,speed,readLimit};
@@ -352,6 +395,9 @@ function model(inputs,useRouting){
 'use strict';
 const el = id=>document.getElementById(id);
 let derived=false;
+let families=[];
+let selectedKey=null;
+let baseline=null;
 const values=()=>fields.map(id=>Number(el(id).value));
 const format=n=>String(Number(n.toFixed(2)));
 const ms=n=>n.toFixed(1)+' ms';
@@ -362,6 +408,7 @@ function clampRouting(draft){
 }
 function apply(v,mode=false){
  derived=mode;
+ el('goal').max=Math.max(Number(el('goal').max),v[0]);
  clampRouting(v[7]);
  fields.forEach((id,i)=>el(id).value=v[i]);
  update();
@@ -369,21 +416,30 @@ function apply(v,mode=false){
 function loadScenario(){
  if(location.hash==='#math'){el('math').open=true;return}
  // Support original links with five direct inputs as well as complete scenarios.
- const match=location.hash.match(/^#calc=(\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){4,10})$/);
+ const match=location.hash.match(/^#calc=(\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){4,10})(?:&model=([a-z0-9._-]{1,96}))?$/);
  if(!match||match[1].length>96)return;
  const v=match[1].split(',').map(Number);
  if(v.length===5)v.push(...defaults.slice(5),0);
  if(v.length!==fields.length+1||![0,1].includes(v.at(-1)))return;
  const valid=fields.every((id,i)=>{
   const field=el(id);
-  const max=id==='accepted'?v[7]:id==='occupancy'?streams+v[7]:Number(field.max);
+  // Restore a shared target even before the live model list sets the slider range.
+  const max=id==='goal'?20000000:id==='accepted'?v[7]:id==='occupancy'?streams+v[7]:Number(field.max);
   const steps=(v[i]-Number(field.min))/Number(field.step);
   return v[i]>=Number(field.min)&&v[i]<=max&&Math.abs(steps-Math.round(steps))<1e-6;
  });
- if(valid)apply(v,v.at(-1)===1);
+ if(!valid)return;
+ selectedKey=match[2]||originalFamily;
+ apply(v,v.at(-1)===1);
+ if(families.length)renderSelection();
 }
 el('copy').onclick=async()=>{
- const url='https://receiptbench.dev/dual-spark#calc='+[...values(),Number(derived)].join(',');
+ if(selectedKey&&!baseline){
+  set('shareResult','Choose an available model before sharing this scenario.');
+  return;
+ }
+ const family=baseline?'&model='+selectedKey:'';
+ const url='https://receiptbench.dev/dual-spark#calc='+[...values(),Number(derived)].join(',')+family;
  const field=el('fallback');
  try{
   await navigator.clipboard.writeText(url);
@@ -429,11 +485,26 @@ function plot(result){
  tx(align==='end'?right-2:left+2,y(tgt)-6,tgt+' tok/s',align,'#a8e6e2');
  svg.setAttribute('aria-label','Modeled throughput of '+speed.toFixed(1)+' tokens per second at '+format(u)+' reads per layer. Target '+tgt+' tokens per second.');
 }
+function compareTarget({goal,committed,budget}){
+ el('comparison').hidden=!baseline;
+ if(!baseline){
+  for(const output of el('comparison').querySelectorAll('strong,span'))output.textContent='';
+  return;
+ }
+ set('latestRate',rate(baseline.c8)+' tok/s');
+ set('gapLabel',goal+' tok/s vs. C8');
+ set('targetGap',gap(goal,baseline.c8));
+ set('paceLabel',format(committed)+' tokens at C8');
+ set('pace','≈ '+ms(atPace(committed,baseline.c8)));
+ set('budgetLabel',format(committed)+' tokens at target');
+ set('targetTime',ms(budget));
+}
 function update(){
  clampRouting(Number(el('draft').value));
  const v=values();
  const [goal,reads,bits,kept,share,sync,other,draft,accepted,occupancy]=v;
  const result=model(v,derived);
+ compareTarget(result);
  const {active,committed,gb,readMs,roundMs,budget,speed,readLimit,added}=result;
  el('manual').hidden=derived;
  el('routing').hidden=!derived;
@@ -450,7 +521,7 @@ function update(){
  });
  const acceptance=draft?(100*accepted/draft).toFixed(1)+'% accepted':'No drafts proposed';
  set('computed',acceptance+' · '+format(committed)+' committed tokens · '+format(active)+' reads per layer');
- set('estimateLabel',added?'Modeled throughput · With added time':'Modeled ceiling · Expert weights only');
+ set('estimateLabel',added?'Example throughput · With added time':'Example ceiling · Expert weights only');
  set('speed',speed.toFixed(1));
  set('gb',gb.toFixed(2)+' GB');
  set('budget',ms(budget));
@@ -494,12 +565,8 @@ for(const link of document.querySelectorAll('a[href="#math"]'))link.onclick=()=>
 let printState=[];
 window.addEventListener('beforeprint',()=>{printState=Array.from(document.querySelectorAll('details:not([open])'));for(const n of printState)n.open=true});
 window.addEventListener('afterprint',()=>{for(const n of printState)n.open=false});
-update();
-loadScenario();
-</script>
-<script>
-'use strict';
-// Refresh only the comparison. Leave scenario inputs, focus and the chart alone.
+// Refresh the menu and comparison without changing the current scenario.
+const picker=el('family');
 const receiptBody=el('receipts');
 const receiptTable=receiptBody.closest('.scroll');
 const receiptStatus=el('receiptStatus');
@@ -538,17 +605,28 @@ function receiptRow(row){
  cell((row.think??'—')+' / '+(row.noThink??'—'));
  return tr;
 }
-let previousReceipts;
-function showReceipts(rows){
- const signature=JSON.stringify(rows);
- if(signature===previousReceipts)return;
+function renderSelection(message){
+ const selected=families.find(family=>family.key===selectedKey);
+ const rows=selected?.receipts??[];
  const latest=rows[0];
+ baseline=latest??null;
+ picker.disabled=!families.length;
+ const options=families.map(({key,title,receipts})=>
+  new Option(title+' · '+receipts.length+(receipts.length===1?' receipt':' receipts'),key));
+ if(!selected){
+  const placeholder=new Option(families.length?'Choose another model':'No models available','');
+  placeholder.disabled=true;
+  options.unshift(placeholder);
+ }
+ picker.replaceChildren(...options);
+ picker.value=selected?.key??'';
+ set('proofModel',selected?'Public receipts / '+selected.title:'Public receipts');
  const summary=el('receiptSummary');
  const ref=el('reference');
  receiptBody.replaceChildren(...rows.map(receiptRow));
  receiptTable.hidden=summary.hidden=!latest;
  if(latest){
-  ref.replaceChildren('Change from the latest C8 result · ',linkToRun(latest,rate(latest.c8)+' tok/s'));
+  ref.replaceChildren(linkToRun(latest,'Open latest receipt ↗'));
   const rates=rows.map(row=>row.c8);
   const count=rows.length;
   const span=count>1?' The '+count+' listed results range from '+rate(Math.min(...rates))+' to '+rate(Math.max(...rates))+' tok/s.':'';
@@ -559,37 +637,66 @@ function showReceipts(rows){
   result.textContent=rate(latest.c8)+' tok/s';
   summary.replaceChildren('The latest receipt reports ',result,' across eight streams.'+span+comparison);
  }else{
+  el('fallback').hidden=true;
+  el('fallback').value='';
+  set('shareResult','');
+  ref.textContent=message||'This family has no qualifying public receipt.';
   summary.textContent='';
  }
- for(const button of document.querySelectorAll('[data-goal]')){
-  button.querySelector('span').textContent=latest?gap(Number(button.dataset.goal),latest.c8):'';
+ const choices=targetChoices(selectedKey,latest?.c8);
+ const goal=Number(el('goal').value);
+ el('goal').max=Math.max(500,goal,Math.ceil(choices[2]/100)*100);
+ document.querySelectorAll('[data-goal]').forEach((button,i)=>{
+  const target=choices[i];
+  button.dataset.goal=String(target);
+  button.querySelector('b').firstChild.textContent=target+' ';
+  button.setAttribute('aria-pressed',String(goal===target));
+  button.querySelector('span').textContent=latest?gap(target,latest.c8):'';
+ });
+ compareTarget(model(values(),derived));
+}
+picker.onchange=()=>{
+ selectedKey=picker.value;
+ set('shareResult','');
+ el('fallback').hidden=true;
+ renderSelection();
+};
+function refreshFamilies(models,message){
+ if(models.length&&JSON.stringify(models)===JSON.stringify(families))return;
+ families=models;
+ if(selectedKey===null&&models.length){
+  selectedKey=models.find(m=>m.key===originalFamily)?.key??models[0].key;
  }
- previousReceipts=signature;
+ renderSelection(message);
 }
 let checking=false;
 async function checkReceipts(){
  if(checking||document.hidden)return;
  checking=true;
  try{
-  const response=await fetch('/api/dual-spark',{signal:AbortSignal.timeout(12000)});
+  const response=await fetch('/api/dual-spark?view=models',{signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw new Error();
-  const {checkedAt,receipts}=await response.json();
+  const {checkedAt,models}=await response.json();
   const checked=utc(checkedAt);
-  if(!Array.isArray(receipts)||!receipts.every(row=>Number.isFinite(row.c8)&&row.c8>0))throw new Error();
-  showReceipts(receipts);
-  if(!receipts.length)set('reference','No qualifying public C8 result');
+  if(!Array.isArray(models)||!models.every(m=>
+   /^[a-z0-9._-]{1,96}$/.test(m.key)&&typeof m.title==='string'&&
+   Array.isArray(m.receipts)&&m.receipts.length&&m.receipts.every(row=>Number.isFinite(row.c8)&&row.c8>0)
+  ))throw new Error();
+  refreshFamilies(models,models.length?undefined:'No qualifying public C8 result');
   receiptStatus.removeAttribute('data-error');
-  receiptStatus.textContent=(receipts.length?'':'No qualifying public receipts. ')+'Index checked '+checked+' UTC · Checks every 5 minutes while visible';
+  receiptStatus.textContent=(models.length?'':'No qualifying public receipts. ')+'Index checked '+checked+' UTC · Checks every 5 minutes while visible';
  }catch{
-  showReceipts([]);
-  set('reference','Public comparison temporarily unavailable');
+  refreshFamilies([],'Public comparison temporarily unavailable');
   receiptStatus.setAttribute('data-error','');
   receiptStatus.textContent='Public receipts unavailable. Comparisons will return after a successful check. The model still works.';
  }finally{
   checking=false;
  }
 }
+update();
+loadScenario();
 if(location.protocol==='https:'||location.protocol==='http:'){
+ picker.options[0].textContent='Loading public models…';
  receiptStatus.textContent='Checking public receipts…';
  checkReceipts();
  setInterval(checkReceipts,5*60*1000);
@@ -597,8 +704,7 @@ if(location.protocol==='https:'||location.protocol==='http:'){
  window.addEventListener('online',checkReceipts);
  window.addEventListener('pageshow',event=>{if(event.persisted)checkReceipts()});
 }else{
- showReceipts([]);
- set('reference','Offline · Eight streams combined');
+ refreshFamilies([],'Offline · Eight streams combined');
  receiptStatus.textContent='Offline calculator. Open this page on ReceiptBench for current comparisons.';
 }
 </script>

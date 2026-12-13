@@ -1,18 +1,17 @@
-import { FIDELITY_META, modelFamilyKey, resolveFidelity } from "../../../lib/fidelity.ts";
+import { FIDELITY_META, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../../../lib/fidelity.ts";
 import { engineLabel } from "../../../lib/hardware.ts";
 import { effectiveLevel, isRanked, LEVELS } from "../../../lib/levels.ts";
 import { checkRow } from "../../../lib/rowcheck.ts";
 import { datasetUrl, DEFAULT_DATASET } from "../../../lib/site.ts";
 import type { Run } from "../../../lib/types";
 
-// Only the bot-published production index. No preview dataset, submissions, or request parameters.
+// The data source is fixed. Request parameters can only change the response format.
 const index = datasetUrl(DEFAULT_DATASET) + "/resolve/main/runs.jsonl";
-const family = "deepseek-v4.1-flash";
 
 function comparison(run: Run) {
   const { metrics: m, software, accepted_at: accepted } = run;
   if (run.hidden || run.example || run.run_id.startsWith("test-") || !isRanked(run.cert_level)) return;
-  if (run.hardware.hardware_class !== "spark-2x" || modelFamilyKey(run.model_repo) !== family) return;
+  if (run.hardware.hardware_class !== "spark-2x") return;
   if (typeof m.c8_agg_toks !== "number" || m.c8_agg_toks <= 0) return;
   // The bot stamps acceptance independently of the timestamp supplied by the client.
   if (typeof accepted !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(accepted)
@@ -44,12 +43,15 @@ function comparison(run: Run) {
   };
 }
 
-export async function GET() {
+type Receipt = NonNullable<ReturnType<typeof comparison>>;
+type Family = { key: string; title: string; receipts: Receipt[] };
+
+export async function GET(request: Request) {
   try {
     const response = await fetch(index, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error();
     const seen = new Set<string>();
-    const receipts = [];
+    const families = new Map<string, Family>();
     for (const line of (await response.text()).split("\n")) {
       if (!line.trim()) continue;
       let run: Run;
@@ -57,11 +59,23 @@ export async function GET() {
       if (!checkRow(run) || seen.has(run.run_id)) continue;
       seen.add(run.run_id);
       const row = comparison(run);
-      if (row) receipts.push(row);
+      if (!row) continue;
+      // Group only eligible receipts. A hidden run must never create a menu entry.
+      const title = modelFamilyTitle(run.model_repo);
+      const key = modelFamilyKey(run.model_repo) || title.toLowerCase();
+      const family: Family = families.get(key) ?? { key, title, receipts: [] };
+      family.receipts.push(row);
+      families.set(key, family);
     }
     if (!seen.size) throw new Error();
-    receipts.sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt) || a.id.localeCompare(b.id));
-    return Response.json({ checkedAt: new Date().toISOString(), receipts }, {
+    const models = [...families.values()].sort((a, b) => a.key.localeCompare(b.key, "en"));
+    for (const model of models) {
+      model.receipts.sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt) || a.id.localeCompare(b.id));
+    }
+    // Older tabs still poll the original URL and label every row as DeepSeek.
+    const view = new URL(request.url).searchParams.get("view");
+    const data = view === "models" ? { models } : { receipts: families.get("deepseek-v4.1-flash")?.receipts ?? [] };
+    return Response.json({ checkedAt: new Date().toISOString(), ...data }, {
       headers: { "Cache-Control": "public, max-age=0, s-maxage=60, must-revalidate" },
     });
   } catch {

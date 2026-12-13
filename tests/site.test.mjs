@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
-import { GET as sparkReceipts } from "../app/api/dual-spark/route.ts";
+import { GET as getSpark } from "../app/api/dual-spark/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
 import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
 import {
@@ -555,6 +555,7 @@ test("v0.3 & #39: checkRow accepts valid fidelity, 32K replay, env, and thermal 
   assert.equal(checkRow(badThermal), false);
 });
 
+const sparkReceipts = (query = "") => getSpark(new Request("https://example.org/api/dual-spark" + query));
 const sparkRun = (id, changes = {}) => ({
   ...good(),
   run_id: id.toString(16).padStart(8, "0") + "-6a4d-4f7b-9c2e-1d5a7b8c9d0e",
@@ -579,12 +580,13 @@ test("dual Spark reads only the published index and emits only comparison fields
   });
   const rejected = [
     { hidden: true }, { example: true }, { run_id: "test-fixture" }, { cert_level: "submitted" },
-    { hardware: { hardware_class: "spark-1x" } }, { model_repo: "org/DeepSeek-V4.1-Flash-Plus" },
+    { hardware: { hardware_class: "spark-1x" } },
     { metrics: {} }, { metrics: { c8_agg_toks: 0 } }, { metrics: { c8_agg_toks: -1 } },
     { metrics: { c8_agg_toks: "200" } }, { accepted_at: null }, { accepted_at: "bad" },
     { run_id: "bad" }, { submitter: "<b>invalid</b>" },
   ];
-  const lines = [run, sparkRun(1), ...rejected.map((changes, i) => sparkRun(i + 2, changes))];
+  const other = { ...run, run_id: sparkRun(99).run_id, model_repo: "org/DeepSeek-V4.1-Flash-Plus" };
+  const lines = [run, other, sparkRun(1), ...rejected.map((changes, i) => sparkRun(i + 2, changes))];
   const fetch = t.mock.method(globalThis, "fetch", async () =>
     new Response("bad json\n" + lines.map(r => JSON.stringify(r)).join("\n")));
   const response = await sparkReceipts();
@@ -604,6 +606,39 @@ test("dual Spark reads only the published index and emits only comparison fields
     draftable: null, adversarial: null, c4: null, c8: 210, range: { min: 200, max: 220, count: 3 },
     ttft: null, think: 0, noThink: null,
   }]);
+  const grouped = await (await sparkReceipts("?view=models&dataset=example/preview")).json();
+  assert.equal(fetch.mock.calls[1].arguments[0], url);
+  assert.deepEqual(grouped.models, [
+    { key: "deepseek-v4.1-flash", title: "DeepSeek-V4.1-Flash", receipts },
+    { key: "deepseek-v4.1-flash-plus", title: "DeepSeek-V4.1-Flash-Plus", receipts: [{ ...receipts[0], id: other.run_id }] },
+  ]);
+});
+
+test("dual Spark discovers only listed families and orders each family's receipts independently", async (t) => {
+  const rows = [
+    sparkRun(1, { model_repo: "lab/Sample-A-EXL3-3.0bpw" }),
+    sparkRun(2, { model_repo: "lab/Sample-A-FP8", accepted_at: "2026-12-09T13:30:00Z", metrics: { c8_agg_toks: 90 } }),
+    sparkRun(3, { model_repo: "lab/Hidden", hidden: true }),
+    sparkRun(4, { model_repo: "lab/Unranked", cert_level: "submitted" }),
+    sparkRun(5, { model_repo: "lab/Example", example: true }),
+    sparkRun(6, { model_repo: "lab/No-C8", metrics: {} }),
+    sparkRun(7, { model_repo: "lab/Other-Rig", hardware: { hardware_class: "spark-1x" } }),
+    sparkRun(8, { model_repo: "lab/No-Acceptance", accepted_at: null }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => new Response(rows.map(r => JSON.stringify(r)).join("\n")));
+  const read = async () => (await (await sparkReceipts("?view=models")).json()).models;
+  const initial = await read();
+  assert.deepEqual(initial.map(m => m.key), ["sample-a"]);
+  assert.deepEqual(initial[0].receipts.map(r => r.c8), [90, 200]);
+  assert.deepEqual((await (await sparkReceipts()).json()).receipts, []);
+  rows.push(sparkRun(9, { model_repo: "another/Sample-B-NVFP4", metrics: { c8_agg_toks: 650 } }));
+  const next = await read();
+  assert.deepEqual(next.map(m => m.title), ["Sample-A", "Sample-B"]);
+  assert.deepEqual(next.map(m => m.receipts[0].c8), [90, 650]);
+  rows[1].hidden = true;
+  assert.equal((await read())[0].receipts[0].c8, 200);
+  rows[0].hidden = true;
+  assert.deepEqual((await read()).map(m => m.key), ["sample-b"]);
 });
 
 test("dual Spark follows acceptance time, additions, ties and removals without a rebuild", async (t) => {
@@ -644,8 +679,18 @@ function calculator() {
   const html = readFileSync(new URL("../public/dual-spark.html", import.meta.url), "utf8");
   const script = html.match(/<script id="round-model">([\s\S]+?)<\/script>/);
   assert.ok(script);
-  return runInNewContext(script[1] + "\n({ model, defaults, gap })");
+  return runInNewContext(script[1] + "\n({ model, defaults, gap, targetChoices, atPace })");
 }
+
+test("dual Spark compares the same token count at each family's own C8 pace", () => {
+  const { targetChoices, atPace } = calculator();
+  assert.deepEqual([...targetChoices("deepseek-v4.1-flash", 194.04)], [230, 280, 300]);
+  assert.deepEqual([...targetChoices("sample", 90)], [99, 113, 135]);
+  assert.deepEqual([...targetChoices("sample", 600)], [660, 750, 900]);
+  assert.deepEqual([...targetChoices("sample", 1)], [1, 2, 3]);
+  assert.equal(atPace(24, 600), 40);
+  assert.equal(atPace(24, 100), 240);
+});
 
 test("dual Spark reference, bandwidth ceiling and target gaps", () => {
   const { model, defaults, gap } = calculator();

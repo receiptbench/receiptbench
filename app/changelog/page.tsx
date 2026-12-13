@@ -10,6 +10,27 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "dual-spark-models",
+    version: "Site",
+    date: "2026-12-13",
+    title: "Compare dual Spark targets by model family",
+    scopes: ["site"],
+    items: [
+      {
+        scope: "site",
+        text: "The Dual Spark calculator adds a model family when its first ranked, listed receipt with a positive C8 result and an acceptance timestamp appears in the public index. It groups variants the same way as the leaderboard.",
+      },
+      {
+        scope: "site",
+        text: "Switching models keeps your target and inputs. The comparison uses the selected family’s latest eligible receipt to show the throughput gap and estimated time for the same number of tokens. The expert-round example keeps its own assumptions.",
+      },
+      {
+        scope: "site",
+        text: "Scenario links now include the model family. Earlier links still select DeepSeek V4.1 Flash. If the selected family loses its last qualifying receipt, the calculator clears the comparison until you choose another family or a new qualifying result arrives.",
+      },
+    ],
+  },
+  {
     id: "dual-spark-public-receipts",
     version: "Site",
     date: "2026-12-12",
