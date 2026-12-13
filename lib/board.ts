@@ -121,6 +121,17 @@ export function modelFamily(r: Run) {
   if (/^(?:Chat)?GLM(?=[\d ._-]|$)/i.test(title)) return "GLM";
   return title;
 }
+export const matchesModel = (r: Run, model: string) =>
+  !model || modelFamily(r).toLowerCase() === model.toLowerCase();
+
+export function modelOptions(runs: Run[], selected = "") {
+  const labels = new Map<string, string>();
+  for (const family of [...runs.map(modelFamily), selected]) {
+    const key = family.toLowerCase();
+    if (key && !labels.has(key)) labels.set(key, family);
+  }
+  return [...labels.values()].sort();
+}
 export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
 // Keep duplicate recipes distinguishable across the board and Compare, even after filtering.
 export function runVariants(runs: Run[]) {
@@ -169,9 +180,9 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   for (const key of ["model", "engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
     s[key] = (p.get(key) || "").slice(0, key === "ids" ? 4000 : key === "pins" ? 320 : 160);
   if (s.model) {
-    const family = s.model.trim().toLowerCase();
-    const match = runs.find((r) => modelFamily(r).toLowerCase() === family);
-    s.model = match ? modelFamily(match) : s.model.trim();
+    s.model = s.model.trim();
+    const match = s.model && runs.find((r) => matchesModel(r, s.model));
+    if (match) s.model = modelFamily(match);
   }
   const legacy =
     [
@@ -335,7 +346,7 @@ export function reasons(r: Run, s: View) {
   const out: string[] = [];
   const match = (k: string, v: string) => !k || k.split(",").includes(v);
   const h = r.hardware.hardware_class;
-  if (s.model && s.model !== modelFamily(r)) out.push("Model filter requires " + s.model);
+  if (!matchesModel(r, s.model)) out.push("Model filter requires " + s.model);
   if (s.hw !== "all" && !match(s.hw, h) && !match(s.hw, HARDWARE[h].family)) out.push(rig(r));
   for (const [k, v] of [
     [s.engine, engineId(r)],

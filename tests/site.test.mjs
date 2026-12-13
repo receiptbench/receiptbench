@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, matchesSearch, modelFamily, name, outcomes, paired, parseView, query, reasons, runVariants, totals, value } from "../lib/board.ts";
+import { board, defaults, matchesSearch, modelFamily, modelOptions, name, outcomes, paired, parseView, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
@@ -732,6 +732,15 @@ test("model filter matches versions independently of search, hardware, grouping 
   assert.deepEqual(board(runs, { ...s, model: "Unavailable" }).pool, []);
   assert.deepEqual(board(runs, { ...s, model: "" }).pool, runs);
   assert.equal(modelFamily({ ...a, model_repo: "org/Qwen3.5-35B-A3B" }), "Qwen");
+});
+
+test("mixed-case repositories share one selectable family without dropping runs", () => {
+  const runs = ["org/Falcon-8B", "other/falcon-8B"].map((model_repo, i) => ({ ...timedRun(i+1), model_repo }));
+  const s = parseView(new URLSearchParams("hw=all&model=FALCON+8B"), runs);
+  assert.equal(s.model, "Falcon 8B");
+  assert.deepEqual(modelOptions(runs, s.model), ["Falcon 8B"]);
+  assert.deepEqual(board(runs, s).pool, runs);
+  assert.equal(parseView(new URLSearchParams("model=+"), runs).model, "");
 });
 
 test("run picker and leaderboard support the same setup aliases and distinguish similar runs", () => {

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { matchesSearch, modelFamily, name, ref, rig } from "@/lib/board";
+import { matchesModel, matchesSearch, name, ref, rig } from "@/lib/board";
 import { day, shortSha } from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, ModelFilter } from "./BoardControls";
@@ -29,7 +29,7 @@ export function RunPicker({
     if (window.matchMedia("(pointer: fine)").matches) input.current?.focus();
   }, []);
   const matches = runs
-    .filter((r) => (!model || modelFamily(r) === model) && matchesSearch(r, search))
+    .filter((r) => matchesModel(r, model) && matchesSearch(r, search))
     .sort((a, b) => name(a).localeCompare(name(b)) || b.submitted_at.localeCompare(a.submitted_at));
   return (
     <dialog

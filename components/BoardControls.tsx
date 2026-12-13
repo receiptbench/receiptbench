@@ -7,7 +7,7 @@ import {
   labels,
   mix,
   modeName,
-  modelFamily,
+  modelOptions,
   profile,
   setName,
   waitScope,
@@ -482,7 +482,7 @@ export function ModelFilter({ runs, value, onChange }: {
   value: string;
   onChange?: (model: string) => void;
 }) {
-  const families = [...new Set([...runs.map(modelFamily), value].filter(Boolean))].sort();
+  const families = modelOptions(runs, value);
   return (
     <select
       name="model"
