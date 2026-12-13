@@ -7,6 +7,7 @@ import {
   labels,
   mix,
   modeName,
+  modelFamily,
   profile,
   setName,
   waitScope,
@@ -442,6 +443,7 @@ export function Workload({ s, change }: Controls) {
 }
 
 const filters = [
+  "model",
   "engine",
   "quant",
   "spec",
@@ -459,6 +461,7 @@ const filters = [
 export const resetFilters = Object.fromEntries(filters.map((k) => [k, defaults[k]]));
 export function chips(s: View) {
   const labels: Partial<Record<(typeof filters)[number], string>> = {
+    model: "Model · " + s.model,
     q: "Search · " + s.q,
     floor: (s.base === "points" ? "Tool points" : "Full passes") + " ≥ " + s.floor + "%",
     ctx: "Context ≥ " + s.ctx,
@@ -473,6 +476,24 @@ export function chips(s: View) {
   return filters
     .filter((k) => s[k] !== defaults[k] && (k !== "wait" || mix(s) || profile(s) === "solo"))
     .map((k) => ({ k, label: labels[k] ?? String(s[k]) }));
+}
+export function ModelFilter({ runs, value, onChange }: {
+  runs: Run[];
+  value: string;
+  onChange?: (model: string) => void;
+}) {
+  const families = [...new Set([...runs.map(modelFamily), value].filter(Boolean))].sort();
+  return (
+    <select
+      name="model"
+      aria-label="Model family"
+      className={onChange ? "rb-btn" : "rb-input"}
+      {...(onChange ? { value, onChange: (e) => onChange(e.target.value) } : { defaultValue: value })}
+    >
+      <option value="">All models</option>
+      {families.map((family) => <option key={family}>{family}</option>)}
+    </select>
+  );
 }
 export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
   const options = [
@@ -492,6 +513,8 @@ export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
         const v = (k: string) => String(d.get(k) ?? "");
         change({
           ...Object.fromEntries(options.map(([k]) => [k, v(k)])),
+          model: v("model"),
+          sel: v("model") === s.model ? s.sel : "",
           cert: v("cert"),
           ctx: +v("ctx"),
           floor: +v("floor"),
@@ -502,6 +525,10 @@ export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
         });
       }}
     >
+      <label>
+        Model family
+        <ModelFilter runs={runs} value={s.model} />
+      </label>
       <div className="rb-pair">
         {options.map(([k, n, get]) => (
           <label key={k}>

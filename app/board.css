@@ -940,12 +940,6 @@ button.rb-link {
   .rb-home {
     padding-top: 4px;
   }
-  .rb-tools {
-    flex: 1 1 100%;
-  }
-  .rb-tools select {
-    flex: 1;
-  }
 }
 @media (max-width: 670px) {
   .rb {
@@ -1591,9 +1585,6 @@ button.rb-link {
   .rb-home .rb-pins .rb-pin-name {
     display: none;
   }
-  .rb-home .rb-tools select {
-    flex-basis: 110px;
-  }
 }
 /* Keep button labels intact. Narrow layouts put receipt actions on their own line. */
 .rb-home :is(.rb-btn, .rb-more, .rb-chip, .rb-switch button, .rb-tabs button),
@@ -1603,17 +1594,40 @@ button.rb-link {
   overflow-wrap: normal;
   flex-shrink: 0;
 }
-.rb-home .rb-tools select {
-  flex-shrink: 1;
+.rb-home .rb-tools > select {
+  max-width: 190px;
 }
-@media (max-width: 400px) {
-  .rb-home .rb-tools:has(> .rb-link) select {
-    flex-basis: 100%;
+@media (max-width: 1100px) {
+  .rb-tools {
+    flex: 1 1 100%;
+  }
+  .rb-home .rb-tools > select {
+    flex: 1;
+    max-width: none;
   }
 }
-@media (max-width: 354px) {
-  .rb-home .rb-tools select {
-    flex-basis: 100%;
+@media (min-width: 551px) and (max-width: 740px) {
+  .rb-tools .rb-hide-small {
+    display: none;
+  }
+}
+@media (max-width: 550px) {
+  .rb-home .rb-tools > select {
+    flex-basis: calc(50% - 3px);
+  }
+  .rb-tools > .rb-btn {
+    flex-grow: 1;
+  }
+  .rb-tools > button .rb-hide-small {
+    display: inline;
+  }
+  .rb-tools > .rb-link {
+    min-height: 44px;
+  }
+}
+@media (max-width: 380px) {
+  .rb-tools > button svg {
+    display: none;
   }
 }
 @media (max-width: 370px) {

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, name, outcomes, paired, parseView, query, reasons, totals, value } from "../lib/board.ts";
+import { board, defaults, modelFamily, name, outcomes, paired, parseView, query, reasons, totals, value } from "../lib/board.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
@@ -711,6 +711,28 @@ test("detailed receipts start open and a collapsed table survives a shared URL",
   assert.equal(parseView(new URLSearchParams("view=chart"), []).table, false);
 });
 
+test("model filter matches versions independently of search, hardware, grouping and pins", () => {
+  const a = { ...timedRun(1), model_repo: "org/DeepSeek-V4.1-Flash-EXL3" };
+  const b = { ...timedRun(2, 11), model_repo: "org/deepseek-R1-FP8" };
+  const c = { ...timedRun(3), model_repo: "deepseek/GLM-5.3-Flash", submitter: "deepseek_fan" };
+  const d = { ...timedRun(4), model_repo: "org/DeepSeeking-8B-FP8" };
+  const runs = [a,b,c,d];
+  assert.deepEqual(runs.map(modelFamily), ["DeepSeek", "DeepSeek", "GLM", "DeepSeeking 8B"]);
+  const s = { ...defaults, model: "DeepSeek", pins: c.run_id, sel: c.run_id };
+  assert.deepEqual(parseView(new URLSearchParams(query(s)), []), s);
+  assert.equal(parseView(new URLSearchParams("family=spark&model=GLM"), runs).hw, "spark");
+  const filtered = board(runs, s);
+  assert.deepEqual(filtered.rows, [a,b]);
+  assert.deepEqual(filtered.chartRows, [a,b]);
+  assert.deepEqual(filtered.pins, [c]);
+  assert.equal(filtered.pick, a);
+  assert.deepEqual(filtered.rows.map(filtered.rank), [1,2]);
+  assert.deepEqual(board(runs, { ...s, q: "R1" }).pool, [b]);
+  assert.deepEqual(board(runs, { ...s, model: "Unavailable" }).pool, []);
+  assert.deepEqual(board(runs, { ...s, model: "" }).pool, runs);
+  assert.equal(modelFamily({ ...a, model_repo: "org/Qwen3.5-35B-A3B" }), "Qwen");
+});
+
 test("identify the Blackfrost derivative in results while retaining its own family", () => {
   for (const quant of ["FP8", "NVFP4"]) {
     const r = {...timedRun(1), model_repo: "Blackfrost-AI/Cyber-Frost-35B-" + quant};
@@ -719,7 +741,10 @@ test("identify the Blackfrost derivative in results while retaining its own fami
       assert.deepEqual(reasons(r,{...defaults, q}), []);
     }
     assert.equal(modelFamilyKey(r.model_repo), "cyber-frost-35b");
-    assert.equal(name({...r,model_repo:"other/Cyber-Frost-35B-FP8"}), "Cyber-Frost 35B");
+    const other = {...r,model_repo:"other/Cyber-Frost-35B-FP8"};
+    assert.equal(name(other), "Cyber-Frost 35B");
+    assert.deepEqual(board([r,other],{...defaults,model:"Qwen"}).pool,[r]);
+    assert.deepEqual(reasons(other,{...defaults,q:"Qwen"}),["Search mismatch"]);
   }
 });
 

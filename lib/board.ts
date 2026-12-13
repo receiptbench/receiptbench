@@ -36,6 +36,7 @@ export type View = {
   mode: Mode;
   corpus: "draftable" | "adversarial" | "both";
   hw: string;
+  model: string;
   engine: string;
   quant: string;
   fidelity: string;
@@ -66,6 +67,7 @@ export const defaults: View = {
   mode: "no_think",
   corpus: "both",
   hw: "all",
+  model: "",
   engine: "",
   quant: "",
   fidelity: "",
@@ -110,6 +112,14 @@ export const isCyberFrost = (r: Run) =>
   modelBaseFamily(r.model_repo)?.baseModel === "Qwen/Qwen4-35B-A3B";
 export const name = (r: Run) =>
   isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
+// Browsing spans versions. Ranking, grouping and fidelity still use the exact tested model.
+export function modelFamily(r: Run) {
+  const title = name(r);
+  if (/^DeepSeek(?=[\d ._-]|$)/i.test(title)) return "DeepSeek";
+  if (/^Qwen(?=[\d ._-]|$)/i.test(title)) return "Qwen";
+  if (/^(?:Chat)?GLM(?=[\d ._-]|$)/i.test(title)) return "GLM";
+  return title;
+}
 export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
 export const engineId = (r: Run) =>
   r.software.engine === "other" && /^tensorfold\b/i.test(r.software.engine_version ?? "")
@@ -137,7 +147,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   };
   const metric = p.get("m") ?? (old && Object.hasOwn(alias, old) ? alias[old] : old) ?? p.get("tilt");
   if (metric && Object.hasOwn(labels, metric)) s.m = metric as Metric;
-  for (const key of ["engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
+  for (const key of ["model", "engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
     s[key] = (p.get(key) || "").slice(0, key === "ids" ? 4000 : key === "pins" ? 320 : 160);
   const legacy =
     [
@@ -301,6 +311,7 @@ export function reasons(r: Run, s: View) {
   const out: string[] = [];
   const match = (k: string, v: string) => !k || k.split(",").includes(v);
   const h = r.hardware.hardware_class;
+  if (s.model && s.model !== modelFamily(r)) out.push("Model filter requires " + s.model);
   if (s.hw !== "all" && !match(s.hw, h) && !match(s.hw, HARDWARE[h].family)) out.push(rig(r));
   for (const [k, v] of [
     [s.engine, engineId(r)],
@@ -335,8 +346,7 @@ export function reasons(r: Run, s: View) {
   if (s.q.trim()) {
     const hay = [
       r.model_repo,
-      modelBaseFamily(r.model_repo)?.label,
-      isCyberFrost(r) ? "Qwen 4 35B Cyberfrost" : "",
+      isCyberFrost(r) ? "Qwen 4 35B Cyberfrost " + modelBaseFamily(r.model_repo)?.label : "",
       name(r),
       ref(r),
       r.run_id,

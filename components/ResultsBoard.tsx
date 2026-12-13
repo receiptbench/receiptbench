@@ -28,6 +28,7 @@ import {
   FilterForm,
   Glyph,
   Mark,
+  ModelFilter,
   Pop,
   resetFilters,
   RunSource,
@@ -255,6 +256,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             }}
             onChange={(hw) => change({ hw, sel: "" })}
           />
+          <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />
           <Pop
             title="Search receipts"
             button={
