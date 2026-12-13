@@ -873,11 +873,65 @@ button.rb-link {
   grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr));
   gap: 14px;
 }
-/* WebKit includes long option text in the scroll width. Leave room for the focus outline. */
-.rb-selects > label {
-  overflow: clip;
+.rb-run-picker {
+  width: min(660px, 94vw);
+}
+.rb-run-picker > .rb-pad {
+  max-height: 86dvh;
+  text-align: left;
+}
+.rb-run-picker .rb-row {
+  flex-shrink: 0;
+}
+.rb-run-picker .rb-input {
+  flex: 1 1 190px;
+  margin: 0;
+}
+.rb-run-picker select {
+  flex: 1 0 130px;
+  max-width: 100%;
+}
+.rb-choices {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   margin: -6px;
+}
+.rb-choice,
+.rb-pick-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+}
+.rb-choice {
+  padding: 12px 6px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.rb-choice > span:not(.rb-glyph),
+.rb-pick-slot > span {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.rb-choice:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.rb-choice b {
+  font-size: 13px;
+}
+.rb-choice-info {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.rb-choice:not(:disabled):hover,
+.rb-pick-slot:hover,
+.rb-change-run:hover {
+  background: var(--rb-soft);
 }
 .rb .cases {
   min-width: 0;
@@ -1357,9 +1411,6 @@ button.rb-link {
   align-items: center;
   justify-content: center;
 }
-.rb-matrix thead a {
-  font-size: 15px;
-}
 .rb-matrix small {
   font-size: 13px;
   line-height: 1.4;
@@ -1382,7 +1433,7 @@ button.rb-link {
   font-weight: 600;
   line-height: 1.25;
 }
-.rb-main-results .rb-matrix .rb-reading {
+.rb-main-results :where(#results) .rb-reading {
   font-size: 18px;
 }
 .rb-main-results tr[data-key="true"] .rb-reading {
@@ -1426,21 +1477,158 @@ button.rb-link {
   width: 18px;
   height: 18px;
 }
-.rb-folds {
-  border-top: 1px solid var(--line-strong);
+.rb-skip a {
+  padding: 6px 4px;
 }
-.rb-folds > details {
-  border-bottom: 1px solid var(--line);
-  padding-block: 5px;
+.rb-matrix thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 1px 0 var(--line-strong);
 }
-.rb-folds > details > summary {
-  padding-block: 12px;
+.rb-matrix tbody,
+.rb-matrix .rb-warning-link {
+  scroll-margin-top: 54px;
 }
-.rb-folds details[open] > :not(summary) {
-  margin-bottom: 12px;
+.rb-matrix .rb-group-title th {
+  padding-block: 10px;
+  font-size: 16px;
+  background: var(--panel2);
 }
-.rb-folds p {
-  max-width: 78ch;
+.rb-group-title small {
+  display: inline;
+  font-weight: 450;
+  margin-inline-start: 12px;
+}
+.rb-matrix thead th:first-child small {
+  justify-content: flex-start;
+}
+.rb-change-run {
+  container-type: inline-size;
+  padding: 4px;
+  min-height: 44px;
+  width: 100%;
+  border-radius: 7px;
+  color: var(--rb-accent);
+}
+.rb-change-run > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.rb-change-run > span > span:not(.sr-only),
+.rb-matrix .rb-change-run small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rb-matrix .rb-change-run small {
+  display: block;
+  font-weight: 450;
+}
+.rb-matrix .rb-change-run .rb-short-name {
+  display: none;
+}
+.rb-matrix thead a {
+  font-size: 13px;
+  min-height: 24px;
+}
+@media (min-width: 761px) {
+  .rb-matrix tbody :is(th, td) {
+    padding-block: 7px;
+  }
+  .rb-matrix :is(.rb-cell-label, tbody th small) {
+    display: inline-flex;
+    margin: 0 0 0 8px;
+    vertical-align: middle;
+  }
+  .rb-matrix th small {
+    font-weight: 450;
+  }
+  .rb-matrix th span {
+    vertical-align: middle;
+  }
+}
+@media (max-width: 760px) {
+  .rb-matrix .rb-change-run {
+    padding-inline: 0;
+  }
+  .rb-change-run > span {
+    gap: 2px;
+  }
+  .rb-group-title small {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 301px) {
+  .rb-change-run .rb-header-rig {
+    display: none;
+  }
+}
+@container (max-width: 226px) {
+  .rb-matrix .rb-change-run .rb-full-name {
+    display: none;
+  }
+  .rb-matrix .rb-change-run .rb-short-name {
+    display: block;
+  }
+}
+@media (max-width: 560px) {
+  .rb-skip {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rb-skip a {
+    font-size: 13px;
+    padding-inline: 0;
+  }
+  .rb-choice {
+    align-items: start;
+    gap: 4px;
+    padding-inline: 0;
+    font-size: 13px;
+  }
+  .rb-choice b {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .rb-choice .rb-glyph {
+    display: none;
+  }
+  .rb-matrix [data-runs="3"] .rb-change-run > span {
+    font-size: 13px;
+  }
+  .rb-matrix [data-runs="3"] .rb-reading {
+    font-size: 13px;
+  }
+  .rb-matrix [data-runs="3"] tr[data-key="true"] .rb-reading {
+    font-size: 15px;
+  }
+  .rb-matrix [data-runs="3"] .rb-cell-label {
+    gap: 0;
+  }
+  .rb-compare-tools > a {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 420px) {
+  .rb-matrix [data-runs="3"] .rb-change-run > span {
+    flex-wrap: wrap;
+  }
+  .rb-matrix [data-runs="3"] .rb-change-run > span .rb-short-name {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .rb-compare .cases :is(th, td) {
+    padding-inline: 3px;
+  }
+  .rb-compare .cases th:first-child {
+    width: 18%;
+  }
+  .rb-compare .cases .rb-cell-label {
+    font-size: 12px;
+  }
 }
 @media (max-width: 1020px) {
   .rb-test-options:not([open]) {
@@ -1490,16 +1678,6 @@ button.rb-link {
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .rb-matrix thead a {
-    font-size: 14px;
-    line-height: 1.35;
-  }
-  .rb-matrix thead a span span {
-    display: block;
-  }
-  .rb-matrix thead .rb-glyph {
-    display: none;
-  }
   .rb-matrix small,
   .rb-matrix .rb-cell-label {
     font-size: 12px;
@@ -1517,7 +1695,7 @@ button.rb-link {
   .rb-matrix tbody th small {
     margin: 0;
   }
-  .rb-main-results .rb-matrix .rb-reading,
+  .rb-main-results :where(#results) .rb-reading,
   .rb-main-results tr[data-key="true"] .rb-reading {
     font-size: 16px;
   }

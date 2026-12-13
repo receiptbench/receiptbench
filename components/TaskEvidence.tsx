@@ -110,8 +110,12 @@ export function ReceiptIndex({
 }
 
 export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
-  const [filter, setKind] = useState(rs.length > 1 ? "diff" : "all");
+  const comparing = rs.length > 1;
+  const [filter, setKind] = useState(comparing ? "diff" : "all");
   const kind = !s.limit && filter === "late" ? "all" : filter;
+  const key = comparing ? [kind, s.mode, s.set, s.limit, ...rs.map((r) => r.run_id)].join(",") : "";
+  const [{ key: pageKey, start }, setPage] = useState({ key, start: 0 });
+  if (pageKey !== key) setPage({ key, start: 0 });
   const sets = rs.map((r) => outcomes(r, s));
   const first = sets[0];
   if (!first || sets.some((x) => !x))
@@ -132,8 +136,11 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
           return true;
       }
     });
+  const pageSize = 10;
+  const paged = comparing && rows.length > pageSize;
+  const end = Math.min(start + pageSize, rows.length);
   return (
-    <details>
+    <details open={comparing}>
       <summary>Task by task · {first.total} tests</summary>
       <div className="rb-stack">
         <div className="rb-row spread">
@@ -142,22 +149,46 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
             value={kind}
             onChange={setKind}
             options={{
-              ...(rs.length > 1 ? { diff: "Different outcomes" } : {}),
+              ...(comparing ? { diff: "Different outcomes" } : {}),
               warnings: "Warnings",
               ...(s.limit ? { late: "Passed later" } : {}),
               missed: "No full pass",
               all: "All selected tasks",
             }}
           />
-          <span role="status">{rows.length} matching</span>
+          {paged ? (
+            <div className="rb-row" role="group" aria-label="Task pages">
+              <button
+                className="rb-btn"
+                aria-label="Previous page of tasks"
+                disabled={!start}
+                onClick={() => setPage({ key, start: start - pageSize })}
+              >
+                Previous
+              </button>
+              <span className="rb-small tabular-nums" role="status">
+                {start + 1}–{end} of {rows.length} matching
+              </span>
+              <button
+                className="rb-btn"
+                aria-label="Next page of tasks"
+                disabled={end === rows.length}
+                onClick={() => setPage({ key, start: end })}
+              >
+                Next
+              </button>
+            </div>
+          ) : (
+            <span role="status">{rows.length} matching</span>
+          )}
         </div>
         {rows.length === 0 ? (
           <p>No tasks match this selection.</p>
         ) : (
           <div
-            className="rb-scroll rb-card"
-            style={{ maxHeight: 390 }}
-            tabIndex={0}
+            className={comparing ? "rb-card" : "rb-scroll rb-card"}
+            style={comparing ? undefined : { maxHeight: 390 }}
+            tabIndex={comparing ? undefined : 0}
             role="region"
             aria-label="Task outcomes"
           >
@@ -165,15 +196,22 @@ export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
               <thead>
                 <tr>
                   <th scope="col">Task</th>
-                  {rs.map((r) => (
+                  {rs.map((r, i) => (
                     <th scope="col" key={r.run_id}>
-                      {ref(r)} {name(r)}
+                      {comparing ? (
+                        <>
+                          {"ABC"[i]} · {name(r)}
+                          <small>Receipt {ref(r)}</small>
+                        </>
+                      ) : (
+                        ref(r) + " " + name(r)
+                      )}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ id, items }) => (
+                {(paged ? rows.slice(start, end) : rows).map(({ id, items }) => (
                   <tr key={id}>
                     <th scope="row">{id}</th>
                     {items.map((v, i) => (

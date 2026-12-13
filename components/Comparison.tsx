@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   compareHref,
+  corpusName,
   deadline,
   label,
   modeName,
   low,
+  modelFamily,
   name,
   outcomes,
   paired,
@@ -16,6 +18,7 @@ import {
   reasons,
   ref,
   rig,
+  runVariants,
   setName,
   totals,
   value,
@@ -25,30 +28,46 @@ import {
   type View,
 } from "@/lib/board";
 import { engineFullLabel } from "@/lib/hardware";
+import { day } from "@/lib/format";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
-import { Glyph, Mark, Timing, RunSource, taskCount, seconds } from "./BoardControls";
+import { Mark, Timing, RunSource, taskCount, seconds } from "./BoardControls";
+import { RunPicker, column } from "./RunPicker";
 import { detail } from "./BoardCharts";
 import { Share } from "./BoardShare";
 import { CaseList } from "./TaskEvidence";
 
 const fields: [string, (r: Run) => string | null | undefined][] = [
+  ["Model", name],
   ["Hardware", rig],
   ["Topology", (r) => [r.hardware.parallelism, r.hardware.interconnect].filter(Boolean).join(" ")],
+  ["Cable", (r) => r.hardware.cable],
+  ["Driver / CUDA", (r) => r.hardware.driver_cuda],
+  ["Start state", (r) => r.hardware.start_state],
   ["Repository", (r) => r.model_repo],
   ["Revision", (r) => r.model_revision],
   ["Quantization", (r) => r.quant],
-  ["Fidelity", (r) => resolveFidelity(r).tier],
+  [
+    "Fidelity",
+    (r) => {
+      const { tier, inferred } = resolveFidelity(r);
+      return tier + (inferred ? " (inferred)" : "");
+    },
+  ],
   ["Engine", (r) => engineFullLabel(r.software.engine, r.software.engine_version)],
   ["Context", (r) => r.context_window?.toLocaleString("en-US")],
   ["Speculative decoding", (r) => r.software.spec_decoding],
   ["Stack digest", (r) => r.software.stack_hash],
+  ["ReceiptBench CLI", (r) => r.cli_version],
   ["SparkLab revision", (r) => r.harnesses?.sparklab?.head],
   ["Tool-Eval revision", (r) => r.harnesses?.["tool-eval-bench"]?.head],
-  ["Contributor", (r) => r.submitter],
+];
+const provenance: typeof fields = [
+  ["Contributor", (r) => "@" + r.submitter],
+  ["Submitted", (r) => day(r.submitted_at)],
   ["Validation", (r) => LEVELS[r.cert_level].label],
 ];
 type Row = {
@@ -60,114 +79,105 @@ type Row = {
   warning?: boolean;
 };
 
-function ResultsTable({
-  rows,
+type Group = {
+  id: string;
+  title: string;
+  hint?: string;
+  rows: Row[];
+  setup?: boolean;
+};
+
+function ResultsGroup({
+  group: { id, title, hint, rows, setup },
   rs,
   s,
-  title,
-  differences = false,
-  setup = false,
+  primary,
+  differences,
   deltas,
 }: {
-  rows: Row[];
+  group: Group;
   rs: Run[];
   s: View;
-  title: string;
-  differences?: boolean;
-  setup?: boolean;
-  deltas?: string[];
+  primary: Row;
+  differences: boolean;
+  deltas: string[];
 }) {
-  const visible = rows.filter((row) => !differences || !compareReadings(row.values).same);
-  if (!visible.length) return <p className="rb-small">Every field in this section matches.</p>;
+  const visible = rows.filter(
+    (row) => !differences || row === primary || row.warning || !compareReadings(row.values).same,
+  );
   return (
-    <div className="rb-card rb-matrix">
-      <table aria-label={title} role="table" data-runs={rs.length}>
-        <thead role="rowgroup">
-          <tr role="row">
-            <th role="columnheader" scope="col">
-              {title}
-            </th>
-            {rs.map((r) => (
-              <th role="columnheader" scope="col" key={r.run_id}>
-                <Link className="rb-link" href={detail(r, s)}>
-                  <Glyph r={r} />
-                  <span>
-                    {ref(r)} <span>{name(r)}</span>
-                  </span>
-                </Link>
+    <tbody role="rowgroup" id={id} aria-label={title}>
+      {id !== "results" && (
+        <tr role="row" className="rb-group-title">
+          <th role="rowheader" scope="rowgroup" colSpan={rs.length + 1}>
+            {title}
+            <small>{visible.length ? hint : "All values match"}</small>
+          </th>
+        </tr>
+      )}
+      {visible.map((row) => {
+        const { title, values, text, direction, hint, warning } = row;
+        const { same, different, leaders, incomplete } = compareReadings(values, direction);
+        const label = same ? "Same" : different ? "Different" : "Incomplete";
+        const arrow = direction === "higher" ? "up" : "desc";
+        return (
+          <tr role="row" key={title} data-setup={setup ? label : undefined} data-key={row === primary}>
+            <th role="rowheader" scope="row">
+              <span>{title}</span>
+              {direction && (
                 <small>
-                  {rig(r)}
-                  {r.example && " · Example"}
+                  <Mark k={arrow} size={14} />
+                  {direction === "higher" ? "Higher is better" : "Lower is better"}
                 </small>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {visible.map(({ title, values, text, direction, hint, warning }, index) => {
-            const { same, different, leaders, incomplete } = compareReadings(values, direction);
-            const label = same ? "Same" : different ? "Different" : "Incomplete";
-            const arrow = direction === "higher" ? "up" : "desc";
-            return (
-              <tr role="row" key={title} data-setup={setup ? label : undefined} data-key={!!deltas && !index}>
-                <th role="rowheader" scope="row">
-                  <span>{title}</span>
-                  {direction && (
-                    <small>
-                      <Mark k={arrow} size={14} />
-                      {direction === "higher" ? "Higher is better" : "Lower is better"}
-                    </small>
-                  )}
-                  {hint && <small>{hint}</small>}
-                  {setup && (
-                    <small className="rb-variation">
-                      <Mark k={same ? "tick" : different ? "compare" : "info"} size={14} />
-                      {label}
-                      {incomplete && different ? " · incomplete" : ""}
-                    </small>
-                  )}
-                </th>
-                {rs.map((r, i) => {
-                  const leading = leaders.includes(i) && !same;
-                  const flagged = warning && Number(values[i]) > 0;
-                  return (
-                    <td role="cell" key={r.run_id} data-leading={leading} data-flagged={!!flagged}>
-                      {values[i] == null ? (
-                        <span className="rb-small">{setup ? "Not reported" : "Not measured"}</span>
-                      ) : (
-                        <>
-                          <span className="rb-reading">{text[i]}</span>
-                          {leading && (
-                            <span className="rb-cell-label">
-                              <Mark k="tick" size={15} />
-                              {leaders.length > 1 ? "Tied" : direction === "higher" ? "Highest" : "Lowest"}
-                            </span>
-                          )}
-                          {same && direction && <span className="rb-cell-label">Same</span>}
-                          {flagged && (
-                            <span className="rb-warning rb-cell-label">
-                              <Mark k="warn" size={15} />
-                              <Link
-                                className="rb-warning-link"
-                                aria-label={"Review warnings for " + ref(r)}
-                                href={detail(r, s) + "#warnings"}
-                              >
-                                Review
-                              </Link>
-                            </span>
-                          )}
-                          {index === 0 && deltas && <small>{deltas[i]}</small>}
-                        </>
+              )}
+              {hint && <small>{hint}</small>}
+              {setup && (
+                <small className="rb-variation">
+                  <Mark k={same ? "tick" : different ? "compare" : "info"} size={14} />
+                  {label}
+                  {incomplete && different ? " · incomplete" : ""}
+                </small>
+              )}
+            </th>
+            {rs.map((r, i) => {
+              const leading = leaders.includes(i) && !same;
+              const flagged = warning && Number(values[i]) > 0;
+              return (
+                <td role="cell" key={r.run_id} data-leading={leading} data-flagged={!!flagged}>
+                  {values[i] == null ? (
+                    <span className="rb-small">{setup ? "Not reported" : "Not measured"}</span>
+                  ) : (
+                    <>
+                      <span className="rb-reading">{text[i]}</span>
+                      {leading && (
+                        <span className="rb-cell-label">
+                          <Mark k="tick" size={15} />
+                          {leaders.length > 1 ? "Tied" : direction === "higher" ? "Highest" : "Lowest"}
+                        </span>
                       )}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                      {same && direction && <span className="rb-cell-label">Same</span>}
+                      {flagged && (
+                        <span className="rb-warning rb-cell-label">
+                          <Mark k="warn" size={15} />
+                          <Link
+                            className="rb-warning-link"
+                            aria-label={"Review warnings for " + column(i) + " · " + name(r)}
+                            href={detail(r, s) + "#warnings"}
+                          >
+                            Review
+                          </Link>
+                        </span>
+                      )}
+                      {row === primary && <small>{deltas[i]}</small>}
+                    </>
+                  )}
+                </td>
+              );
+            })}
+          </tr>
+        );
+      })}
+    </tbody>
   );
 }
 
@@ -188,7 +198,7 @@ function numberRow(
 
 export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) {
   const params = useSearchParams();
-  const [editing, setEditing] = useState(false);
+  const [slot, setSlot] = useState<number | null>(null);
   const [diffsOnly, setDiffsOnly] = useState(false);
   const s = parseView(new URLSearchParams(params), runs);
   if (!params.has("hw")) s.hw = "all";
@@ -203,7 +213,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const match = ready ? paired(a, b, s) : null;
   const score = (r: Run) => value(r, s, runs);
   const perf = profile(s) === "shared" || profile(s) === "solo";
-  const title = s.m === "timed" ? "On-time pilot" : label(s) + (perf ? " · " + waitScope(s) : "");
+  const scope = profile(s) === "shared" ? " · " + corpusName[s.corpus] : perf ? " · One user" : "";
+  const title = s.m === "timed" ? "On-time pilot" : label(s) + scope;
   const update = (next: string[], patch: Partial<View> = {}) => {
     const p = new URLSearchParams(query({ ...s, pins: next.filter(Boolean).join(","), ...patch }));
     next.forEach((id, i) => {
@@ -211,14 +222,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     });
     window.history.replaceState(null, "", "/compare?" + p);
   };
-  const options = runs.map((r) => (
-    <option key={r.run_id} value={r.run_id}>
-      {r.example && "Example · "}
-      {ref(r)} · {name(r)} · {r.quant} · {rig(r)}
-    </option>
-  ));
+  const variant = runVariants(runs);
+  const changeRun = (id: string) => {
+    if (slot === null) return;
+    update(ids.map((current, i) => (i === slot ? id : current === id ? ids[slot] : current)));
+  };
+  const identify = (r: Run) => column(rs.indexOf(r)) + " · " + name(r);
   const outside = rs.filter((r) => reasons(r, s).length);
-  const parity = fields.slice(0, -2);
+  const parity = fields.filter(([, get]) => rs.some(get));
   const unknown = parity.filter(([, get]) => rs.some((r) => !get(r))).map(([k]) => k.toLowerCase());
   const differences = parity
     .filter(([, get]) => new Set(rs.map(get).filter(Boolean)).size > 1)
@@ -230,7 +241,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   ]
     .filter(Boolean)
     .join(". ");
-  const setupRows: Row[] = fields.map(([title, get]) => {
+  const setupRows: Row[] = [...parity, ...provenance].map(([title, get]) => {
     const values = rs.map((r) => get(r) || null);
     return { title, values, text: values.map((x) => x ?? "Not reported") };
   });
@@ -357,22 +368,28 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       "higher",
       "%",
     ),
-    toolPoints,
-    numberRow(
-      "Full pass rate",
-      all.map((t) => t?.passes ?? null),
-      "higher",
-      "%",
-    ),
-    ...(["quality", "balanced", "speed"] as const).map((m) =>
-      numberRow(
-        "ReceiptIndex · " + m[0].toUpperCase() + m.slice(1),
-        rs.map((r) => value(r, { ...s, m }, runs)),
-        "higher",
-        " / 100",
-        "Uses thinking off",
+    ...(s.m === "points" ? [] : [toolPoints]),
+    ...(s.m === "passes"
+      ? []
+      : [
+          numberRow(
+            "Full pass rate",
+            all.map((t) => t?.passes ?? null),
+            "higher",
+            "%",
+          ),
+        ]),
+    ...(["quality", "balanced", "speed"] as const)
+      .filter((m) => s.m !== m)
+      .map((m) =>
+        numberRow(
+          "ReceiptIndex · " + m[0].toUpperCase() + m.slice(1),
+          rs.map((r) => value(r, { ...s, m }, runs)),
+          "higher",
+          " / 100",
+          "Uses thinking off",
+        ),
       ),
-    ),
   ];
   const speed = [
     ...(perf
@@ -389,16 +406,30 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
           ),
         ]
       : []),
-    ...(["c1", "adv", "c4", "c8", "cold", "replay"] as const).map((m) => {
-      const view: View = { ...s, m, corpus: "both" };
-      return numberRow(
-        label(view),
-        rs.map((r) => value(r, view, runs)),
-        low(view) ? "lower" : "higher",
-        low(view) ? " ms" : " tok/s",
-        m === "c4" || m === "c8" ? "Estimated · both prompt sets" : undefined,
-      );
-    }),
+    ...(["c1", "adv", "c4", "c8"] as const)
+      .filter((m) => m !== s.m || ((m === "c4" || m === "c8") && s.corpus !== "both"))
+      .map((m) => {
+        const view: View = { ...s, m, corpus: "both" };
+        return numberRow(
+          label(view),
+          rs.map((r) => value(r, view, runs)),
+          "higher",
+          " tok/s",
+          m === "c4" || m === "c8" ? "Estimated · both prompt sets" : undefined,
+        );
+      }),
+  ];
+  const longPrompts = [
+    ...(["cold", "replay"] as const)
+      .filter((m) => m !== s.m)
+      .map((m) =>
+        numberRow(
+          m === "cold" ? "Long prompt first wait" : "Long prompt replay wait",
+          rs.map((r) => value(r, { ...s, m }, runs)),
+          "lower",
+          " ms",
+        ),
+      ),
     numberRow(
       "Long prompt length",
       rs.map((r) => r.evidence?.prompt_tokens ?? null),
@@ -411,10 +442,39 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       "higher",
       " tok/s",
     ),
+    numberRow(
+      "Replay speedup",
+      rs.map((r) => r.metrics.replay_32k_speedup_x ?? null),
+      "higher",
+      "×",
+    ),
   ];
+  const hasLong = longPrompts.some((row) => row.values.some((x) => x != null));
+  if (hasLong) speed.push(...longPrompts);
 
+  if (s.m === "points") primary.text = toolPoints.text;
+  const groups: Group[] = [
+    { id: "results", title: "Key results", rows: overview },
+    { id: "tasks", title: "Task totals", hint: setName[s.set] + " · " + deadline(s), rows: tasks },
+    { id: "scores", title: "Scores", hint: "All 109 tasks · ReceiptIndex uses thinking off", rows: grades },
+    {
+      id: "performance",
+      title: "Speed and wait times",
+      hint:
+        "tok/s = tokens per second · ms = milliseconds" +
+        (hasLong ? "" : " · No additional long-prompt data"),
+      rows: speed,
+    },
+    {
+      id: "setup",
+      title: "Setup",
+      hint: "Hardware, software and submission details",
+      rows: setupRows,
+      setup: true,
+    },
+  ];
   const difference = (r: Run) => {
-    if (r === a) return "Baseline for differences";
+    if (r === a) return "Baseline";
     const current = score(r),
       first = score(a);
     if (current == null || first == null) return "Difference unavailable";
@@ -438,16 +498,20 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             : profile(s) === "custom"
               ? "index points"
               : "tok/s") + (up ? " higher" : " lower");
-    return magnitude + " " + unit + " than " + ref(a);
+    return magnitude + " " + unit + " than A";
   };
+  const deltas = rs.map(difference);
   const md = [
     "### ReceiptBench · " + title + " · " + deadline(s) + " · " + setName[s.set] + " · " + modeName(s),
     [
       "Measure",
-      ...rs.map((r) => (r.example ? "Example " : "") + ref(r) + " " + name(r) + " · " + rig(r)),
+      ...rs.map(
+        (r) =>
+          (r.example ? "Example " : "") + identify(r) + " · " + r.quant + " · " + rig(r) + " · " + ref(r),
+      ),
     ].join(" | "),
     ["---", ...rs.map(() => "---")].join(" | "),
-    ["Difference", ...rs.map(difference)].join(" | "),
+    ["Difference", ...deltas].join(" | "),
     ...[...overview, ...tasks, ...grades, ...speed].map((row) => {
       const scope = grades.includes(row) && !row.title.startsWith("ReceiptIndex") ? "All 109 tasks" : "";
       return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].join(" | ");
@@ -469,8 +533,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       dataset +
       " · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · https://receiptbench.dev/standard#on-time",
   ].join("\n");
-  const editRuns = !ready || editing;
-  const leadName = leader && name(leader) + " " + ref(leader);
+  const leadName = leader && identify(leader);
   const result = summary.incomplete
     ? "Some results are missing. Compare the reported values below."
     : summary.same
@@ -484,7 +547,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 ? " got the most hard tasks right."
                 : " got the most tasks right.")
           : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
-        : summary.leaders.map((i) => ref(rs[i])).join(" and ") + " tied for the top result.";
+        : summary.leaders.map((i) => identify(rs[i])).join(" and ") + " tied for the top result.";
   const explain =
     s.m === "timed"
       ? "/standard#on-time"
@@ -503,15 +566,22 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             Back to results
           </Link>
           {ready && (
-            <button
-              className="rb-btn"
-              aria-expanded={editRuns}
-              aria-controls="rb-run-picker"
-              onClick={() => setEditing(!editing)}
-            >
-              <Mark k="compare" />
-              {editing ? "Done" : rs.length === 2 ? "Change or add runs" : "Change runs"}
-            </button>
+            <>
+              <button className="rb-btn" onClick={() => update([ids[1], ids[0], ids[2]])}>
+                <Mark k="swap" /> Swap A/B
+              </button>
+              {rs.length === 3 ? (
+                <button className="rb-btn" onClick={() => update(ids.slice(0, 2))}>
+                  <Mark k="close" /> Remove C
+                </button>
+              ) : (
+                runs.length > 2 && (
+                  <button className="rb-btn" aria-haspopup="dialog" onClick={() => setSlot(2)}>
+                    <Mark k="plus" /> Add run
+                  </button>
+                )
+              )}
+            </>
           )}
           {ready && (
             <Share
@@ -525,38 +595,45 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
           )}
         </div>
       </div>
-      <div id="rb-run-picker" hidden={!editRuns}>
-        <div className="rb-stack">
-          <p>Pick two or three runs. Each number links a model to the exact setup tested.</p>
-          <div className="rb-selects">
-            {keys.map((key, i) => (
-              <label key={key}>
-                Run {key.toUpperCase()} {i === 2 ? " · optional" : ""}
-                <select
-                  className="rb-input"
-                  value={selections[i]?.run_id ?? ""}
-                  onChange={(e) => {
-                    setEditing(true);
-                    update(ids.map((id, j) => (j === i ? e.target.value : id)));
-                  }}
-                >
-                  <option value="">Choose a run</option>
-                  {options}
-                </select>
-              </label>
-            ))}
-          </div>
-          {ready && (
-            <div className="rb-row">
-              <button className="rb-btn" onClick={() => update([ids[1], ids[0], ids[2]])}>
-                <Mark k="swap" />
-                Swap A/B
+      {slot !== null && (
+        <RunPicker
+          slot={slot}
+          runs={runs}
+          selections={selections}
+          choose={changeRun}
+          close={() => setSlot(null)}
+        />
+      )}
+      {!ready && runs.length >= 2 && (
+        <div className="rb-selects">
+          {keys.map((key, i) => {
+            const r = selections[i];
+            if (i === 2 && runs.length < 3 && !ids[2]) return null;
+            return (
+              <button
+                className="rb-card rb-pad rb-pick-slot"
+                key={key}
+                aria-haspopup="dialog"
+                onClick={() => setSlot(i)}
+              >
+                <span>
+                  <strong>
+                    Run {column(i)} · {r ? name(r) : i === 2 ? "Add a third run" : "Choose a run"}
+                  </strong>
+                  <small>
+                    {r
+                      ? [r.quant, rig(r), "@" + r.submitter, ref(r)].join(" · ")
+                      : i === 2
+                        ? "Optional"
+                        : "Search by model or setup"}
+                  </small>
+                </span>
+                <Mark k={r ? "down" : "plus"} />
               </button>
-              <small>Differences are relative to run A ({ref(a)}).</small>
-            </div>
-          )}
+            );
+          })}
         </div>
-      </div>
+      )}
       {runs.length < 2 ? (
         <p>
           Comparisons need at least two ranked runs.{" "}
@@ -576,7 +653,6 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               className="rb-btn"
               onClick={() => {
                 update(ids.slice(0, 2));
-                setEditing(false);
               }}
             >
               Compare A and B
@@ -589,7 +665,6 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 const right =
                   runs.find((r) => r !== left && rig(r) === rig(left)) ?? runs.find((r) => r !== left)!;
                 update([left.run_id, right.run_id]);
-                setEditing(false);
               }}
             >
               Compare a pair
@@ -639,91 +714,134 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                   {outside.length > 0 && (
                     <>
                       Outside your leaderboard filters ·{" "}
-                      {outside.map((r) => ref(r) + " (" + reasons(r, s).join(", ") + ")").join(" · ")}
+                      {outside.map((r) => identify(r) + " (" + reasons(r, s).join(", ") + ")").join(" · ")}
                     </>
                   )}
                 </span>
               </p>
             )}
-            <ResultsTable title="Key results" rs={rs} s={s} rows={overview} deltas={rs.map(difference)} />
-            <p className="rb-small rb-comparison-key">
-              <span>
-                <Mark k="tick" size={16} /> Strongest value in each row
-              </span>
-              <span>
-                <Mark k="warn" size={16} /> Tool warnings flag behavior for review
-              </span>
-              <span>
-                One trial per task. Changing the time limit leaves grades and speed measurements unchanged.
-              </span>
+            <div className="rb-row spread">
+              <nav className="rb-row rb-skip" aria-label="Comparison sections">
+                {groups.slice(1).map((group) => (
+                  <a key={group.id} href={"#" + group.id} className="rb-link">
+                    {group.id === "performance" ? "Speed" : group.title}
+                  </a>
+                ))}
+                <a href="#evidence" className="rb-link">
+                  Task list
+                </a>
+              </nav>
+              <label className="rb-row rb-difference-filter">
+                <input type="checkbox" checked={diffsOnly} onChange={(e) => setDiffsOnly(e.target.checked)} />
+                Hide matching rows
+              </label>
+            </div>
+            <div className="rb-card rb-matrix">
+              <table aria-label="Run comparison" role="table" data-runs={rs.length}>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      Key results
+                      <small>Select a model to change it</small>
+                    </th>
+                    {rs.map((r, i) => (
+                      <th role="columnheader" scope="col" key={i}>
+                        <button
+                          className="rb-change-run"
+                          aria-haspopup="dialog"
+                          title={"Change " + identify(r) + " · " + r.quant + " · " + rig(r)}
+                          onClick={() => setSlot(i)}
+                        >
+                          <span>
+                            <span className="sr-only">Change run </span>
+                            <b>{column(i)}</b>
+                            <span className="rb-full-name">{name(r)}</span>
+                            <span className="rb-short-name">{modelFamily(r)}</span>
+                            <Mark k="down" size={15} />
+                          </span>
+                          <small className="rb-full-name">
+                            {variant(r)}
+                            <span className="rb-header-rig"> · {rig(r)}</span>
+                          </small>
+                          <small className="rb-short-name">
+                            {rs.some((other) => other !== r && modelFamily(other) === modelFamily(r)) ? (
+                              r.metrics.c1_draftable_toks != null ? (
+                                <>
+                                  <span className="sr-only">One user </span>
+                                  {r.metrics.c1_draftable_toks} tok/s
+                                </>
+                              ) : (
+                                "rev " + r.model_revision.slice(0, 7)
+                              )
+                            ) : (
+                              rig(r)
+                            )}
+                          </small>
+                        </button>
+                        <Link className="rb-link" href={detail(r, s)}>
+                          {r.example && "Example · "}View {ref(r)}
+                        </Link>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                {groups.map((group) => (
+                  <ResultsGroup
+                    key={group.id}
+                    {...{ group, rs, s, primary }}
+                    differences={diffsOnly}
+                    deltas={deltas}
+                  />
+                ))}
+              </table>
+            </div>
+            <div className="rb-row spread">
+              <p className="rb-small rb-comparison-key">
+                <span>
+                  <Mark k="tick" size={16} /> Best reported value in a row
+                </span>
+                <span>
+                  <Mark k="warn" size={16} /> Tool warnings need review
+                </span>
+              </p>
+              <CopyButton label="Copy Markdown" text={md} />
+              <a href="#rb-conclusion" className="rb-link">
+                Back to key results
+              </a>
+            </div>
+          </section>
+          <section className="rb-stack" id="evidence" aria-label="Task evidence">
+            {matches && (
+              <p>
+                All selected runs passed {matches.common} of {taskCount(s)} tasks in common{" "}
+                {s.limit ? "within " + seconds(s) + " each" : "without a time limit"}. “Only this run passed”
+                counts tasks that every other run missed.
+              </p>
+            )}
+            <CaseList rs={rs} s={s} />
+            {match && (
+              <div className="rb-card rb-pad rb-stack">
+                <h2>Matched tool points · A and B only</h2>
+                <p>
+                  Across the full suite, both runs received a grade on {match.n} tasks. Without a time limit,
+                  B scored higher than A on {match.higher}, the same on {match.same} and lower on{" "}
+                  {match.lower}.
+                </p>
+                <p className="rb-small">
+                  B minus A is {match.delta.toFixed(2)} percentage points. The central 95% of paired resamples
+                  runs from {match.lo.toFixed(2)} to {match.hi.toFixed(2)} points. Resampling task pairs with
+                  replacement measures sensitivity to the task mix. Related tasks can move together. This
+                  cannot establish repeatability.
+                </p>
+              </div>
+            )}
+            <p className="rb-small">
+              Each task has one trial. Two points for a correct answer, one for partial credit. Tool grades
+              use scored tasks. The full pass rate counts every scheduled task. Changing the time limit leaves
+              grades and speed measurements unchanged. First output can include reasoning. Long prompts have
+              one observed pair per run. Setup differences can affect the entire result.
             </p>
           </section>
-          <div className="rb-row spread">
-            <h2>Explore the details</h2>
-            <CopyButton label="Copy Markdown" text={md} />
-          </div>
-          <label className="rb-row rb-difference-filter">
-            <input type="checkbox" checked={diffsOnly} onChange={(e) => setDiffsOnly(e.target.checked)} />
-            Hide matching rows in the score and setup tables
-          </label>
-          <div className="rb-folds">
-            <details>
-              <summary>
-                Task results · {taskCount(s)} tasks · {deadline(s)}
-              </summary>
-              {matches && (
-                <p>
-                  The runs shared {matches.common} correct results{" "}
-                  {s.limit ? "within " + seconds(s) + " each" : "without a time limit"}. “Only this run
-                  passed” counts tasks that every other run missed.
-                </p>
-              )}
-              <ResultsTable title="Task outcomes" rs={rs} s={s} rows={tasks} differences={diffsOnly} />
-              <small>Tasks without a full pass include partial answers, failures and ungraded tasks.</small>
-            </details>
-            <CaseList rs={rs} s={s} />
-            <details>
-              <summary>Tool scores and ReceiptIndex · all 109 tasks</summary>
-              <p>
-                Two points for a correct answer, one for partial credit. Grades use scored tasks. The full
-                pass rate includes all scheduled tasks.
-              </p>
-              <ResultsTable title="Scores" rs={rs} s={s} rows={grades} differences={diffsOnly} />
-              {match && (
-                <details>
-                  <summary>
-                    Matched tool points · {ref(a)} vs. {ref(b)} only
-                  </summary>
-                  <p>
-                    Across {match.n} tasks graded on both runs, {ref(b)} scored higher on {match.higher}, the
-                    same on {match.same} and lower on {match.lower}.
-                  </p>
-                  <p className="rb-small">
-                    Across shared cases, {ref(b)} minus {ref(a)} is {match.delta.toFixed(2)} percentage
-                    points. The central 95% of paired resamples runs from {match.lo.toFixed(2)} to{" "}
-                    {match.hi.toFixed(2)} points. Resampling task pairs with replacement measures sensitivity
-                    to the task mix. Related tasks can move together. This cannot establish repeatability.
-                  </p>
-                </details>
-              )}
-            </details>
-            <details>
-              <summary>Generation speed and wait times</summary>
-              <p>
-                Speed is measured in tokens per second (tok/s). Waits measure time to the first output in
-                milliseconds (ms), which may include reasoning. Long prompts have one observed pair per run.
-              </p>
-              <ResultsTable title="Performance" rs={rs} s={s} rows={speed} differences={diffsOnly} />
-            </details>
-            <details>
-              <summary>Hardware, software and model versions</summary>
-              <p>
-                Differences describe how each setup was built. A change in the result cannot be attributed to
-                any one setting.
-              </p>
-              <ResultsTable title="Setup" rs={rs} s={s} rows={setupRows} differences={diffsOnly} setup />
-            </details>
-          </div>
         </>
       )}
     </article>
