@@ -1001,13 +1001,89 @@ button.rb-link {
 .rb-time-prompt p {
   margin-top: 2px;
 }
-.rb-time-buttons .rb-switch button {
-  min-width: 44px;
-  min-height: 44px;
+.rb-time-buttons {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  width: min(100%, 404px);
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel2);
 }
-.rb-time-custom.chosen {
-  background: var(--ink);
-  color: var(--bg);
+.rb-time-buttons .rb-switch {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr) 1.4fr;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.rb-time-buttons .rb-switch button,
+.rb-time-buttons .rb-time-custom {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rb-time-buttons .rb-time-custom {
+  position: relative;
+  min-width: 102px;
+  padding-inline: 8px;
+  gap: 7px;
+  background: transparent;
+  box-shadow: none;
+}
+.rb-time-custom::before {
+  content: "";
+  position: absolute;
+  inset: 11px auto 11px -3px;
+  width: 1px;
+  background: var(--line-strong);
+}
+.rb-time-buttons .rb-switch button[aria-pressed="true"],
+.rb-time-buttons .rb-time-custom.chosen {
+  background: var(--rb-accent);
+  color: var(--panel);
+  box-shadow: none;
+}
+.rb-time-buttons button:focus-visible {
+  z-index: 1;
+}
+@container (max-width: 365px) {
+  .rb-time-buttons .rb-switch button,
+  .rb-time-buttons .rb-time-custom {
+    font-size: 13px;
+  }
+  .rb .rb-time-buttons .rb-time-custom {
+    min-width: 88px;
+    padding-inline: 5px;
+    gap: 5px;
+  }
+}
+@container (max-width: 330px) {
+  .rb .rb-time-buttons .rb-time-custom {
+    min-width: 60px;
+    padding-inline: 3px;
+  }
+  .rb-time-custom svg {
+    display: none;
+  }
+}
+@container (max-width: 285px) {
+  .rb-time-buttons .rb-switch {
+    grid-template-columns: repeat(4, 1fr) minmax(46px, 1.4fr);
+  }
+  .rb-time-buttons .rb-switch button,
+  .rb-time-buttons .rb-time-custom {
+    font-size: 12px;
+  }
 }
 .rb-test-options > summary {
   color: var(--rb-accent);
@@ -1217,9 +1293,6 @@ button.rb-link {
   .rb-time-prompt {
     flex-basis: 100%;
   }
-  .rb-time-buttons .rb-switch button {
-    padding-inline: 5px;
-  }
   .rb-compare-tools {
     width: 100%;
     justify-content: space-between;
@@ -1300,12 +1373,8 @@ button.rb-link {
   }
 }
 @media (max-width: 450px) {
-  .rb-time-custom svg,
   .rb-chart-choice svg {
     display: none;
-  }
-  .rb .rb-time-buttons .rb-time-custom {
-    padding-inline: 5px;
   }
   .rb-time-prompt > strong {
     font-size: 16px;
@@ -1358,22 +1427,6 @@ button.rb-link {
 @media (max-width: 354px) {
   .rb-home .rb-tools select {
     flex-basis: 100%;
-  }
-  .rb .rb-time-buttons {
-    gap: 3px;
-    width: 100%;
-  }
-  .rb-time-buttons .rb-switch {
-    flex: 1 0 auto;
-    padding: 1px;
-    gap: 0;
-  }
-  .rb .rb-time-buttons .rb-switch button {
-    padding-inline: 1px;
-    min-width: 41px;
-  }
-  .rb .rb-time-buttons .rb-time-custom {
-    padding-inline: 3px;
   }
 }
 /* Keep button labels intact. Narrow layouts put receipt actions on their own line. */
