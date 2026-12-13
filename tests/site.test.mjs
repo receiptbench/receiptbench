@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
@@ -146,6 +146,28 @@ function makeRun(id, metrics, extra = {}) {
     thermal: extra.thermal,
   };
 }
+
+test("receipt #12 distinguishes certification deviation from v0.3 range fallback", () => {
+  const speed = [144.3, 160.15, 156.57];
+  const grid = Object.fromEntries(loadKeys.map(k => [k, { speed, wait: [44, 44, 44] }]));
+  assert.equal(maxDeviationPct(grid).toFixed(1), "6.1");
+  assert.equal(maxDeviationPct(undefined), null);
+  const run = makeRun("range", { quality_score: 84, c1_draftable_toks: 156.57, c4_agg_toks: 346 },
+    { repeat_values: { c1_draftable_toks: speed } });
+  for (const preset of ["balanced", "quality", "speed"]) {
+    const fallback = indexBreakdown(run, preset);
+    assert.equal(fallback.spreadSource, "range");
+    assert.equal(fallback.spreadPct.toFixed(1), "10.3");
+    assert.equal(fallback.stability, 0);
+    const recorded = indexBreakdown({ ...run, thermal: { worst_spread_pct: 6.1 } }, preset);
+    assert.equal(recorded.spreadSource, "workload");
+    assert.equal(recorded.spreadPct, 6.1);
+    assert.ok(recorded.stability > 0);
+    const missing = indexBreakdown({ ...run, repeat_values: undefined }, preset);
+    assert.equal(missing.spreadSource, null);
+    assert.equal(missing.spreadPct, null);
+  }
+});
 
 test("ranking: lossless 32K anchor run scores exact 100.0 on every tilt with 40/25/20/15 pillar sum", () => {
   const anchor = makeRun(

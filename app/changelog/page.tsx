@@ -98,6 +98,18 @@ const ENTRIES: ChangelogEntry[] = [
     ],
   },
   {
+    id: "cli-v0-3-0",
+    version: "cli-v0.3.0",
+    date: "2026-12-12",
+    title: "Fidelity tiers, 32K prompt replay and thermal reporting",
+    scopes: ["cli"],
+    items: [
+      { scope: "cli", text: "The CLI estimates the precision tier from the model and quantization. Servers with prompt log probabilities can also record a fidelity measurement." },
+      { scope: "cli", text: "With enough context, the CLI measures a cold 32K prompt and repeats it to check prefix reuse. These optional measurements leave older receipts unchanged." },
+      { scope: "cli", text: "New receipts include repeat variation by workload and thermal information when sensors are available." },
+    ],
+  },
+  {
     id: "v0-3-1-index-fidelity-32k",
     version: "Site · Standard",
     date: "2026-12-12",
@@ -359,7 +371,7 @@ export default function Changelog() {
             Changelog
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            Every change to the ReceiptBench CLI, website, and benchmark standard. Filter by area to track what affects your runs.
+            Release highlights for the CLI, website and benchmark standard. Filter by area to track what affects your runs.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">

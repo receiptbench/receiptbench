@@ -187,11 +187,17 @@ export function Pop({
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
-export function RunSource({ runs, dataset }: { runs: Run[]; dataset: string }) {
+export function RunSource({ runs, dataset, total }: { runs: Run[]; dataset: string; total?: number }) {
   if (!runs.length) return null;
   const real = runs.filter((r) => !r.example);
   const examples = runs.length - real.length;
-  const contributors = new Set(real.map((r) => r.submitter.trim().toLowerCase())).size;
+  const submissions = new Map<string, number>();
+  for (const r of real) {
+    const account = r.submitter.trim().toLowerCase();
+    submissions.set(account, (submissions.get(account) ?? 0) + 1);
+  }
+  const contributors = submissions.size;
+  const majority = [...submissions].find(([, n]) => n > real.length / 2);
   const reruns = real.reduce(
     (n, r) =>
       n +
@@ -200,7 +206,10 @@ export function RunSource({ runs, dataset }: { runs: Run[]; dataset: string }) {
       ).length,
     0,
   );
-  const source = [real.length && count(real.length, "published run"), examples && count(examples, "example")]
+  const published = total != null && real.length < total
+    ? real.length + " of " + count(total, "published run")
+    : count(real.length, "published run");
+  const source = [real.length && published, examples && count(examples, "example")]
     .filter(Boolean)
     .join(" + ");
   return (
@@ -218,12 +227,15 @@ export function RunSource({ runs, dataset }: { runs: Run[]; dataset: string }) {
         {real.length > 0 && (
           <>
             <p>
-              These results come from real benchmark runs. Each receipt records the model, hardware, settings
+              {total != null && real.length < total && (
+                <>Your filters match {real.length} of {total} published runs across all hardware. </>
+              )}
+              Each receipt records the model, hardware, settings
               and measurements for one run. Its number identifies that run, even when the model names match.
             </p>
             <p>
-              {count(contributors, "contributor")} · {count(reruns, "independent rerun")}. Each independent
-              rerun counts a matching result from another account.
+              {majority && real.length > 1 && <>{majority[1]} of {real.length} runs in this view come from @{majority[0]}. </>}
+              An independent rerun means another account reproduced a result within the allowed limits.
             </p>
             <p>
               The timing pilot counts recorded results using your time limit. Changing it doesn’t run another

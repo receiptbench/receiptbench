@@ -22,11 +22,11 @@ const geist = Geist({ subsets: ["latin"], weight: ["400", "600", "700"], variabl
 const geistMono = Geist_Mono({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist-mono", display: "swap" });
 
 const description = "Open local AI inference benchmark standard for GPUs and Apple Silicon. Pinned throughput and tool-use harnesses, signed bundles, and reproducible raw data.";
-const title = SITE.name + " · Local AI Inference Benchmark (" + SITE.tagline + ")";
+const title = SITE.name + " · Local AI Benchmark Leaderboard";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
-  title: { default: title, template: "%s · " + SITE.name + " Local AI Benchmark" },
+  title: { default: title, template: "%s · " + SITE.name },
   description,
   keywords: [
     "local AI benchmark",
@@ -47,10 +47,10 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
+    url: "./",
     siteName: SITE.name + " (Local AI Inference Benchmark)",
     title,
     description,
-    url: "/",
     images: [{ url: "/og-image.png", width: 1200, height: 630, alt: title }],
   },
   twitter: {
@@ -124,7 +124,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
             <div className="footer-group">
               <span><Icon name="palette" />Themes based on <a className="prose-link" href="https://github.com/MiaAI-Lab/sparkDash">SparkDash by Mia</a></span>
-              <a className="prose-link" href="https://huggingface.co"><span aria-hidden="true" className="font-semibold">HF</span> Hugging Face</a>
+              <a className="prose-link" href="https://huggingface.co/receiptbench"><span aria-hidden="true" className="font-semibold">HF</span> Hugging Face</a>
               <a className="prose-link" href={SITE.repo}><Icon name="github" />Source</a>
             </div>
             <div className="footer-group">

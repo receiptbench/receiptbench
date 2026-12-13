@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { maxDeviationPct } from "@/lib/receipt-index";
 import { loadKeys } from "@/lib/evidence";
 import { ReceiptCompare, SetupCheck, LegacyIndex } from "@/components/TaskEvidence";
 import { connection } from "next/server";
@@ -27,7 +28,7 @@ import { LEVELS, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
-import { delta, range, rankWithTies, reference, repeatRange, type Better } from "@/lib/stats";
+import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
 export const revalidate = 60;
@@ -35,7 +36,17 @@ export const revalidate = 60;
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
   if (!run) return { title: "Run not found", robots: { index: false } };
-  return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class), robots: run.example || !isRanked(run.cert_level) ? { index: false, follow: true } : undefined };
+  const title = modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class);
+  if (run.example || !isRanked(run.cert_level)) return { title, robots: { index: false, follow: true } };
+  const url = "/run/" + encodeURIComponent(run.run_id);
+  const description = "Benchmark by @" + run.submitter + " · " + run.quant + ". See speed, tool results and signed evidence.";
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { type: "website", siteName: "ReceiptBench", title, description, url },
+    twitter: { card: "summary_large_image", title, description, images: [url + "/opengraph-image"] },
+  };
 }
 
 type Field =
@@ -151,23 +162,19 @@ async function RunDetails({run}: {run: Run}) {
   // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
-    const hasOverall = breakdown !== null;
-    const overallPool = hasOverall
-      ? pool
-          .filter((r) => overallScore(r, tilt, pool) !== null)
-          .sort((a, b) => overallScore(b, tilt, pool)! - overallScore(a, tilt, pool)!)
-      : pool
-          .filter((r) => typeof r.metrics.c1_draftable_toks === "number")
-          .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
+    if (!breakdown) return { breakdown, count: 0, rigCount: 0 };
+    const overallPool = pool
+      .filter((r) => overallScore(r, tilt, pool) !== null)
+      .sort((a, b) => overallScore(b, tilt, pool)! - overallScore(a, tilt, pool)!);
     const rig = overallPool.filter((r) => r.hardware.hardware_class === hw.hardware_class);
     const rankOf = (rows: Run[]) => {
       const idx = rows.findIndex((r) => r.run_id === run.run_id);
       if (idx < 0) return undefined;
-      return hasOverall ? rankOverallWithTies(rows, tilt, pool)[idx] : rankWithTies(rows, "c1_draftable_toks")[idx];
+      return rankOverallWithTies(rows, tilt, pool)[idx];
     };
     const rankAll = overallPool.length > 1 ? rankOf(overallPool) : undefined;
     const rankRig = rig.length > 1 ? rankOf(rig) : undefined;
-    return { breakdown, rankAll, rankRig, count: overallPool.length };
+    return { breakdown, rankAll, rankRig, rigCount: rig.length, count: overallPool.length };
   };
 
   const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
@@ -352,11 +359,11 @@ async function RunDetails({run}: {run: Run}) {
           <section aria-labelledby="variance" className="card">
             <h2 id="variance" className="flex items-center gap-2 text-xl font-semibold">
               Repeat spread
-              <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Shaded band is ±5% tight; the standard accepts up to 10% spread." />
+              <Tip label="Repeat spread" text="Each dot shows how far a repeat is from the average. The shaded band is ±5%. Each workload must stay within ±10%." />
             </h2>
             <div className="mt-3">
               <p className="mb-3 text-sm text-muted">{grid?"D and A show draftable and adversarial throughput at 1, 4 and 8 streams.":"Summary series only. Shared averages can hide variation within a workload."} See task evidence for first-token waits.</p>
-              <VarianceChart series={repeats} thermal={run.thermal} />
+              <VarianceChart series={repeats} deviation={maxDeviationPct(grid)} />
             </div>
           </section>
           <section aria-labelledby="more" className="card">
