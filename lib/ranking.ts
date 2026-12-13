@@ -44,6 +44,7 @@ export type IndexBreakdown = {
   stability: number;
   stabilityMax: number;
   spreadPct: number | null;
+  spreadSource: "workload" | "range" | null;
   errors: number;
   throttled: boolean;
 };
@@ -181,12 +182,13 @@ export function effectiveSpeed(run: Run): number | null {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
-function worstSpreadPct(run: Run): number | null {
+// v0.3 uses a range fallback when the signed workload summary is absent.
+function legacySpread(run: Run) {
   if (typeof run.thermal?.worst_spread_pct === "number" && Number.isFinite(run.thermal.worst_spread_pct)) {
-    return Math.max(0, run.thermal.worst_spread_pct);
+    return { spreadPct: Math.max(0, run.thermal.worst_spread_pct), spreadSource: "workload" as const };
   }
   const rv = run.repeat_values;
-  if (!rv) return null;
+  if (!rv) return { spreadPct: null, spreadSource: null };
   let worst: number | null = null;
   for (const k of SPEED_REPEAT_KEYS) {
     const xs = rv[k];
@@ -198,7 +200,7 @@ function worstSpreadPct(run: Run): number | null {
     const pct = ((Math.max(...finite) - Math.min(...finite)) / mean) * 100;
     worst = worst === null ? pct : Math.max(worst, pct);
   }
-  return worst;
+  return { spreadPct: worst, spreadSource: worst === null ? null : "range" as const };
 }
 
 /**
@@ -333,7 +335,7 @@ export function indexBreakdown(
   }
   const context32k = context32kMax * context32kFactor * gate;
 
-  const spreadPct = worstSpreadPct(run);
+  const { spreadPct, spreadSource } = legacySpread(run);
   const spreadFactor =
     spreadPct === null
       ? 0.7
@@ -382,6 +384,7 @@ export function indexBreakdown(
     stability,
     stabilityMax,
     spreadPct,
+    spreadSource,
     errors,
     throttled,
   };

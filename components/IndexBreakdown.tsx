@@ -43,7 +43,7 @@ export function IndexScoreCell({
 }) {
   const b = indexBreakdown(run, tilt, pool);
   if (!b) return <>{children}</>;
-  const tip = `ReceiptIndex ${b.total.toFixed(1)}/100 (${b.weights.quality}/${b.weights.decode}/${b.weights.concurrency}/${b.weights.latency}): Qual ${b.toolEval.toFixed(1)}+Fid ${b.fidelity.toFixed(1)} · Dec ${b.decode.toFixed(1)} · Conc ${b.concurrency.toFixed(1)} · TTFT ${b.ttft.toFixed(1)}+32K ${b.context32k.toFixed(1)}+Stab ${b.stability.toFixed(1)}${b.gate < 1 ? ` · Quality gate x${b.gate.toFixed(2)}` : ""}`;
+  const tip = `ReceiptIndex v0.3 ${b.total.toFixed(1)}/100 (${b.weights.quality}/${b.weights.decode}/${b.weights.concurrency}/${b.weights.latency}): Qual ${b.toolEval.toFixed(1)}+Fid ${b.fidelity.toFixed(1)} · Dec ${b.decode.toFixed(1)} · Conc ${b.concurrency.toFixed(1)} · TTFT ${b.ttft.toFixed(1)}+32K ${b.context32k.toFixed(1)}+Stab ${b.stability.toFixed(1)}${b.gate < 1 ? ` · Quality gate x${b.gate.toFixed(2)}` : ""}`;
   return (
     <span className="inline-flex flex-col items-end" title={tip}>
       <span>{children}</span>
@@ -83,7 +83,7 @@ export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBr
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-gold">
-              ReceiptIndex ({tiltDef.short})
+              ReceiptIndex v0.3 · {tiltDef.short}
             </span>
             <span className="font-mono text-xs text-muted">{tiltDef.splitLabel}</span>
           </div>
@@ -106,7 +106,7 @@ export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBr
             ) : null}
           </div>
         </div>
-        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center" aria-label={`ReceiptIndex ${b.total.toFixed(1)} out of 100`}>
+        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center" aria-label={`ReceiptIndex v0.3 ${b.total.toFixed(1)} out of 100`}>
           <svg width="64" height="64" viewBox="0 0 64 64" className="-rotate-90" aria-hidden="true">
             <circle cx="32" cy="32" r={r} fill="none" stroke="currentColor" className="text-line-strong" strokeWidth="5" />
             <circle
@@ -187,6 +187,13 @@ export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBr
         </div>
       </dl>
 
+      <p className="text-sm text-muted">
+        <strong>v0.3 stability</strong> · {b.spreadPct === null
+          ? "Repeat variation unavailable. The preset assigns 70% base credit."
+          : b.spreadSource === "range"
+            ? b.spreadPct.toFixed(1) + "% range. Without a recorded workload summary, v0.3 uses the largest gap between fastest and slowest repeats divided by their mean. The 10% certification limit applies to each repeat’s distance from the mean."
+            : b.spreadPct.toFixed(1) + "% maximum deviation from the mean, from the recorded workload summary."}
+      </p>
       <div className="space-y-0.5 font-mono text-[11px] text-muted">
         <p>
           Quality: Tool-Eval {num(m.quality_score, 1) ?? "n/a"}/100 · Fidelity {fidLabel} ({Math.round(b.fidelityFactor * 100)}%{b.deltaNll !== null ? `, ΔNLL ${b.deltaNll >= 0 ? "+" : ""}${b.deltaNll.toFixed(4)}` : ""})
@@ -195,7 +202,7 @@ export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBr
           Decode: {num(m.c1_draftable_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c1Draft} draft · {num(m.c1_adversarial_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c1Adv} adv · Conc: {num(m.c4_agg_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c4} C4 · {num(m.c8_agg_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c8} C8
         </p>
         <p>
-          32K: {b.context32kMeasured ? `${num(m.prefill_32k_toks, 0) ?? "n/a"}/${INDEX_ANCHORS.prefill32kToks} prefill · ${num(m.replay_32k_ttft_ms, 0) ?? "n/a"} ms replay` : "unmeasured (35% base)"} · Stab: {b.spreadPct !== null ? `${b.spreadPct.toFixed(1)}% spread` : "spread n/a"} · {b.errors} err
+          32K: {b.context32kMeasured ? `${num(m.prefill_32k_toks, 0) ?? "n/a"}/${INDEX_ANCHORS.prefill32kToks} prefill · ${num(m.replay_32k_ttft_ms, 0) ?? "n/a"} ms replay` : "unmeasured (35% base)"} · Request errors {m.error_count ?? "not recorded"}
         </p>
       </div>
     </div>

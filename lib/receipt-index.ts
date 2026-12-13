@@ -1,7 +1,7 @@
 import { loadKeys, readEvidence } from "./evidence.ts";
 import { spreadPct } from "./format.ts";
 import { median } from "./stats.ts";
-import type { MetricKey, Run, TaskEvidence } from "./types";
+import type { LoadGrid, MetricKey, Run, TaskEvidence } from "./types";
 
 export type IndexVersion = "0.4" | "0.5";
 export const CURRENT_INDEX: IndexVersion = "0.5";
@@ -50,6 +50,18 @@ function passes(tasks: TaskEvidence, start: number, end: number) {
 // Fixed, scheduled denominators. Each hard task is worth about 1.51 core tasks.
 const weighted = (core: number, hard: number) => (40 * core / 69 + 35 * hard / 40) / 75;
 
+/** Largest deviation from a workload mean across all six validated repeat groups. */
+export function maxDeviationPct(grid?: LoadGrid) {
+  if (!grid) return null;
+  let worst = 0;
+  for (const key of loadKeys) {
+    const spread = spreadPct(grid[key].speed);
+    if (spread == null || !Number.isFinite(spread)) return null;
+    worst = Math.max(worst, 100 * spread);
+  }
+  return worst;
+}
+
 /** A score is comparable only with all five inputs. No fallback to presets or reported grades. */
 export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX) {
   const speed = (value: number, target: number) => speedCredit(value, target, version);
@@ -71,12 +83,8 @@ export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX
   const solo = weights.solo * (0.5 * clamp((3000 - wait) / 2700)
     + 0.25 * speed(draft, 100) + 0.25 * speed(adv, 80));
   const shared = weights.shared * (speed(c4, 200) + speed(c8, 300)) / 2;
-  let worst = 0;
-  for (const key of loadKeys) {
-    const spread = spreadPct(grid[key].speed);
-    if (spread == null || !Number.isFinite(spread)) return null;
-    worst = Math.max(worst, 100 * spread);
-  }
+  const worst = maxDeviationPct(grid);
+  if (worst === null) return null;
   const stability = weights.stability * clamp((10 - worst) / 7);
   return {
     total: tools + timing + solo + shared + stability,

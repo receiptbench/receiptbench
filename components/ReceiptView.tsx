@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
 import { ReceiptVersion } from "./RunProofTabs";
-import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
@@ -150,7 +150,8 @@ function TaskMap({ r, s, change }: { r: Run } & Controls) {
   );
 }
 
-function Measurements({ r, data }: { r: Run; data: Summary }) {
+function Measurements({ r }: { r: Run }) {
+  const deviation = maxDeviationPct(r.evidence?.grid);
   const m = r.metrics,
     tokens = r.evidence?.prompt_tokens;
   const measured = m.prefill_32k_toks != null,
@@ -221,7 +222,7 @@ function Measurements({ r, data }: { r: Run; data: Summary }) {
         ))}
         <div className="rb-row spread">
           <span>Median first token · {m.ttft_ms_p50 != null ? m.ttft_ms_p50 + " ms" : "—"}</span>
-          <span>Worst spread · {data.index ? data.index.spreadPct.toFixed(1) + "%" : "—"}</span>
+          <span>Max deviation from mean · {deviation == null ? "—" : deviation.toFixed(1) + "%"}</span>
         </div>
       </section>
       <section className="run-panel sampler-panel">
@@ -375,7 +376,7 @@ export function ReceiptView({
               </div>
             </section>
             <TaskMap {...{ r, s, change }} />
-            <Measurements {...{ r, data }} />
+            <Measurements r={r} />
           </div>
           {validation}
           {legacy}

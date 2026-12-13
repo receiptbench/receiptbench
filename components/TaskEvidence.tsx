@@ -25,6 +25,7 @@ import { IndexDetails } from "./IndexBreakdown";
 type PresetScore = {
   breakdown: IndexBreakdown | null;
   rankAll?: { rank: number; tied: boolean };
+  rigCount: number;
   rankRig?: { rank: number; tied: boolean };
   count: number;
 };
@@ -42,7 +43,7 @@ export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexPr
   const [choice, choose] = useState<{ from: string | null; value: RankTilt } | null>(null);
   const tilt = choice?.from === selected ? choice.value : parseTilt(selected);
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
-  const { breakdown, rankAll, rankRig, count } = scores[tilt];
+  const { breakdown, rankAll, rankRig, rigCount, count } = scores[tilt];
   const active =
     selected === parseTilt(selected) ||
     (typeof window !== "undefined" && window.location.hash === "#index-breakdown");
@@ -85,27 +86,20 @@ export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexPr
           and {breakdown.weights.latency} from wait time, long prompts and stability.
         </p>
       )}
-      <p className="my-3 text-sm text-muted">
-        {rankAll ? (
-          <>
-            {rankAll.tied ? "Tied at " : ""}#{rankAll.rank} of {count}
-            {breakdown ? " by ReceiptIndex (" + preset + ")" : " by C1 speed"}
-            {rankRig && (
-              <>
-                {" "}
-                · {rankRig.tied ? "Tied at " : ""}#{rankRig.rank} on {hardware}
-              </>
-            )}
-          </>
-        ) : (
-          "No comparable rank."
+      <div className="my-3 text-sm text-muted">
+        <p className="font-semibold text-ink">Previous ranking · v0.3 {preset}</p>
+        {rankRig && (
+          <p>{hardware} · {rankRig.tied ? "Tied at " : ""}#{rankRig.rank} of {rigCount}</p>
         )}
-        {onFrontier && " · No other run beats it on both single-user speed and published tool grade."}
-      </p>
+        {rankAll ? (
+          <p>All hardware · {rankAll.tied ? "Tied at " : ""}#{rankAll.rank} of {count}</p>
+        ) : <p>No comparable rank.</p>}
+        {onFrontier && <p>No other run beats it on both single-user speed and published tool grade.</p>}
+      </div>
       {breakdown && (
         <section aria-labelledby="index-breakdown">
           <h2 id="index-breakdown" className="sr-only">
-            ReceiptIndex breakdown
+            ReceiptIndex v0.3 breakdown
           </h2>
           <IndexDetails run={run} b={breakdown} />
         </section>

@@ -363,6 +363,15 @@ export default function Standard() {
           </p>
         </div>
 
+        <p className="text-sm text-muted">
+          <strong>Why two percentages can differ.</strong> Certification and v0.5 measure the largest distance
+          from the average within each workload. The v0.3 presets use that recorded summary when available.
+          Without it, they use the widest range (fastest minus slowest, divided by the mean) across the
+          available single-chat and combined throughput series. A range above 10% can still pass the
+          certification check. For example, <Link href="/run/d0b3a6dd-930b-434e-a093-4de28cc5c802" className="prose-link">receipt #12</Link>{" "}
+          has a 6.1% maximum deviation and a 10.3% v0.3 range.
+        </p>
+
         <details className="space-y-4">
           <summary className="cursor-pointer py-2 font-semibold">Show the v0.3 formulas, weights and tie rules</summary>
         <div className="card space-y-3">
