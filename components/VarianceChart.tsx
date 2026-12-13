@@ -84,7 +84,7 @@ export function VarianceChart({ series, thermal }: { series: Series[]; thermal?:
       </figcaption>
       <details className="disclosure mt-3">
         <summary>Show repeat values as a table</summary>
-        <div className="repeat-table-scroll">
+        <div className="repeat-table-scroll" role="region" aria-label="Throughput repeat measurements" tabIndex={0}>
           <table className="mt-2 w-full text-sm">
             <caption className="sr-only">Every repeat value</caption>
             <thead>

@@ -10,6 +10,18 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "on-time-pilot",
+    version: "Site · Pilot 1",
+    date: "2026-12-13",
+    title: "Tasks completed on time and workload comparisons",
+    scopes: ["site", "standard"],
+    items: [
+      {scope:"site", text:"The board opens with a 10-second limit per task. In the original two-Spark results with thinking off, #12 led at 10 seconds and #11 at 30 seconds. You can inspect the tasks behind the change."},
+      {scope:"standard", text:"The timing pilot uses full passes and scheduled tasks. It leaves the published Tool-Eval grade, certification and ReceiptIndex v0.3 intact. Exact ties share a place on the board."},
+      {scope:"site", text:"The repeat chart separates first-token waits from throughput checks. Comparisons show missing setup details and link back to the original receipts."},
+    ],
+  },
+  {
     id: "dual-spark-models",
     version: "Site",
     date: "2026-12-13",
@@ -335,7 +347,7 @@ export default function Changelog() {
             <dl className="space-y-1">
               <ReceiptRow k="Current CLI" v={CLI_REF} />
               <ReceiptRow k="Spec version" v="v0.1" />
-              <ReceiptRow k="Milestones" v={`${ENTRIES.length} shipped`} />
+              <ReceiptRow k="Milestones" v={`${ENTRIES.length} entries`} />
               <ReceiptRow k="Hardware tiers" v={`${hwCount - 1} classes + custom`} />
             </dl>
             <hr className="paper-rule" />

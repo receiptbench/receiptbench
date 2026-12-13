@@ -10,8 +10,8 @@
   --color-muted: var(--muted);
   --color-gold: var(--gold);
   --color-gold-text: var(--gold-text);
-  --color-amber: #ffb224;
-  --color-on-amber: #0b0d10;
+  --color-amber: var(--rb-accent);
+  --color-on-amber: var(--panel);
   --color-banner: var(--banner-bg);
   --color-banner-line: var(--banner-line);
   --color-red: var(--red);
@@ -21,16 +21,22 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0a0c0f;
-  --panel: #12151a;
-  --panel2: #181c22;
-  --line: #232830;
-  --line-strong: #343b46;
-  --ink: #e9ecf0;
-  --muted: #8a919c;
-  --gold: #d4b06a;
-  --gold-text: #d4b06a;
-  --gold-soft: rgb(212 176 106 / 0.12);
+  --bg: #0d1119;
+  --panel: #151c29;
+  --panel2: #1b2332;
+  --line: #2c384b;
+  --line-strong: #4c607c;
+  --ink: #f1f5fb;
+  --muted: #adbbd0;
+  --rb-accent: #91b1ff;
+  --rb-soft: #1d3053;
+  --rb-pass: #60d5b5;
+  --rb-caution: #ffbf62;
+  --rb-track: #384558;
+  /* Existing theme utilities follow the action color. Medals keep their own palette. */
+  --gold: var(--rb-accent);
+  --gold-text: var(--rb-accent);
+  --gold-soft: var(--rb-soft);
   --banner-bg: #1a1405;
   --banner-line: #3a2e10;
   --banner-ink: #ffb224;
@@ -42,66 +48,48 @@
   --metal-bronze: #b07a45;
 }
 
-/* SparkDash "Light": cool gray base. Used when the system prefers light and no theme is chosen. */
+/* Keep the system preference and explicit light theme in sync. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="oled"]):not([data-theme="white"]) {
-  color-scheme: light;
-  --bg: #f4efe4;
-  --panel: #fbf8f1;
-  --panel2: #efe9dc;
-  --line: #e3dccd;
-  --line-strong: #cfc6b3;
-  --ink: #2a2622;
-  --muted: #5f594f;
-  --gold: #d4b06a;
-  --gold-text: #6b5018;
-  --gold-soft: rgb(212 176 106 / 0.22);
-  --banner-bg: #fbf3dc;
-  --banner-line: #e6d3a3;
-  --banner-ink: #6b4e12;
-  --red: #b42318;
-  --shadow: 0 12px 32px rgb(20 30 50 / 0.14);
-  --metal-gold: #8a6a2e;
-  --metal-silver: #6f7480;
-  --metal-bronze: #8f6236;
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #f4f6fa;
+    --panel: #ffffff;
+    --panel2: #eff2f8;
+    --line: #d7deea;
+    --line-strong: #a6b3ca;
+    --ink: #152036;
+    --muted: #526079;
+    --rb-accent: #254edb;
+    --rb-soft: #e8efff;
+    --rb-pass: #08735f;
+    --rb-caution: #915000;
+    --rb-track: #dde4ee;
+    --banner-bg: #fbf3dc;
+    --banner-line: #e6d3a3;
+    --banner-ink: #6b4e12;
+    --red: #b42318;
+    --shadow: 0 12px 32px rgb(20 30 50 / 0.14);
+    --metal-gold: #8a6a2e;
+    --metal-silver: #6f7480;
+    --metal-bronze: #8f6236;
   }
 }
 
-:root[data-theme="light"] {
-  color-scheme: light;
-  --bg: #f4efe4;
-  --panel: #fbf8f1;
-  --panel2: #efe9dc;
-  --line: #e3dccd;
-  --line-strong: #cfc6b3;
-  --ink: #2a2622;
-  --muted: #5f594f;
-  --gold: #d4b06a;
-  --gold-text: #6b5018;
-  --gold-soft: rgb(212 176 106 / 0.22);
-  --banner-bg: #fbf3dc;
-  --banner-line: #e6d3a3;
-  --banner-ink: #6b4e12;
-  --red: #b42318;
-  --shadow: 0 12px 32px rgb(20 30 50 / 0.14);
-  --metal-gold: #8a6a2e;
-  --metal-silver: #6f7480;
-  --metal-bronze: #8f6236;
-}
-
-/* SparkDash "White": cool neutral whites. */
+:root[data-theme="light"],
 :root[data-theme="white"] {
   color-scheme: light;
-  --bg: #f3f4f6;
+  --bg: #f4f6fa;
   --panel: #ffffff;
-  --panel2: #eceef2;
-  --line: #e1e4e9;
-  --line-strong: #ccd1d9;
-  --ink: #14181e;
-  --muted: #5c6470;
-  --gold: #d4b06a;
-  --gold-text: #6b5018;
-  --gold-soft: rgb(212 176 106 / 0.22);
+  --panel2: #eff2f8;
+  --line: #d7deea;
+  --line-strong: #a6b3ca;
+  --ink: #152036;
+  --muted: #526079;
+  --rb-accent: #254edb;
+  --rb-soft: #e8efff;
+  --rb-pass: #08735f;
+  --rb-caution: #915000;
+  --rb-track: #dde4ee;
   --banner-bg: #fbf3dc;
   --banner-line: #e6d3a3;
   --banner-ink: #6b4e12;
@@ -112,27 +100,18 @@
   --metal-bronze: #8f6236;
 }
 
-/* SparkDash "OLED": true black. */
+:root[data-theme="white"] {
+  --bg: #ffffff;
+  --panel2: #f5f7fb;
+  --line: #dfe5ef;
+}
+
 :root[data-theme="oled"] {
-  color-scheme: dark;
   --bg: #000000;
-  --panel: #0b0c0e;
-  --panel2: #121417;
-  --line: #1f2328;
-  --line-strong: #30363d;
-  --ink: #e9ecf0;
-  --muted: #858c97;
-  --gold: #d4b06a;
-  --gold-text: #d4b06a;
-  --gold-soft: rgb(212 176 106 / 0.12);
-  --banner-bg: #1a1405;
-  --banner-line: #3a2e10;
-  --banner-ink: #ffb224;
-  --red: #ff7b72;
+  --panel: #0d121b;
+  --panel2: #151c29;
+  --line: #242f41;
   --shadow: 0 12px 32px rgb(0 0 0 / 0.8);
-  --metal-gold: #d4b06a;
-  --metal-silver: #c0c4cc;
-  --metal-bronze: #b07a45;
 }
 
 @media (min-width: 768px) {
@@ -219,7 +198,10 @@ kbd,
 
 @layer components {
   .btn-primary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-amber px-5 font-semibold text-on-amber transition-colors hover:bg-[#ffc457];
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-amber px-5 font-semibold text-on-amber transition-colors;
+  }
+  .btn-primary:hover {
+    background: color-mix(in srgb, var(--rb-accent) 88%, var(--ink));
   }
   .btn-secondary {
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-line-strong bg-panel px-4 font-semibold text-ink transition-colors hover:border-muted;

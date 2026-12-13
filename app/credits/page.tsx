@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { References } from "@/components/Methods";
 import { CreditsDirectory, HarnessLicenseCards } from "@/components/CreditsInteractive";
 import { Icon } from "@/components/Icon";
 import { CREDIT_ITEMS } from "@/lib/credits";
@@ -111,6 +112,8 @@ export default function Credits() {
         </div>
         <CreditsDirectory />
       </section>
+
+      <References />
 
       {/* Independent Verifiers & Attribution Policy */}
       <section aria-labelledby="verifiers-h" className="card space-y-3">

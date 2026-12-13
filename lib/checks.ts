@@ -20,5 +20,5 @@ export const CHECKS: { group: CheckGroup; label: string; fix: string }[] = [
   { group: "Hardware & log proof", label: "Cable declared for multi-box rigs", fix: "Add --cable with type and length." },
   { group: "Hardware & log proof", label: "At least 3 distinct repeats for each workload and concurrency, 45s or longer, zero request errors", fix: "Run the Certified default without --quick." },
   { group: "Hardware & log proof", label: "Throughput repeat noise at most 10% per workload and concurrency", fix: "Close other workloads and let the rig cool between runs." },
-  { group: "Hardware & log proof", label: "Idle ports, weight hashes for the declared revision (this does not prove which weights were served), and on NVIDIA rigs GPU clocks and an empty kernel error log, all as reported by the CLI", fix: "Run on the serving machine, with permission to read the kernel log." },
+  { group: "Hardware & log proof", label: "Idle ports, weight hashes for the declared revision (this does not prove which weights were served), and NVIDIA clock snapshots. NVIDIA systems outside Windows also require an empty kernel error log", fix: "Run on the serving machine with permission to read any required logs." },
 ];

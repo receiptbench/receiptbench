@@ -1,0 +1,466 @@
+import { modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
+import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
+import { LEVELS } from "./levels.ts";
+import { overallScore } from "./ranking.ts";
+import type { Mode, Run } from "./types";
+
+export const workloads = {
+  timed: ["On time", "timer", ["timed"]],
+  solo: ["One user", "user", ["c1", "adv", "ttft"]],
+  shared: ["Shared server", "server", ["c4", "c8"]],
+  tools: ["Tool use", "tool", ["points", "passes"]],
+  long: ["Long prompts", "paper", ["replay", "cold", "strict"]],
+  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
+} as const;
+export const labels = {
+  timed: "Tasks completed on time",
+  c1: "Draftable speed",
+  adv: "Adversarial speed",
+  ttft: "First streamed token",
+  c4: "4 streams",
+  c8: "8 streams",
+  points: "Tool points",
+  passes: "Full passes",
+  replay: "Replay wait",
+  cold: "First request",
+  strict: "Exactly 32,768 tokens",
+  balanced: "Balanced",
+  speed: "Speed",
+  quality: "Quality",
+};
+type Metric = keyof typeof labels;
+export type View = {
+  m: Metric;
+  limit: number;
+  set: "all" | "core" | "hard";
+  mode: Mode;
+  corpus: "draftable" | "adversarial" | "both";
+  hw: string;
+  engine: string;
+  quant: string;
+  fidelity: string;
+  submitter: string;
+  spec: string;
+  q: string;
+  cert: string;
+  floor: number;
+  base: "points" | "passes";
+  wait: number;
+  ctx: number;
+  clean: boolean;
+  complete: boolean;
+  group: boolean;
+  table: boolean;
+  curve: boolean;
+  tradeoffs: boolean;
+  sel: string;
+  pins: string;
+  sort: "rank" | "name" | "points" | "warnings";
+  reverse: boolean;
+  ids: string;
+};
+export const defaults: View = {
+  m: "timed",
+  limit: 10,
+  set: "all",
+  mode: "no_think",
+  corpus: "both",
+  hw: "all",
+  engine: "",
+  quant: "",
+  fidelity: "",
+  submitter: "",
+  spec: "",
+  q: "",
+  cert: "valid",
+  floor: 0,
+  base: "points",
+  wait: 0,
+  ctx: 0,
+  clean: false,
+  complete: false,
+  group: false,
+  table: true,
+  curve: false,
+  tradeoffs: false,
+  sel: "",
+  pins: "",
+  sort: "rank",
+  reverse: false,
+  ids: "",
+};
+export const profile = (s: View) =>
+  (Object.keys(workloads) as (keyof typeof workloads)[]).find((k) =>
+    (workloads[k][2] as readonly string[]).includes(s.m),
+  )!;
+export const mix = (s: View) => s.m === "c4" || s.m === "c8";
+export const low = (s: View) => s.m === "ttft" || profile(s) === "long";
+export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
+export const scoreHeading = (s: View) =>
+  s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
+export const modeName = (s: View) =>
+  s.mode === "think" ? "Thinking on · 16,384 tokens" : "Thinking off · 4,096 tokens";
+export const setName = { all: "All 109 tasks", core: "Core · 69", hard: "Hard Mode · 40" };
+export const corpusName = { both: "Both prompt sets", draftable: "Draftable", adversarial: "Adversarial" };
+export const rig = (r: Run) =>
+  hardwareLabel(r.hardware.hardware_class, r.hardware.gpus).replace(/^(\d+)x /, "$1× ");
+// Keep the tested derivative visible. Family keys, signed receipts and score pools stay unchanged.
+export const isCyberFrost = (r: Run) =>
+  /^Blackfrost-AI\/Cyber-Frost-35B(?:-|$)/i.test(r.model_repo) &&
+  modelBaseFamily(r.model_repo)?.baseModel === "Qwen/Qwen4-35B-A3B";
+export const name = (r: Run) =>
+  isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
+export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
+export const engineId = (r: Run) =>
+  r.software.engine === "other" && /^tensorfold\b/i.test(r.software.engine_version ?? "")
+    ? "tensorfold"
+    : r.software.engine;
+export const engine = (r: Run) => engineLabel(r.software.engine, r.software.engine_version);
+export const label = (s: View) =>
+  s.m === "timed"
+    ? s.limit
+      ? "Tasks completed on time"
+      : "Full passes at any duration"
+    : profile(s) === "custom"
+      ? "ReceiptIndex v0.3 · " + labels[s.m]
+      : labels[s.m];
+
+export function parseView(p: URLSearchParams, runs: Run[]): View {
+  const s = { ...defaults };
+  const old = p.get("sort");
+  const alias: Record<string, string> = {
+    overall: p.get("tilt") || "balanced",
+    c1_adv: "adv",
+    replay_32k: "replay",
+    prefill_32k: "cold",
+    quality: "points",
+  };
+  const metric = p.get("m") ?? (old && Object.hasOwn(alias, old) ? alias[old] : old) ?? p.get("tilt");
+  if (metric && Object.hasOwn(labels, metric)) s.m = metric as Metric;
+  for (const key of ["engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
+    s[key] = (p.get(key) || "").slice(0, key === "ids" ? 4000 : key === "pins" ? 320 : 160);
+  const legacy =
+    [
+      "family",
+      "rig",
+      "sort",
+      "tilt",
+      "view",
+      "submitter",
+      "hw",
+      "cert",
+      "engine",
+      "quant",
+      "minq",
+      "fidelity",
+      "q",
+    ].some((k) => p.has(k)) && !p.has("v");
+  s.hw = (
+    p.get("hw") ||
+    p.get("rig") ||
+    p.get("family") ||
+    (legacy || !runs.some((r) => r.hardware.hardware_class === "spark-2x" && r.evidence?.no_think)
+      ? "all"
+      : "spark-2x")
+  ).slice(0, 240);
+  if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
+  for (const key of ["limit", "floor", "ctx", "wait"] as const) {
+    const v = p.get(key) ?? (key === "floor" ? p.get("minq") : null);
+    if (v && /^\d+(\.\d{1,2})?$/.test(v) && +v <= { limit: 86400, floor: 100, ctx: 1e8, wait: 1e9 }[key])
+      s[key] = +v;
+  }
+  const choice = <T extends string>(k: string, values: readonly T[]) =>
+    values.find((v) => v === p.get(k)) ?? values[0];
+  s.mode = choice("mode", ["no_think", "think"]);
+  s.base = choice("base", ["points", "passes"]);
+  s.corpus = choice("corpus", ["both", "draftable", "adversarial"]);
+  s.set = choice("set", ["all", "core", "hard"]);
+  s.sort = choice("order", ["rank", "name", "points", "warnings"]);
+  s.cert = choice("cert", ["valid", "verified", "reference"]);
+  for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
+    s[k] = p.get(k) === "1";
+  s.table = p.get("table") !== "0" && p.get("view") !== "chart";
+  if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
+  return s;
+}
+
+export function query(s: View) {
+  const p = new URLSearchParams({ v: "2", hw: s.hw, m: s.m, mode: s.mode, limit: String(s.limit), set: s.set });
+  for (const k of Object.keys(s) as (keyof View)[]) {
+    if (s[k] !== defaults[k]) p.set(k === "sort" ? "order" : k, typeof s[k] === "boolean" ? String(Number(s[k])) : String(s[k]));
+  }
+  return p.toString();
+}
+export function compareHref(rs: Run[], s: View) {
+  const p = new URLSearchParams(query(s));
+  rs.slice(0, 3).forEach((r, i) => p.set(["a", "b", "c"][i], r.run_id));
+  return "/compare?" + p;
+}
+export function outcomes(r: Run, s: View) {
+  const t = r.evidence?.[s.mode];
+  if (!t) return null;
+  const items = t.points
+    .map((score, i) => {
+      const time = t.centiseconds[i];
+      const status =
+        score < 0
+          ? "Ungraded"
+          : score === 0
+            ? "Failed"
+            : score === 1
+              ? "Partial"
+              : s.limit && time > Math.round(s.limit * 100)
+                ? "Passed later"
+                : "Passed";
+      return {
+        id: "TC-" + String(i + 1).padStart(2, "0"),
+        time,
+        score,
+        status,
+        warning: t.warnings.includes(i + 1),
+      };
+    })
+    .filter((_, i) => s.set === "all" || (s.set === "core" ? i < 69 : i >= 69));
+  const n = (status: string) => items.filter((v) => v.status === status).length;
+  const met = n("Passed"),
+    late = n("Passed later"),
+    graded = items.length - n("Ungraded");
+  const earned = items.reduce((a, b) => a + Math.max(0, b.score), 0);
+  return {
+    items,
+    met,
+    late,
+    graded,
+    total: items.length,
+    partial: n("Partial"),
+    failed: n("Failed"),
+    earned,
+    points: (earned * 50) / graded,
+    passes: ((met + late) * 100) / items.length,
+    warnings: items.filter((x) => x.warning).length,
+  };
+}
+export const totals = (r: Run, s: View) => outcomes(r, { ...s, set: "all", limit: 0 });
+export const waitScope = (s: View) =>
+  mix(s)
+    ? corpusName[s.corpus] + " · " + labels[s.m]
+    : (s.m === "adv" ? "Adversarial" : "Draftable") + " · 1 stream";
+export function waits(r: Run, s: View) {
+  const g = r.evidence?.grid;
+  const n = s.m === "c8" ? 8 : s.m === "c4" ? 4 : 1;
+  if (!g)
+    return n === 1 && s.m !== "adv" && r.repeat_values?.ttft_ms_p50?.length === r.metrics.repeats
+      ? (r.repeat_values?.ttft_ms_p50 ?? [])
+      : [];
+  if (n === 1) return g[s.m === "adv" ? "adversarial_1" : "draftable_1"].wait;
+  const a = g[`adversarial_${n}`].wait,
+    d = g[`draftable_${n}`].wait;
+  return s.corpus === "both" ? d.concat(a) : s.corpus === "draftable" ? d : a;
+}
+export function value(r: Run, s: View, pool: Run[]): number | null {
+  const m = r.metrics;
+  switch (s.m) {
+    case "timed":
+      return outcomes(r, s)?.met ?? null;
+    case "passes":
+    case "points":
+      return totals(r, s)?.[s.m] ?? null;
+    case "balanced":
+    case "speed":
+    case "quality":
+      return overallScore(r, s.m, pool);
+    case "c1":
+      return m.c1_draftable_toks ?? null;
+    case "adv":
+      return m.c1_adversarial_toks ?? null;
+    case "ttft":
+      return m.ttft_ms_p50 ?? null;
+    case "c4":
+    case "c8": {
+      if (s.corpus === "both") return (s.m === "c4" ? m.c4_agg_toks : m.c8_agg_toks) ?? null;
+      const xs = r.evidence?.grid?.[`${s.corpus}_${s.m === "c4" ? 4 : 8}`].speed.slice().sort((a, b) => a - b);
+      return xs ? (xs[Math.floor(xs.length / 2)] + xs[Math.floor((xs.length - 1) / 2)]) / 2 : null;
+    }
+    case "strict":
+      if (r.evidence?.prompt_tokens !== 32768) return null;
+    case "replay":
+      return m.replay_32k_ttft_ms ?? null;
+    case "cold":
+      return m.cold_32k_ttft_ms ?? null;
+  }
+}
+export function display(n: number | null, s: View) {
+  if (n == null) return "Unavailable";
+  if (s.m === "timed") return n + " / " + { all: 109, core: 69, hard: 40 }[s.set];
+  return (
+    Number(n.toFixed(2)) +
+    (low(s) ? " ms" : profile(s) === "tools" ? "%" : profile(s) === "custom" ? " / 100" : " tok/s")
+  );
+}
+export function reasons(r: Run, s: View) {
+  const out: string[] = [];
+  const match = (k: string, v: string) => !k || k.split(",").includes(v);
+  const h = r.hardware.hardware_class;
+  if (s.hw !== "all" && !match(s.hw, h) && !match(s.hw, HARDWARE[h].family)) out.push(rig(r));
+  for (const [k, v] of [
+    [s.engine, engineId(r)],
+    [s.quant, r.quant],
+    [s.fidelity, resolveFidelity(r).tier],
+    [s.submitter, r.submitter],
+    [s.spec, r.software.spec_decoding || "none"],
+  ])
+    if (!match(k, v)) out.push(v);
+  if (LEVELS[r.cert_level].tier < LEVELS[s.cert as keyof typeof LEVELS].tier)
+    out.push("Requires " + s.cert + " evidence");
+  if (s.ctx && (r.context_window ?? 0) < s.ctx) out.push("Declared context below minimum or unknown");
+  const t = totals(r, s);
+  if (s.floor && (!t || t[s.base] < s.floor))
+    out.push(
+      !t
+        ? "No exact score"
+        : (s.base === "passes" ? "Full passes " : "Tool points ") +
+            t[s.base].toFixed(3) +
+            "% below " +
+            s.floor +
+            "%",
+    );
+  if (s.complete && t?.graded !== 109) out.push("Missing grades");
+  if (s.clean && t?.warnings !== 0) out.push(t ? t.warnings + " warnings" : "Warnings unknown");
+  if (s.wait && (mix(s) || profile(s) === "solo")) {
+    const w = waits(r, s);
+    if (!w.length || Math.max(...w) > s.wait)
+      out.push(w.length ? waitScope(s) + " · up to " + Math.max(...w) + " ms" : "No repeat waits");
+  }
+  if (!match(s.ids, r.run_id)) out.push("Outside shared selection");
+  if (s.q.trim()) {
+    const hay = [
+      r.model_repo,
+      modelBaseFamily(r.model_repo)?.label,
+      isCyberFrost(r) ? "Qwen 4 35B Cyberfrost" : "",
+      name(r),
+      ref(r),
+      r.run_id,
+      r.quant,
+      r.model_revision,
+      r.submitter,
+      engine(r),
+      r.software.engine_version,
+      rig(r),
+      h,
+      h.replace("-", " "),
+      h === "spark-2x" ? "dual two sparks 2 sparks 2x" : h === "spark-1x" ? "single 1x" : "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    if (
+      !s.q
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .every((q) => (/^#\d+$/.test(q) ? ref(r) === q : hay.includes(q)))
+    )
+      out.push("Search mismatch");
+  }
+  return out;
+}
+
+export function board(runs: Run[], s: View) {
+  const excluded = runs.map((r) => ({ r, why: reasons(r, s) })).filter((x) => x.why.length);
+  const out = new Set(excluded.map((x) => x.r));
+  const pool = runs.filter((r) => !out.has(r));
+  const scores = new Map(pool.map((r) => [r, value(r, s, runs)]));
+  const score = (r: Run) => scores.get(r) ?? null;
+  const measured = pool
+    .filter((r) => score(r) != null)
+    .sort(
+      (a, b) =>
+        (low(s) ? 1 : -1) * (score(a)! - score(b)!) ||
+        (a.pr ?? 0) - (b.pr ?? 0) ||
+        a.run_id.localeCompare(b.run_id),
+    );
+  const missing = pool.filter((r) => score(r) == null);
+  let place = 0;
+  const positions = new Map(
+    measured.map((r, i) => {
+      if (i === 0 || score(measured[i - 1]) !== score(r)) place = i + 1;
+      return [r, place];
+    }),
+  );
+  const rank = (r: Run) => (measured.length < 2 || profile(s) === "long" ? null : (positions.get(r) ?? null));
+  const all = measured.concat(missing);
+  const pick = all.find((r) => r.run_id === s.sel) ?? all[0];
+  const pins = [...new Set(s.pins.split(","))]
+    .map((id) => runs.find((r) => r.run_id === id))
+    .filter((r): r is Run => !!r)
+    .slice(0, 3);
+  const seen = new Set<string>();
+  const rows = all.filter((r) => {
+    const key = modelFamilyKey(r.model_repo) || r.model_repo;
+    if (s.group && seen.has(key) && !pins.includes(r) && pick !== r) return false;
+    seen.add(key);
+    return true;
+  });
+  const sortVal = (r: Run) =>
+    s.sort === "rank" ? score(r) : s.sort === "name" ? name(r) : (totals(r, s)?.[s.sort] ?? null);
+  if (s.reverse || s.sort !== "rank")
+    rows.sort((a, b) => {
+      if ((score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
+      const x = sortVal(a),
+        y = sortVal(b);
+      if (x == null || y == null) return Number(x == null) - Number(y == null);
+      return (
+        (s.reverse ? -1 : 1) *
+        (typeof x === "string"
+          ? x.localeCompare(String(y))
+          : (s.sort === "warnings" || (s.sort === "rank" && low(s)) ? 1 : -1) * (x - Number(y)))
+      );
+    });
+  // Grouping and sorting change which rows are drawn, never their comparison pool or ranks.
+  const chartRows = rows.filter((r) => score(r) != null);
+  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins };
+}
+export type Result = ReturnType<typeof board>;
+
+/** Distribution of the paired point difference over the empirical mix of shared cases.
+ * Each draw has only five possible scores, so convolving avoids Monte Carlo noise. */
+export function paired(a: Run, b: Run, s: View) {
+  const x = outcomes(a, s),
+    y = outcomes(b, s),
+    left = totals(a, s),
+    right = totals(b, s);
+  if (!x || !y || !left || !right) return null;
+  const both = x.items.filter((item, i) => item.status === "Passed" && y.items[i].status === "Passed").length;
+  const diffs = left.items.flatMap((item, i) => {
+    const other = right.items[i].score;
+    return item.score < 0 || other < 0 ? [] : [other - item.score];
+  });
+  const n = diffs.length;
+  if (!n) return null;
+  const pmf = [-2, -1, 0, 1, 2].map((v) => diffs.filter((d) => v === d).length / n);
+  let distribution = [1];
+  for (let draw = 0; draw < n; draw++) {
+    const next = Array(distribution.length + 4).fill(0);
+    distribution.forEach((p, i) =>
+      pmf.forEach((weight, j) => {
+        next[i + j] += weight * p;
+      }),
+    );
+    distribution = next;
+  }
+  function quantile(q: number) {
+    let sum = 0;
+    return ((distribution.findIndex((p) => (sum += p) >= q) - 2 * n) * 50) / n;
+  }
+  return {
+    both,
+    onlyA: x.met - both,
+    onlyB: y.met - both,
+    n,
+    higher: diffs.filter((v) => v > 0).length,
+    same: diffs.filter((v) => v === 0).length,
+    lower: diffs.filter((v) => v < 0).length,
+    delta: (diffs.reduce((sum, v) => sum + v, 0) * 50) / n,
+    lo: quantile(0.025),
+    hi: quantile(0.975),
+  };
+}

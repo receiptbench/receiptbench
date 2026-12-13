@@ -22,7 +22,7 @@ const SCENARIOS: Scenario[] = [
     ttftPct: 4.2,
     toolPts: 0.4,
     repeatPct: 2.1,
-    summary: "Independent re-run lands tightly inside every band. Eligible for Verified.",
+    summary: "The numbers meet these limits. Identity and revision checks still apply.",
   },
   {
     id: "flagged",
@@ -110,7 +110,7 @@ export function ToleranceChecker() {
   const rules = [
     {
       id: "decode",
-      name: "Decode tok/s (C1, C4, C8)",
+      name: "Largest change across the four throughput rates",
       rule: "Within 5% of claim",
       val: decodePct,
       max: 12,
@@ -178,10 +178,10 @@ export function ToleranceChecker() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xs uppercase text-muted">Verdict:</span>
+          <span className="font-mono text-xs uppercase text-muted">Numeric check</span>
           {verdictBadge(
             overall,
-            overall === "pass" ? "Verified match" : overall === "warn" ? "Pass with noise flag" : "Verification fails",
+            overall === "pass" ? "Within numeric limits" : overall === "warn" ? "Within limits with a flag" : "Outside numeric limits",
           )}
         </div>
       </div>
@@ -261,7 +261,7 @@ export function ToleranceChecker() {
         })}
       </div>
 
-      <p className="text-xs text-muted">
+      <p className="text-xs text-muted" role="status">
         {activeScenario
           ? activeScenario.summary
           : overall === "pass"

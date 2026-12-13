@@ -42,10 +42,11 @@ ${step1}
 ${cmd}
 3. Show me the validation checklist and the Markdown receipt table. If anything fails, tell me how to fix it and do not submit.
 4. If the Hugging Face browser sign-in code appears, stop and let me approve it. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). Never ask for or print tokens.
-5. Send me the pull request link.`;
+5. Pause for my review of the full archive and let me approve publication in the terminal. Never pass --yes. Send me the pull request link if approved.`;
 }
 
 export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
+  const [quick,setQuick]=useState(true);
   const [mode, setMode] = useState<"terminal" | "agent">("terminal");
   const [values, setValues] = useState<RunFields>(EMPTY_FIELDS);
   const [showFlags, setShowFlags] = useState(false);
@@ -57,13 +58,26 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
 
   return (
     <section aria-label="Submission methods" className="space-y-6">
-      <div className="card space-y-5">
+      <div className="rb rb-card rb-pad rb-stack">
+        <div className="rb-switch" role="group" aria-label="Run type">
+          <button aria-pressed={quick} onClick={()=>setQuick(true)}>Local test</button>
+          <button aria-pressed={!quick} onClick={()=>setQuick(false)}>Certified run</button>
+        </div>
+        <div role="status">{quick?"About 2–3 minutes. This check stays local and cannot be submitted.":"Allow 20–35 minutes or longer. A signed bundle becomes public if you approve the upload."}</div>
+        <details><summary>Preview public fields</summary>
+          <p>A public bundle includes your contributor name, model revision, hardware, software settings, metadata, benchmark outputs and logs. Review the original files before you approve. The terminal preview can shorten large files.</p>
+        </details>
+        {quick&&<>
+          <p>Start the local model server, then run this command. Check the detected hardware and endpoint before starting a full run.</p>
+          <Command text={UVX+" receiptbench run --quick"} label="Copy local command" />
+        </>}
+      </div>
+      {!quick&&<div className="card space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-          <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto" role="tablist" aria-label="Choose how to run ReceiptBench">
+          <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto" role="group" aria-label="Choose how to run ReceiptBench">
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === "terminal"}
+              aria-pressed={mode === "terminal"}
               data-active={mode === "terminal"}
               onClick={() => setMode("terminal")}
               className="quickpick justify-center"
@@ -73,8 +87,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === "agent"}
+              aria-pressed={mode === "agent"}
               data-active={mode === "agent"}
               onClick={() => setMode("agent")}
               className="quickpick justify-center"
@@ -85,16 +98,16 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
           </div>
           <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
             <Icon name="calendar-clock" size={14} className="text-gold" />
-            ~20–35 min on fast rigs (longer at ~30 tok/s) · ~3 min --quick
+            Certified run · timing depends on your setup
           </span>
         </div>
 
         {mode === "terminal" ? (
           <div className="space-y-5">
             <div className="space-y-2">
-              <h2 className="text-xl font-semibold text-ink">Run one command, zero form fields</h2>
+              <h2 className="text-xl font-semibold text-ink">Run the full benchmark</h2>
               <p className="max-w-prose text-sm text-muted">
-                Start your local model server, then run this. The CLI auto-detects local ports (including custom ports like <code className="font-mono text-ink">8091</code>), served model ID, quant, context, GPU, and HF HEAD commit, and prompts only for what it cannot read.
+                Start your local model server first. Have the model repository, engine, quantization and cooling details ready. On a multi-box system, include the cable. Check the public files, logs and metadata for private information before approving an upload under CC BY 4.0.
               </p>
             </div>
 
@@ -106,14 +119,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               readyNote="Certified ranked run (~20-35 min on fast GPUs) · Linux, macOS, and Windows"
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-sm">
-              <div className="min-w-0 space-y-0.5">
-                <p className="font-semibold text-ink">Want a 2-minute smoke test first? <span className="font-mono text-xs font-normal text-muted">(Tier 1 · unranked)</span></p>
-                <p className="font-mono text-xs text-muted break-all">{`${UVX} receiptbench run --quick`}</p>
-              </div>
-              <CopyButton text={`${UVX} receiptbench run --quick`} label="Copy --quick" />
-            </div>
-
+            <p className="text-sm text-muted">If prompted by Hugging Face, choose “Do not grant access to any of your organizations” before authorizing. Review warnings separately. Only approve a passing bundle that you want public. Keep your pull request number.</p>
             <ol className="grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-3">
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
                 <span className="font-mono text-xs font-semibold text-gold">01 · PREFLIGHT (3s)</span>
@@ -193,7 +199,8 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
             </div>
           </div>
         )}
-        <details className="disclosure border-t border-line pt-4">
+      </div>}
+      <details className="disclosure card">
           <summary>Already have a receipt? Retry the upload without rerunning</summary>
           <p className="mt-2 text-sm text-muted">
             If upload failed and you already have a signed Certified <code>.rbz</code> file with your Hugging Face username, use it here. Replace <code>your-receipt.rbz</code> below with its path.
@@ -203,8 +210,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
             <Command text={`${UVX} receiptbench submit "your-receipt.rbz" --check${dsFlag}`} label="Copy receipt check" />
             <Command text={`${UVX} receiptbench submit "your-receipt.rbz"${dsFlag}`} label="Copy retry upload" />
           </div>
-        </details>
-      </div>
+      </details>
     </section>
   );
 }

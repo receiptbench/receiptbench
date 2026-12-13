@@ -57,8 +57,8 @@ export function Receipt({ run }: { run: Run }) {
       ["C1 adversarial", typeof m.c1_adversarial_toks === "number" ? `${num(m.c1_adversarial_toks, 1)} tok/s` : null],
       ["C4 aggregate", typeof m.c4_agg_toks === "number" ? `${num(m.c4_agg_toks, 1)} tok/s` : null],
       ["C8 aggregate", typeof m.c8_agg_toks === "number" ? `${num(m.c8_agg_toks, 1)} tok/s` : null],
-      ["Cold 32K prefill", prefill32k],
-      ["32K replay TTFT", replay32k],
+      ["Long prompt prefill", prefill32k],
+      ["Long prompt replay wait", replay32k],
       ["TTFT p50", typeof m.ttft_ms_p50 === "number" ? `${num(m.ttft_ms_p50, 0)} ms` : null],
     ],
     [

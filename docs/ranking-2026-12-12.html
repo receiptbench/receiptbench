@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What changes first place? · ReceiptBench audit</title>
+<style>
+:root{--page:#f6f3eb;--ink:#202820;--muted:#515d54;--paper:#fffef9;--line:#d7d9cf;--deep:#104f43;--marker:#e8ae40;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:16px 28px 36px}
+header,.line,.actions{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+header{padding-bottom:12px;border-bottom:1px solid #9aa195}
+.mark{display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.5px}
+.stamp,.kicker,dt{font:700 12px/1.45 var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--deep)}
+.stamp{color:var(--muted)}
+h1,h2,p,dl{margin:0}
+h1{font-family:Georgia,serif;font-weight:500;letter-spacing:-.045em;font-size:clamp(35px,5.3vw,61px);line-height:1.08;margin:21px 0 10px}
+h2{font-size:clamp(20px,3.1vw,29px);letter-spacing:-.035em;line-height:1.25;margin:4px 0}
+p{max-width:80ch}
+small,.note,footer{font-size:14px;color:var(--muted)}
+a{color:var(--deep);text-underline-offset:3px}
+button,select{min-height:44px;border:1px solid #737f76;background:var(--paper);color:var(--ink);border-radius:7px;padding:8px 13px;font:inherit;font-weight:600;cursor:pointer}
+button:hover:enabled,select:hover{background:#e3eee7}
+button:disabled{opacity:.55;cursor:default}
+button[aria-pressed=true],button.primary{background:var(--deep);color:white;border-color:var(--deep)}
+button.primary:hover:enabled,button[aria-pressed=true]:hover{background:#193f37}
+:focus-visible{outline:3px solid #a44414;outline-offset:3px}
+[hidden],.focus .extra{display:none!important}
+.intro{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.intro p{max-width:69ch;color:var(--muted)}
+.tour{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin:20px 0 8px}
+.tour button{position:relative;text-align:left;font-weight:400;border-color:#8a948a;border-radius:9px;padding:12px 16px}
+.tour button:not(:last-child)::after{position:absolute;top:calc(50% - 13px);right:-23px;font-size:18px;color:#485f54;content:'→'}
+.tour b,.tour span{display:block}
+.tour b{font-size:17px;letter-spacing:-.02em}
+.tour span{font:600 13px/1.5 var(--mono);margin-top:3px}
+#guide{background:#e4ede5;padding:16px;border-radius:9px;margin:12px 0}
+#guide p{margin:6px 0 12px}
+.actions{justify-content:flex-start;font-size:14px}
+.controls{display:grid;grid-template-columns:1fr 1.45fr 1.1fr;gap:14px;margin:18px 0}
+label{display:block;font-size:14px;font-weight:650}
+select{display:block;font-size:16px;width:100%;margin-top:5px}
+.board{border:1px solid #b6bdb3;border-radius:12px;background:var(--paper);box-shadow:0 4px 10px #17291805;padding:21px 24px}
+#status{font-variant-numeric:tabular-nums}
+#reason{margin-top:6px;color:var(--muted);font-size:15px}
+#results{list-style:none;padding:0;margin:16px 0 0}
+#results li{display:grid;grid-template-columns:minmax(235px,1.25fr) 2fr 110px;gap:12px;padding:12px 0;border-top:1px solid var(--line);align-items:center;overflow-wrap:anywhere}
+.model{font-size:16px;font-weight:700}
+.model small{display:block;font-weight:400;font-size:13px}
+.bar{height:12px;background:#eeefe8;border-radius:2px;overflow:hidden}
+.bar i{height:100%;display:block;background:#608779}
+li:first-child .bar i{background:var(--deep);border-right:4px solid var(--marker)}
+.value{text-align:right;font:700 19px/1.3 var(--mono)}
+.value small{display:block;font:13px/1.35 system-ui}
+#counts{font-size:14px;margin-top:10px}
+details{margin:13px 0 0;border-top:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer;min-height:44px;padding:12px 0}
+summary::marker{color:var(--deep)}
+#excluded{padding-left:20px;margin:0;line-height:1.75}
+section.extra{padding:20px 0 8px}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:16px}
+dl div{border-left:3px solid #b58223;padding-left:14px}
+dd{margin:5px 0 0;font-size:15px}
+footer{margin-top:15px;border-top:1px dashed #969e91;padding-top:14px}
+footer p+p{margin-top:8px}
+@media(max-width:740px){
+main{padding:12px 14px 24px}.board{padding:16px}
+.controls{grid-template-columns:1fr 1fr;gap:10px}.controls label:nth-child(2){grid-column:1/-1;grid-row:1}
+.tour{gap:6px}.tour button{padding:10px 6px;text-align:center}.tour b{font-size:14px}.tour span{font-size:12px}
+.tour button:not(:last-child)::after{display:none}
+#results li{grid-template-columns:minmax(0,1fr) auto;gap:7px}
+.bar{grid-row:2;grid-column:1/-1;height:8px}.value{grid-area:1/2}
+.model,.value{font-size:15px}.stamp{font-size:11px}
+dl{grid-template-columns:1fr}.intro{gap:11px}select{padding-inline:6px}
+}
+@media(max-width:380px){.controls{grid-template-columns:minmax(0,1fr)}.tour b{font-size:12px}.tour span{font-size:11px}}
+@media print{body{background:white}main{padding:0}button,.intro .actions,.controls,#guide,.tour,summary{display:none!important}.board{box-shadow:none}li,dl div,footer{break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<strong class="mark"><svg width="25" height="30" viewBox="0 0 25 30" aria-hidden="true"><path d="M1 1h23v28l-4-3-4 3-4-3-4 3-4-3-3 3Z" fill="#104f43"/><path stroke="#fffef9" stroke-width="2" d="M5 7h15M5 12h7M5 17h10"/><path stroke="#e8ae40" stroke-width="2" d="M16 12h4M17 17h3"/></svg>ReceiptBench</strong>
+<span class="stamp">Ranking audit · 12 Dec 2026 · Offline</span>
+</header>
+<h1>What changes first place?</h1>
+<div class="intro"><p>Choose the hardware, the job and the minimum tool score. Three example cutoffs give three different leaders on dual-Spark setups.</p>
+<div class="actions" id="buttons" hidden><button type="button" class="primary" id="start">Walk me through it</button><button type="button" id="focus" aria-pressed="false">Focus mode</button></div></div>
+<noscript><p>Two Sparks, one stream, thinking off. At a minimum of 80, Cyber-Frost leads at 156.57 tok/s. At 85, DeepSeek leads at 88.38. At 90, only GLM qualifies at 69.67. Enable JavaScript to explore other choices.</p></noscript>
+<div id="app" hidden>
+<nav class="tour" aria-label="Three examples for one draftable stream on two Sparks">
+<button data-step="0"><b>1 · Floor 80</b><span>Cyber-Frost</span></button>
+<button data-step="1"><b>2 · Floor 85</b><span>DeepSeek</span></button>
+<button data-step="2"><b>3 · Floor 90</b><span>GLM</span></button>
+</nav>
+<div id="guide" hidden>
+<div id="step" aria-live="polite"></div>
+<div class="actions"><button id="prev">Previous</button><button class="primary" id="next">Next</button><button id="finish">End tour</button></div>
+</div>
+<div class="controls">
+<label>Hardware<select id="rig"><option value="2">2× DGX Spark</option><option value="1">1× DGX Spark</option><option value="0">Both rigs</option></select></label>
+<label>Order by<select id="metric">
+<optgroup label="Measured or reported values">
+<option value="c1">One stream · draftable</option><option value="adv">One stream · adversarial</option><option value="ttft">First token · lowest median</option>
+<option value="tool">Tool-Eval · thinking off</option>
+<option value="c4">4 streams · estimate</option><option value="c8">8 streams · estimate</option>
+<option value="replay">Long prompt · fastest replay</option></optgroup>
+<optgroup label="Published formula at audit date"><option value="balanced">Index · Balanced</option><option value="quality">Index · Quality</option><option value="speed">Index · Speed</option></optgroup>
+<optgroup label="Sensitivity checks"><option value="consistent">Balanced · same spread rule</option><option value="noBonus">Balanced · no self-reference</option></optgroup>
+</select></label>
+<label>Tool-Eval minimum<select id="floor"><option value="0">Any score</option><option value="80" selected>80 points</option><option value="85">85 points</option><option value="87">87 points</option><option value="90">90 points</option></select></label>
+</div>
+<section class="board" aria-labelledby="answer">
+<div class="line"><span class="kicker" id="label"></span><button type="button" id="reset">Reset</button></div>
+<div id="status" role="status" aria-atomic="true"><h2 id="answer"></h2><p id="reason"></p><p id="counts"></p></div>
+<ol id="results"></ol>
+<details id="omitted"><summary id="why"></summary><ul id="excluded"></ul></details>
+</section>
+</div>
+<section class="extra" aria-labelledby="read">
+<h2 id="read">How to read the results</h2>
+<dl>
+<div><dt>Observed</dt><dd>The seven public receipts come from one submitter. Six use two Sparks. All passed the automated checks. None has an independent rerun on record.</dd></div>
+<div><dt>Illustrative teaching example</dt><dd>The cutoffs use unrounded points from the submitted reports. The site uses rounded scores. These are example choices for discovery across models. They do not establish a hardware winner.</dd></div>
+<div><dt>Proposed rule</dt><dd>Compare like configurations for a performance claim. Keep the job and qualification rule visible. With only one eligible measurement, show the result without a medal.</dd></div>
+</dl>
+<details><summary>Calculation notes and sources</summary>
+<p>One stream uses the median of three SparkLab wall rates, including first-token delay. Tool-Eval uses thinking off and divides earned points by available points. Receipt 9 had 108 gradable scenarios, the other six had 109. The floor is applied before ordering, even for Index options. The three Index values retain the site's original rounded Tool-Eval input.</p>
+<p>The chart orders every qualifying receipt by its recorded value before tie grouping. It does not collapse families or claim differences are statistically significant. Bars show magnitude from zero, scaled to the largest displayed value. Shorter bars are better for timings.</p>
+<p>“Same spread rule” substitutes the validator’s worst per-workload deviation from the mean for the legacy range over mean. “No self-reference” removes the only NLL bonus. Both keep every other Balanced term fixed.</p>
+<p>External references require a connection. See the <a href="https://github.com/receiptbench/receiptbench/blob/71c49f45a4a86db6f8b95d7b77fbb9d2e8fd1952/lib/ranking.ts">audited formula</a>, <a href="https://github.com/receiptbench/receiptbench/blob/71c49f45a4a86db6f8b95d7b77fbb9d2e8fd1952/cli/receiptbench/metrics.py">measurement code</a> and the linked receipts in the results.</p>
+</details>
+</section>
+<footer>
+<p>Snapshot of <a href="https://huggingface.co/datasets/receiptbench/results/blob/ad19618e2c326f7de2cd24e3d7a8d8016fc92b38/runs.jsonl">ReceiptBench results</a> by <a href="https://huggingface.co/randomllama">randomllama</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Filtered to visible ranked runs, with recalculated values and alternative orderings. Links open online.</p>
+<p>This is a local audit of submitted evidence. Hardware identity, repeatability across operators and general model quality remain unconfirmed.</p>
+</footer>
+</main>
+<script>
+'use strict';
+const runs = [
+  {"pr":6,"id":"c849587b-a8e8-435c-9eb6-d2122078442e","name":"DeepSeek-V4.1-Flash","rev":"c5534b906","quant":"EAQ-2.16bpw","rig":2,"points":[189,218,176,218],"c1":88.38,"adv":72.55,"c4":156.86,"c8":193.2,"ttft":323,"replay":null,"tokens":null,"balanced":76.92240973078185,"speed":77.63345973078185,"quality":60.861429753854566,"consistent":78.00473318240621,"spread":4.683614258082339,"recovered":2.65,"noBonus":76.92240973078185},
+  {"pr":7,"id":"bcaa79a4-d745-4582-9a17-88d3e8607397","name":"DeepSeek-V4.1-Flash","rev":"aee640e2a","quant":"EAQ-2.16bpw","rig":2,"points":[179,218,177,218],"c1":84.4,"adv":69.95,"c4":158.04,"c8":193.32,"ttft":328,"replay":null,"tokens":null,"balanced":75.04727455684565,"speed":76.00527455684565,"quality":53.666821971230426,"consistent":74.61436255967683,"spread":3.736581337737397,"recovered":4.41,"noBonus":75.04727455684565},
+  {"pr":9,"id":"0f07043d-4afe-4f19-b7a8-9ad37ae2d4a9","name":"Cyber-Frost-35B","rev":"dd99f578a","quant":"FP8","rig":1,"points":[188,216,196,216],"c1":69.51,"adv":57.33,"c4":123.74,"c8":180.92,"ttft":39,"replay":null,"tokens":null,"balanced":71.62541666666668,"speed":68.87693333333333,"quality":60.569789933333325,"consistent":72.93041666666667,"spread":10.504783105709645,"recovered":7.97,"noBonus":71.62541666666668},
+  {"pr":11,"id":"9c1dc13a-1b2a-4392-b653-34fd852b9cdf","name":"GLM-5.3-Flash","rev":"76c0b5173","quant":"EXL3-4bpw-M1e","rig":2,"points":[198,218,198,218],"c1":69.67,"adv":45.02,"c4":94.86,"c8":120.32,"ttft":309,"replay":null,"tokens":null,"balanced":68.14239690519133,"speed":63.44201357185799,"quality":65.14683009234979,"consistent":68.49566440805572,"spread":6.479527226677924,"recovered":5.93,"noBonus":68.14239690519133},
+  {"pr":12,"id":"d0b3a6dd-930b-434e-a093-4de28cc5c802","name":"Cyber-Frost-35B","rev":"76320649f","quant":"NVFP4-FP8Spine-RoCE","rig":2,"points":[184,218,192,218],"c1":156.57,"adv":123.3,"c4":345.96,"c8":493.16,"ttft":44,"replay":null,"tokens":null,"balanced":85.855,"speed":88.375,"quality":62.92228159999999,"consistent":88.36214285714286,"spread":10.314086156782782,"recovered":6.1,"noBonus":85.855},
+  {"pr":13,"id":"d7575554-4b42-426c-a723-4e694cb4623b","name":"DeepSeek-V4.1-Flash","rev":"c5534b906","quant":"EXL3-Adaptive-Hot64-Attn5b","rig":2,"points":[184,218,179,218],"c1":65.32,"adv":49.04,"c4":150.68,"c8":194.04,"ttft":420,"replay":1505,"tokens":28715,"balanced":72.28456409126264,"speed":69.37626409126264,"quality":57.76085766084175,"consistent":72.28456409126264,"spread":7.01,"recovered":7.01,"noBonus":71.48456409126263},
+  {"pr":14,"id":"b6c9bfa9-0ae2-4300-8202-02eb6d06bf85","name":"GLM-5.3-Flash","rev":"76c0b5173","quant":"EXL3-4bpw-M2-q8dense-q8head","rig":2,"points":[194,218,194,218],"c1":50.16,"adv":32.85,"c4":74.28,"c8":93.36,"ttft":306,"replay":1157.5,"tokens":27982,"balanced":61.96950526998961,"speed":55.24810526998961,"quality":59.46594811332641,"consistent":61.96950526998961,"spread":6.48,"recovered":6.48,"noBonus":61.96950526998961}
+];
+const $ = id => document.getElementById(id);
+const metrics = {
+  c1:['Draftable · higher is better','tok/s','One stream generating predictable text. This rate includes the wait for the first token.'],
+  adv:['Adversarial · higher is better','tok/s','One stream generating less predictable text. Compare both workloads before choosing a recipe.'],
+  ttft:['First token · lower is better','ms','Median time to first token on the one-stream draftable workload. This says little about slow requests under load.'],
+  tool:['Tool-Eval · higher is better','points','Thinking off, from the submitted scenario totals. This measures tool use on a fixed suite.'],
+  c4:['4 streams · higher is better','tok/s','Estimated from median per-stream wall rate × 4. Actual useful work per second is unknown.'],
+  c8:['8 streams · higher is better','tok/s','Estimated from median per-stream wall rate × 8. Actual useful work per second is unknown.'],
+  replay:['Replay · lower is better','ms','Only two runs have a replay pair. They used different prompt lengths. A cache hit was not verified.'],
+  balanced:['Balanced · higher is better','/ 100','The published Index uses 40 points for quality and fidelity, 45 for serving rates and 15 for latency, context and stability.'],
+  quality:['Quality · higher is better','/ 100','This Index puts 60 points on Tool-Eval with a fourth-power curve, plus 10 on fidelity.'],
+  speed:['Speed · higher is better','/ 100','This Index puts 60 points on serving rates. Performance above each anchor earns no extra credit.'],
+  consistent:['Simulation · higher is better','/ 100','Apply the same raw throughput spread rule to every receipt. Look for the change on Cyber-Frost #12.'],
+  noBonus:['Simulation · higher is better','/ 100','DeepSeek #13 has the only recorded NLL. Removing the credit for matching itself costs 0.80 points.']
+};
+const steps = [
+  ['Start with speed','All six dual-Spark runs clear 80. Cyber-Frost #12 is fastest. Its tool score is 184 of 218, or 84.40 out of 100.','A speed record only helps when the recipe meets your minimum requirements.'],
+  ['Raise the tool score to 85','Three dual-Spark runs qualify. DeepSeek #6 is fastest at 88.38 tok/s. Cyber-Frost #12 no longer qualifies.','Changing the workload requirement changes the recommendation without changing a single measurement.'],
+  ['Raise the tool score to 90','Only GLM #11 clears 90. Its 69.67 tok/s is a useful observation.','One qualifying receipt cannot demonstrate a win over another qualifying setup.']
+];
+const floors=[80,85,90];
+let stage=-1;
+function guide(i) {
+  stage=i;
+  $('guide').hidden=i<0;
+  $('start').hidden=i>=0;
+  if(i>=0){
+    $('rig').value='2';$('metric').value='c1';$('floor').value=String(floors[i]);
+    const [title,body,why]=steps[i];
+    $('step').innerHTML='<strong>Step '+(i+1)+' of 3 · '+title+'</strong><p>'+body+' <b>Why it matters</b> — '+why+'</p>';
+    $('prev').disabled=i===0;
+    $('next').textContent=i===2?'Explore other metrics':'Next';
+    $('finish').hidden=i===2;
+  }
+  render();
+}
+function name(r){return r.name+' #'+r.pr}
+function score(r){return 100*r.points[0]/r.points[1]}
+function render(){
+  const rig=Number($('rig').value), floor=Number($('floor').value), key=$('metric').value;
+  const [label,unit,reason]=metrics[key];
+  const lower=unit==='ms';
+  const value=r=>key==='tool'?score(r):r[key];
+  const show=r=>value(r).toFixed(key==='ttft'?0:key==='replay'?1:2);
+  const pool=runs.filter(r=>!rig||r.rig===rig);
+  const filtered=pool.filter(r=>score(r)>=floor && value(r)!=null)
+    .sort((a,b)=>(lower?1:-1)*(value(a)-value(b))||a.pr-b.pr);
+  const omitted=runs.filter(r=>!filtered.includes(r));
+  const top=filtered[0],n=filtered.length;
+  const max=Math.max(...filtered.map(value),1);
+  const best=top?filtered.filter(r=>value(r)===value(top)):[];
+  $('label').textContent=label;
+  $('answer').textContent=!n?'No qualifying measurement':n===1?'Only one qualifying run · '+name(top):best.length>1?'Equal values · '+best.map(name).join(' and '):name(top)+' · '+show(top)+' '+unit;
+  $('reason').textContent=reason+(lower?' Shorter bars are better.':'')+(rig===0?' This mixes single and dual Spark systems.':'');
+  $('counts').textContent=n+' of '+pool.length+' qualify · '+(rig?rig+'× DGX Spark':'Both rigs')+' · '+(floor?'Tool-Eval ≥ '+floor:'Any tool score')+' (thinking off, unrounded) · One submitter · No independent reruns';
+  $('results').replaceChildren();
+  for(const r of filtered){
+    const li=document.createElement('li');
+    const extra=key==='consistent'?' · Spread '+r.spread.toFixed(2)+'% → '+r.recovered.toFixed(2)+'%':key==='replay'?' · '+r.tokens.toLocaleString('en-US')+' prompt tokens':key==='noBonus'?' · Previously '+r.balanced.toFixed(2):'';
+    li.innerHTML='<div class="model"><a href="https://receiptbench.dev/run/'+r.id+'">'+name(r)+'</a><small>'+r.rig+'× · '+r.quant+' · '+r.rev+'</small></div>'+
+      '<div><div class="bar" aria-hidden="true"><i style="width:'+100*value(r)/max+'%"></i></div><small>Tool-Eval '+score(r).toFixed(2)+' · '+r.points[0]+'/'+r.points[1]+extra+'</small></div>'+
+      '<div class="value">'+show(r)+'<small>'+unit+'</small></div>';
+    $('results').append(li);
+  }
+  $('omitted').hidden=!omitted.length;
+  $('why').textContent='Why '+omitted.length+' other '+(omitted.length===1?'receipt is':'receipts are')+' excluded';
+  $('excluded').replaceChildren();
+  for(const r of omitted){
+    const issues=[];
+    if(rig && r.rig!==rig)issues.push(r.rig+'× hardware');
+    if(score(r)<floor)issues.push('Tool-Eval '+score(r).toFixed(2)+' below '+floor);
+    if(value(r)==null)issues.push('no replay measurement');
+    const li=document.createElement('li');li.textContent=name(r)+' — '+issues.join(', ');$('excluded').append(li);
+  }
+  document.querySelectorAll('[data-step]').forEach((b,i)=>b.setAttribute('aria-pressed',String(rig===2&&key==='c1'&&floor===floors[i])));
+}
+$('start').onclick=()=>{guide(0);$('next').focus()};
+$('prev').onclick=()=>{guide(stage-1);if(!stage)$('next').focus()};
+$('next').onclick=()=>{if(stage===2){guide(-1);$('metric').focus()}else guide(stage+1)};
+$('finish').onclick=()=>{guide(-1);$('start').focus()};
+$('focus').onclick=()=>{const active=document.body.classList.toggle('focus');$('focus').setAttribute('aria-pressed',String(active))};
+$('reset').onclick=()=>{
+  $('rig').value='2';$('metric').value='c1';$('floor').value='80';
+  document.body.classList.remove('focus');$('focus').setAttribute('aria-pressed','false');
+  document.querySelectorAll('details').forEach(e=>e.open=false);guide(-1);
+};
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>guide(Number(b.dataset.step)));
+document.querySelectorAll('select').forEach(s=>s.onchange=()=>guide(-1));
+render();
+$('buttons').hidden=false;$('app').hidden=false;
+</script>
+</body>
+</html>

@@ -1,0 +1,372 @@
+import Link from "next/link";
+import { HARNESSES } from "@/lib/harnesses";
+import { datasetUrl } from "@/lib/site";
+
+const references = [
+  [
+    "Earlier measurement influences",
+    [
+      [
+        "RigMark Quality by Alex Ellis",
+        "https://github.com/alexellis/rigmark-quality",
+        "Reporting completed work separately from engine speed.",
+      ],
+      [
+        "MLCommons Inference rules",
+        "https://github.com/mlcommons/inference_policies/blob/master/inference_rules.adoc",
+        "Workload-specific latency and quality constraints.",
+      ],
+      [
+        "GuideLLM by the vLLM project",
+        "https://github.com/vllm-project/guidellm",
+        "Load sweeps and request-level service objectives.",
+      ],
+      [
+        "llama.cpp’s llama-bench",
+        "https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md",
+        "Separating prompt processing from generation and reporting variation.",
+      ],
+      ["Stanford HELM", "https://arxiv.org/abs/2211.09110", "Reporting multiple measures across scenarios."],
+    ],
+  ],
+  [
+    "Hardware and serving recipes",
+    [
+      ["SparkBench", "https://sparkbench.dev/", "Recipes, depth choices and the date of the latest speed result."],
+      ["LocalScore", "https://www.localscore.ai/about", "Prompt and output lengths tied to recognizable tasks."],
+      ["MetriLLM", "https://metrillm.dev/", "Model, hardware, contributor and comparison entry points."],
+      [
+        "llmfit",
+        "https://github.com/AlexsJones/llmfit",
+        "Hardware matching with local measurements that can supersede estimates.",
+      ],
+      [
+        "DGX Spark Bench",
+        "https://github.com/jvr0x/dgx-spark-bench",
+        "A serving recipe and harness configuration for each series, with per-session measurements over a load sweep.",
+      ],
+    ],
+  ],
+  [
+    "Timing, quality and comparability",
+    [
+      [
+        "MLPerf Endpoints",
+        "https://docs.mlcommons.org/endpoints-submission-docs/understand/what-is-mlperf-endpoints/",
+        "System and user rates, concurrency and first-token delay at each operating point.",
+      ],
+      [
+        "MLPerf model equivalence",
+        "https://docs.mlcommons.org/endpoints-submission-docs/rules/model-equivalence/",
+        "Explicit conditions for standardized comparisons and other divisions.",
+      ],
+      [
+        "Artificial Analysis",
+        "https://artificialanalysis.ai/methodology",
+        "Separate timing for the first emitted token and the first answer token.",
+      ],
+      [
+        "AA-AgentPerf Local",
+        "https://artificialanalysis.ai/hardware-inference-stack/laptops-workstations",
+        "Completion time for a defined multi-turn tool workload.",
+      ],
+      [
+        "vLLM bench serve",
+        "https://docs.vllm.ai/en/latest/cli/bench/serve/",
+        "Request-level objectives for first token, time per output token and total latency.",
+      ],
+      [
+        "Tool-Eval Bench",
+        "https://github.com/SeraphimSerapis/tool-eval-bench/blob/6ba05b80705d47d201fb7bb72827d3e674502f86/README.md#scoring-and-comparability",
+        "Scenario points, exclusions, rubric versions, warnings and comparisons within comparable configurations.",
+      ],
+      [
+        "τ-bench",
+        "https://arxiv.org/abs/2406.12045",
+        "Checks final task state and tests success across repeated attempts.",
+      ],
+      [
+        "RULER",
+        "https://arxiv.org/abs/2404.06654",
+        "Tests retrieval and harder operations at controlled context lengths.",
+      ],
+      [
+        "LiveBench",
+        "https://arxiv.org/abs/2406.19314",
+        "Fresh, objectively graded questions help limit test contamination.",
+      ],
+      [
+        "SWE-bench",
+        "https://www.swebench.com/",
+        "A leaderboard view with a common agent environment across models.",
+      ],
+      [
+        "MLPerf power",
+        "https://mlcommons.org/benchmarks/inference-datacenter/",
+        "Whole-system energy measurement during the benchmark.",
+      ],
+    ],
+  ],
+  [
+    "Disclosure and interface design",
+    [
+      [
+        "Hugging Face model cards",
+        "https://huggingface.co/docs/hub/model-cards",
+        "Intended uses, limitations and structured evaluation data on the artifact page.",
+      ],
+      [
+        "Nielsen Norman Group",
+        "https://www.nngroup.com/articles/comparison-tables/",
+        "Consistent, scannable attributes for comparing a small set of options.",
+      ],
+      [
+        "W3C status messages",
+        "https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html",
+        "Programmatically available updates without moving keyboard focus.",
+      ],
+    ],
+  ],
+] as const;
+
+export function Attribution() {
+  const [spark, tools] = HARNESSES;
+  return (
+    <section className="rb rb-card rb-pad rb-stack" aria-labelledby="attribution">
+      <h2 id="attribution">Who built what</h2>
+      <p>
+        <a className="rb-link" href={spark.url + "/tree/" + spark.commit}>
+          SparkLab by Harshil Mathur
+        </a>{" "}
+        measures throughput and first-token waits.{" "}
+        <a className="rb-link" href={tools.url + "/tree/" + tools.commit}>
+          Tool-Eval Bench by SeraphimSerapis
+        </a>{" "}
+        supplies the tasks, rubric, recorded durations and warnings. Both harnesses run at pinned revisions under
+        MIT.
+      </p>
+      <p>
+        ReceiptBench signs and checks receipts. We chose the deadlines, counting rules and display order for the
+        on-time pilot. We also maintain ReceiptIndex. Our results do not imply upstream endorsement or
+        certification by another benchmark.
+      </p>
+      <p>
+        Thanks to{" "}
+        <a className="rb-link" href="https://enntity.github.io/sparkmodelbench/">
+          Enntity Labs’ SparkModelBench
+        </a>{" "}
+        for ideas on fidelity and model grouping,{" "}
+        <a className="rb-link" href="https://github.com/alexellis/rigmark">
+          Alex Ellis’s RigMark
+        </a>{" "}
+        for prompt replay methodology and{" "}
+        <a className="rb-link" href="https://github.com/MiaAI-Lab/sparkDash">
+          Mia’s SparkDash
+        </a>{" "}
+        for theme inspiration.
+      </p>
+      <p>
+        Each public receipt credits its contributor, model repository, revision and any linked recipe.{" "}
+        <a className="rb-link" href={datasetUrl()}>
+          Contributors’ results
+        </a>{" "}
+        use{" "}
+        <a className="rb-link" href="https://creativecommons.org/licenses/by/4.0/">
+          CC BY 4.0
+        </a>
+        . When reusing a chart, keep the contributor, source receipt and license, and identify your changes.
+      </p>
+      <div className="rb-row">
+        <Link className="rb-link" href="/credits#licenses">
+          MIT notices and contributors
+        </Link>{" "}
+        ·{" "}
+        <Link className="rb-link" href="/credits#references">
+          Design and measurement references
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+export function References() {
+  return (
+    <section className="rb rb-stack">
+      <h2 id="references">Design and measurement references</h2>
+      <p>
+        We studied these projects for the practices listed below. These links credit the ideas we reviewed. Their
+        scores do not enter ReceiptBench rankings. Some practices require data we do not collect.
+      </p>
+      {references.map(([title, items]) => (
+        <details className="rb-card rb-pad" key={title}>
+          <summary>
+            {title} · {items.length}
+          </summary>
+          <ul className="rb-stack">
+            {items.map(([n, url, practice]) => (
+              <li key={n}>
+                <a className="rb-link" href={url}>
+                  {n}
+                </a>{" "}
+                · {practice}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+      <p>
+        We also use{" "}
+        <a className="rb-link" href="https://www.w3.org/TR/coga-usable/">
+          W3C cognitive accessibility guidance
+        </a>{" "}
+        to keep choices visible, explain changes and support recovery.
+      </p>
+    </section>
+  );
+}
+
+export function Methods() {
+  return (
+    <div className="rb rb-stack">
+      <section className="rb-card rb-pad rb-stack" aria-labelledby="on-time">
+        <h2 id="on-time">
+          How many tasks finished on time? <span className="rb-tag">Pilot</span>
+        </h2>
+        <p>
+          <strong>Count a task once if it earns two points and finishes at or before the deadline.</strong> Divide
+          that count by all scheduled tasks in the selected set to get the percentage. At 10 seconds, 10.00 counts
+          and 10.01 is late.
+        </p>
+        <p>
+          We start with all 109 tasks, thinking off, and a 10-second deadline. The default view uses two DGX Sparks
+          when timing data exists for that class. Change the hardware or deadline to see how the order changes.
+        </p>
+        <div className="rb-row">
+          <Link className="rb-btn primary" href="/?hw=spark-2x&limit=10">
+            Try 10 seconds
+          </Link>
+          <Link className="rb-btn" href="/?hw=spark-2x&limit=30">
+            Try 30 seconds
+          </Link>
+        </div>
+        <p>
+          Each task ran once. We chose these example deadlines after collection. The pilot changes how we display
+          results. It has no effect on certification or the upstream grade.
+        </p>
+        <details>
+          <summary>What can the hard tasks tell me?</summary>
+          <p>Choose the 40 Hard Mode tool tasks and remove the time limit to compare correct completions. Keep the hardware and thinking request the same. A single extra pass moves the result by 2.5 percentage points.</p>
+          <p>These runs do not establish which model can finish a long, multi-step project. That requires fresh tasks with verifiable end results, equal resource budgets and repeated trials.</p>
+          <Link className="rb-link" href="/?v=2&hw=spark-2x&m=timed&set=hard&limit=0&mode=no_think">Compare the 40 hard tasks</Link>
+        </details>
+        <details>
+          <summary>Worked example · two DGX Sparks</summary>
+          <p>
+            In the original sample with thinking off, #12 passed 86 of 109 tasks at 10 seconds (78.9%). Four tasks
+            had warnings and no long-prompt pair was recorded. #11 passed 81 at 10 seconds and 95 at 30 seconds.
+            #12 stayed at 86. The missing long-prompt measurement earns no timing credit or penalty.
+          </p>
+          <Link className="rb-link" href="/changelog">
+            See the ranking history
+          </Link>
+        </details>
+        <details>
+          <summary>What counts, what gets excluded and why</summary>
+          <div className="rb-stack">
+            <p>
+              Core covers TC-01 through TC-69. Hard Mode adds TC-70 through TC-109. The task set controls the timed
+              count. Quality limits and warning filters always use the full suite.
+            </p>
+            <p>
+              We read the reported duration in hundredths of a second across all turns. The deadline is a filter
+              applied afterward. All removes that limit. Late passes, partial credit, failures and ungraded
+              infrastructure errors earn zero on-time credit.
+            </p>
+            <p>
+              Tool-Eval Bench v3.2.0, rubric 4, gives 2 points for a pass, 1 for partial credit and 0 for failure.
+              Exact tool percentage uses earned points divided by twice the graded count. The published grade
+              rounds to a whole percent. The harness excludes infrastructure failures from grading. At least 95%
+              must be graded.
+            </p>
+            <p>
+              The server gets a thinking request with a cap of 4,096 tokens off or 16,384 on. Behavior depends on
+              the server. Budgets differ. Warnings identify affected tasks without an extra score penalty. Passing
+              ReceiptBench checks does not establish safety.
+            </p>
+            <p>
+              We extract numeric task results and repeat measurements from checked bundles. The{" "}
+              <a
+                className="rb-link"
+                href="https://huggingface.co/datasets/receiptbench/results/tree/ad19618e2c326f7de2cd24e3d7a8d8016fc92b38"
+              >
+                original seven receipts from @randomllama
+              </a>{" "}
+              predate the expanded index. We match those derived values by live receipt ID and bundle hash. The
+              original sample had one contributor and no independent reruns.
+            </p>
+            <p>
+              A formal timing standard would need predeclared deadlines and tasks, repeated independent sessions,
+              and held-out validation. Times are reported by the submitting machine. Signatures cannot prove a
+              clock is accurate.
+            </p>
+          </div>
+        </details>
+      </section>
+      <section className="rb-card rb-pad rb-stack">
+        <h2 id="workloads">How places work</h2>
+        <p>
+          Filter first. Rank the eligible receipts at recorded precision. Equal values share a place and the next
+          place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
+          hardware is exploratory.
+        </p>
+        <p>
+          Sorting the table preserves rank. By model groups names heuristically, keeping the top eligible receipt
+          per family plus pinned and selected receipts. Compare revisions before treating setups as equivalent.
+        </p>
+        <details>
+          <summary>One user, shared server and tool use</summary>
+          <div className="rb-stack">
+            <p>
+              One user measures output tokens per wall second including the first wait. The first streamed token
+              can include reasoning. We show the median of draftable repeat medians. Tokens vary by tokenizer.
+            </p>
+            <p>
+              For four or eight streams, multiply each repeat’s median per-stream rate by the stream count. Older
+              logs may supply the aggregate directly. For both prompt sets, average the two estimates per repeat
+              before taking the median. Every repeat median wait at that load must meet any selected wait limit. We
+              cannot infer successful requests per second within a latency target.
+            </p>
+            <p>
+              For each of six throughput groups, spread is the largest absolute deviation from the mean divided by
+              the mean. Above 5% is flagged. Above 10% fails the throughput check. Wait variation is separate.
+            </p>
+            <p>
+              Tool use shows exact point share or full passes divided by 109. On a tradeoff chart, a result is on
+              the frontier if no other eligible result matches or beats both measures and improves at least one.
+            </p>
+            <div className="rb-row">
+              <Link className="rb-link" href="/?hw=spark-2x&m=c1&floor=85">
+                Try 85% tool points
+              </Link>{" "}
+              ·{" "}
+              <Link className="rb-link" href="/?hw=spark-2x&m=c1&base=passes&floor=85">
+                Try 85% full passes
+              </Link>
+            </div>
+          </div>
+        </details>
+        <details>
+          <summary>Long prompts and ReceiptIndex</summary>
+          <p>
+            One first request and one replay are observations. Reported length alone cannot prove cache state,
+            retrieval quality or repeatability. The legacy 32K field name describes a target. ReceiptIndex uses the{" "}
+            <a href="#ranking" className="rb-link">
+              v0.3 formula
+            </a>{" "}
+            with a shared reference pool.
+          </p>
+        </details>
+      </section>
+    </div>
+  );
+}

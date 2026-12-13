@@ -61,7 +61,14 @@ export type Verification = {
   signer_key_id?: string;
 };
 
+export type Mode = "no_think" | "think";
+export type TaskEvidence = { points: number[]; centiseconds: number[]; warnings: number[] };
+export type LoadKey = `${"draftable" | "adversarial"}_${1 | 4 | 8}`;
+export type LoadGrid = Record<LoadKey, { speed: number[]; wait: number[] }>;
+export type Evidence = Partial<Record<Mode, TaskEvidence>> & { version: 1; grid?: LoadGrid; prompt_tokens?: number };
+
 export type Run = {
+  evidence?: Evidence;
   run_id: string;
   submitter: string;
   submitted_at: string;
@@ -78,6 +85,7 @@ export type Run = {
   model_revision: string;
   quant: string;
   fidelity_tier?: FidelityTier | null;
+  inferred_fidelity?: FidelityTier;
   context_window?: number | null;
   draft_model_repo?: string | null;
   draft_model_revision?: string | null;

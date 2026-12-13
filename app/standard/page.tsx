@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Attribution, Methods } from "@/components/Methods";
 import { TrustLadderInteractive } from "@/components/AboutInteractive";
 import { Icon, type IconName } from "@/components/Icon";
 import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteractive";
@@ -11,10 +12,12 @@ import { datasetUrl } from "@/lib/site";
 export const metadata: Metadata = { title: "The standard" };
 
 const SECTION_JUMPS = [
+  { href: "#on-time", label: "On-time pilot" },
+  { href: "#attribution", label: "Who built what" },
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
-  { href: "#ranking", label: "Ranking formula" },
+  { href: "#ranking", label: "ReceiptIndex" },
   { href: "#tol", label: "Tolerances" },
   { href: "#cheats", label: "Threat model" },
   { href: "#schema", label: "Result schema" },
@@ -30,7 +33,7 @@ const RANKING_RATIONALE: {
   {
     title: "Four explicit pillars on a 0-100 scale",
     formula: "Quality & Fidelity 40 + Decode 25 + Concurrency 20 + Lat & 32K 15",
-    reason: "Every point is transparent and additive. Balanced (default) allocates 40 pts to Quality & Fidelity (32 Tool-Eval Hard + 8 Fidelity tier / same-family ΔNLL), 25 pts to Decode (15 draftable + 10 adversarial), 20 pts to Concurrency (10 C4 + 10 C8), and 15 pts to Latency, 32K Context & Stability (6 TTFT + 4.5 32K prefill/replay + 4.5 stability).",
+    reason: "Every point is transparent and additive. The Balanced preset allocates 40 pts to Quality & Fidelity (32 Tool-Eval Hard + 8 Fidelity tier / same-family ΔNLL), 25 pts to Decode (15 draftable + 10 adversarial), 20 pts to Concurrency (10 C4 + 10 C8), and 15 pts to Latency, 32K Context & Stability (6 TTFT + 4.5 32K prefill/replay + 4.5 stability).",
     icon: "sliders",
   },
   {
@@ -40,15 +43,15 @@ const RANKING_RATIONALE: {
     icon: "trending-up",
   },
   {
-    title: "Quality gate blocks low-accuracy speed hacks",
+    title: "How the quality gate affects scores",
     formula: `gate = Tool-Eval >= ${INDEX_ANCHORS.qualityGate} ? 1.0 : (Tool-Eval / ${INDEX_ANCHORS.qualityGate})^2`,
-    reason: "A tiny 3B model running at 350 tok/s with Tool-Eval 30 should never outrank a capable agentic model. Below 70 Tool-Eval, the quadratic quality gate scales down all Decode, Concurrency, and TTFT points so fast low-accuracy setups stay cleanly behind capable models on every tilt.",
+    reason: "Below 70 Tool-Eval points, the v0.3 formula reduces fidelity, output, concurrency, wait and context points by the quality gate factor.",
     icon: "check-check",
   },
   {
     title: "Raw sorts, Min Tool-Eval, and Pareto Frontier",
-    formula: "All 6 raw columns + Min Tool-Eval + Frontier",
-    reason: "No single composite score fits every workload. Every measured metric (C1, C1 adv, C4, C8, TTFT, Tool-Eval) remains 1-click sortable, Min Tool-Eval (70+, 80+, 85+) applies a hard accuracy floor, and the Frontier badge marks runs that no other visible run beats on both C1 speed and Tool-Eval.",
+    formula: "Choose a workload, apply limits, then compare the eligible receipts.",
+    reason: "The frontier uses both chart axes. A different deadline, prompt set or quality requirement can change the result.",
     icon: "star",
   },
 ];
@@ -210,7 +213,7 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default rank" v="Overall (Balanced)" />
+              <ReceiptRow k="Default view" v="On time · 10 s pilot" />
               <ReceiptRow k="Tilt presets" v="Speed · Bal · Quality" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
@@ -232,6 +235,8 @@ export default function Standard() {
           </div>
         </aside>
       </header>
+      <Methods />
+      <Attribution />
 
       {/* 1. Interactive Certification Ladder */}
       <section aria-labelledby="ladder" className="about-rise about-delay-2 space-y-4">
@@ -327,7 +332,7 @@ export default function Standard() {
               <h3 className="text-base font-semibold text-ink">Fidelity tiers &amp; optional teacher-forced ΔNLL</h3>
             </div>
             <p className="text-sm leading-relaxed text-muted">
-              Every run carries a transparent precision tier: <span className="font-mono text-xs text-ink">Lossless</span> (unmodified BF16/FP16 weights + full-precision KV), <span className="font-mono text-xs text-ink">Calibrated</span> (standard 4–8 bit checkpoints like FP8, NVFP4, EXL3 4bpw, Q4–Q8), or <span className="font-mono text-xs text-ink">Lossy</span> (&lt;4 bpw quants such as 2–3 bpw EXL3/EAQ/IQ2/IQ3 or 4-bit KV). Legacy v0.1 receipts display an inferred tier from their declared quant. When the server exposes prompt logprobs on <code className="font-mono text-xs text-ink">/v1/completions</code>, the CLI also measures mean NLL on a frozen v1 corpus so the leaderboard can show live ΔNLL against the highest-fidelity run in that model family. Engines without prompt logprobs record <code className="font-mono text-xs text-ink">unverified</code> and remain 100% eligible for Certified ranking.
+              Every run carries a transparent precision tier: <span className="font-mono text-xs text-ink">Lossless</span> (unmodified BF16/FP16 weights + full-precision KV), <span className="font-mono text-xs text-ink">Calibrated</span> (standard 4–8 bit checkpoints like FP8, NVFP4, EXL3 4bpw, Q4–Q8), or <span className="font-mono text-xs text-ink">Lossy</span> (&lt;4 bpw quants such as 2–3 bpw EXL3/EAQ/IQ2/IQ3 or 4-bit KV). Legacy v0.1 receipts display an inferred tier from their declared quant. When the server exposes prompt logprobs on <code className="font-mono text-xs text-ink">/v1/completions</code>, the CLI also measures mean NLL on a frozen v1 corpus so the leaderboard can show live ΔNLL against the highest-fidelity run in that model family. A lone NLL measurement references itself and provides no independent comparison. Engines without prompt logprobs record <code className="font-mono text-xs text-ink">unverified</code> and remain 100% eligible for Certified ranking.
             </p>
           </li>
           <li className="about-feature-card card space-y-2.5">
@@ -338,7 +343,7 @@ export default function Standard() {
               <h3 className="text-base font-semibold text-ink">32K prefix-cache replay TTFT</h3>
             </div>
             <p className="text-sm leading-relaxed text-muted">
-              When context is &gt;= 34K tokens, the CLI runs two streaming <code className="font-mono text-xs text-ink">/v1/chat/completions</code> turns sharing a byte-identical, per-run salted ~32K-token technical prefix: Pass 1 measures genuine cold 32K prefill (<code className="font-mono text-xs text-ink">prefill_32k_toks</code> and <code className="font-mono text-xs text-ink">cold_32k_ttft_ms</code>), and Pass 2 immediately sends a different follow-up question to measure warm prefix-cache replay latency (<code className="font-mono text-xs text-ink">replay_32k_ttft_ms</code> and speedup multiple). Works across all OpenAI-compatible engines and skips cleanly on shorter-context setups.
+              The optional probe targets a long shared prefix with two different follow-up questions. It records first-token waits for the initial request and the replay, plus the reported prompt length when available. The server may tokenize the prefix differently. A faster second response alone cannot confirm a cache hit.
             </p>
           </li>
         </ul>
@@ -347,9 +352,9 @@ export default function Standard() {
       {/* 3. How the Leaderboard Ranks Runs */}
       <section aria-labelledby="ranking" className="space-y-4">
         <div>
-          <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">How the leaderboard ranks runs</h2>
+          <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">ReceiptIndex v0.3 · Choose your priorities</h2>
           <p className="mt-1 text-sm text-muted">
-            Ranking by single-user C1 tok/s alone rewards tiny low-accuracy models and hides concurrency or latency tradeoffs. By default, the leaderboard ranks runs by an open, additive 0-100 <span className="font-mono text-xs text-ink">ReceiptIndex</span> with three selectable tilts (<span className="font-mono text-xs text-ink">Speed</span>, <span className="font-mono text-xs text-ink">Balanced</span>, and <span className="font-mono text-xs text-ink">Quality</span>) while keeping every raw metric sortable.
+            ReceiptIndex combines several measurements on a 0–100 scale. Balanced assigns 40 points to tool use and fidelity, 45 to throughput and 15 to latency, long prompts and stability. A fast setup can lead even when another solves more tasks. The three presets express preferences. They use the published thinking-off grade, fixed anchors and the full reference pool even when you filter.
           </p>
         </div>
 
@@ -373,7 +378,7 @@ Stability   = (0.3 * w_L) * spread_factor(<= ${INDEX_ANCHORS.spreadFreePct}% -> 
 Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + Stability`}</code>
           </pre>
           <p className="text-xs leading-relaxed text-muted">
-            Balanced (<code className="font-mono text-ink">40/25/20/15</code>, with Quality split <code className="font-mono text-ink">32 Tool-Eval + 8 Fidelity</code>) is the default. Speed (<code className="font-mono text-ink">25/35/25/15</code>, <code className="font-mono text-ink">20 + 5</code>) puts 60 points on throughput and concurrency; Quality (<code className="font-mono text-ink">70/10/10/10</code>, <code className="font-mono text-ink">60 (^4) + 10</code>) lets higher-accuracy, higher-precision frontier setups lead cleanly over faster lossy quants. Raw NLL is <strong>never</strong> compared across different model families because tokenizers differ; only same-family ΔNLL adjusts Fidelity. Legacy receipts omitting <code className="font-mono text-ink">C1_adv</code> or <code className="font-mono text-ink">C8</code> re-weight within that pillar, while missing <code className="font-mono text-ink">TTFT</code>, <code className="font-mono text-ink">32K context</code>, or repeat arrays receive conservative partial credit (50% / 35% / 70%).
+            Balanced (<code className="font-mono text-ink">40/25/20/15</code>, with Quality split <code className="font-mono text-ink">32 Tool-Eval + 8 Fidelity</code>) is the first custom preset. Speed (<code className="font-mono text-ink">25/35/25/15</code>, <code className="font-mono text-ink">20 + 5</code>) puts 60 points on throughput and concurrency; Quality (<code className="font-mono text-ink">70/10/10/10</code>, <code className="font-mono text-ink">60 (^4) + 10</code>) lets higher-accuracy, higher-precision frontier setups lead cleanly over faster lossy quants. Raw NLL is <strong>never</strong> compared across different model families because tokenizers differ; only same-family ΔNLL adjusts Fidelity. Legacy receipts omitting <code className="font-mono text-ink">C1_adv</code> or <code className="font-mono text-ink">C8</code> re-weight within that pillar, while missing <code className="font-mono text-ink">TTFT</code>, <code className="font-mono text-ink">32K context</code>, or repeat arrays receive conservative partial credit (50% / 35% / 70%).
           </p>
         </div>
 
@@ -383,7 +388,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-ink">{t.label} tilt</h3>
                 <span className={t.value === "balanced" ? "delta delta-good" : "req-pill text-[11px]"}>
-                  {t.value === "balanced" ? `Default · ${t.splitLabel}` : t.splitLabel}
+                  {t.value === "balanced" ? `Balanced · ${t.splitLabel}` : t.splitLabel}
                 </span>
               </div>
               <p className="text-sm leading-relaxed text-muted">{t.summary}</p>
@@ -391,10 +396,10 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
           ))}
         </ul>
 
-        <div className="card space-y-3 overflow-x-auto">
+        <div className="card space-y-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Index weights">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-ink">Pillar grading &amp; tilt weights (0-100)</h3>
-            <span className="font-mono text-xs text-muted">Colors match the 4-segment mini bar on the leaderboard</span>
+            <span className="font-mono text-xs text-muted">Applies to ReceiptIndex only</span>
           </div>
           <table className="w-full border-collapse text-left text-xs sm:text-sm">
             <thead>
@@ -483,7 +488,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         </ul>
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
-          <strong className="font-semibold text-ink">Within-noise ties (=):</strong> ReceiptIndex ties propagate each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
+          <strong className="font-semibold text-ink">ReceiptIndex ties on receipts (=)</strong> The board ranks numeric values. The legacy rank on an individual receipt also groups nearby scores. These groups use each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
         </div>
       </section>
 
@@ -492,7 +497,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         <div>
           <h2 id="tol" className="text-2xl font-bold tracking-tight text-ink">Verification tolerances</h2>
           <p className="mt-1 text-sm text-muted">
-            Maintainers record a Verified match when a second contributor reruns the claim on the same hardware class and meets all four thresholds. The hardware class remains a submitter declaration.
+            A rerun needs a different contributor and signing key, the same model revision and hardware class, and results within tolerance. A maintainer records the verification. The hardware class remains a submitter declaration.
           </p>
         </div>
         <ToleranceChecker />

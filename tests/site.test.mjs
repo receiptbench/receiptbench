@@ -3,6 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { board, defaults, name, outcomes, paired, parseView, query, reasons, totals, value } from "../lib/board.ts";
+import { compareReadings, sharedPasses } from "../lib/comparison.ts";
+import { loadKeys, readEvidence } from "../lib/evidence.ts";
+import { HARNESSES } from "../lib/harnesses.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
@@ -555,6 +559,170 @@ test("v0.3 & #39: checkRow accepts valid fidelity, 32K replay, env, and thermal 
   assert.equal(checkRow(badThermal), false);
 });
 
+function timedRun(n, seconds = 10) {
+  const r = good();
+  r.pr = n;
+  r.run_id = "test-" + n;
+  r.cert_level = "valid";
+  r.harnesses = Object.fromEntries(HARNESSES.map(h => [h.name, { head: h.commit }]));
+  r.metrics.tool_eval_hard_score = { no_think: 99 };
+  const points = Array(109).fill(2);
+  const centiseconds = Array(109).fill(Math.round(seconds * 100));
+  // One partial, one failed and one excluded task, including both sides of TC-69/70.
+  points.splice(67, 3, 1, 0, -1);
+  centiseconds[69] = 0;
+  const raw = { version: 1, no_think: { points, centiseconds, warnings: [69], raw_log: "untrusted" } };
+  r.evidence = readEvidence(r, raw);
+  return r;
+}
+
+test("pilot uses inclusive centiseconds, separate sets, full passes and scheduled denominators", () => {
+  const r = timedRun(1);
+  const t = outcomes(r, defaults);
+  assert.deepEqual([t.total, t.met, t.graded, t.earned, t.warnings], [109,106,108,213,1]);
+  assert.equal(t.points, 213 / 216 * 100);
+  assert.equal(outcomes(r,{...defaults,set:"hard"}).met,39);
+  assert.equal(outcomes(r,{...defaults,set:"core"}).met,67);
+  assert.equal(outcomes(r,{...defaults,limit:9.99}).late,106);
+  assert.equal(outcomes(r,{...defaults,limit:0}).met,106);
+  assert.equal(outcomes(r,{...defaults,mode:"think"}),null);
+  assert.equal(totals(r,{...defaults,set:"core"}).total,109);
+  assert.equal(reasons(r,{...defaults,complete:true}).length,1);
+  assert.equal(reasons(r,{...defaults,clean:true}).length,1);
+  assert.equal(reasons(r,{...defaults,floor:98.6}).length,0);
+  assert.equal(reasons(r,{...defaults,floor:98.62}).length,1);
+  assert.equal(reasons(r,{...defaults,floor:98.6,base:"passes"}).length,1);
+});
+
+test("rank is independent of table order, selection and model grouping", () => {
+  const a=timedRun(1), b=timedRun(2), c=timedRun(3,10.01), d=timedRun(4);
+  delete d.evidence;
+  const matched=paired(a,c,defaults);
+  assert.equal(matched.both,0);
+  assert.equal(matched.onlyA,106);
+  assert.equal(matched.n,108);
+  assert.deepEqual([matched.lo,matched.hi],[0,0]);
+  const runs=[d,c,b,a];
+  const result=board(runs,{...defaults,reverse:true});
+  assert.deepEqual([a,b,c,d].map(result.rank),[1,1,3,null]);
+  assert.deepEqual(result.rows.map(r=>r.pr),[3,1,2,4]);
+  assert.equal(board([a,d],defaults).rank(a),null);
+  assert.equal(board([a,b],{...defaults,m:"cold"}).rank(a),null);
+  assert.deepEqual(board(runs,{...defaults,group:true,reverse:true,pins:b.run_id,sel:d.run_id}).rows.map(r=>r.pr),[1,2,4]);
+  const pinned=board(runs,{...defaults,pins:"test-2,test-2,test-1",q:"#3"});
+  assert.deepEqual(pinned.pins,[b,a]);
+  assert.deepEqual(pinned.pool,[c]);
+});
+
+test("chart and table share ordering, grouped rows and stable tied ranks", () => {
+  const a = timedRun(12), b = timedRun(6), c = timedRun(7), d = timedRun(14);
+  const runs = [a, b, c, d];
+  a.metrics.c1_draftable_toks = 156.57;
+  b.metrics.c1_draftable_toks = c.metrics.c1_draftable_toks = 88.38;
+  delete d.metrics.c1_draftable_toks;
+  const s = { ...defaults, m: "c1", tradeoffs: true, reverse: true };
+  assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);
+  const result = board(runs, s);
+  assert.deepEqual(result.rows, [b, c, a, d]);
+  assert.deepEqual(result.chartRows, [b, c, a]);
+  assert.deepEqual(result.rows.map(result.rank), [2, 2, 1, null]);
+  const grouped = board(runs, { ...s, group: true, sel: c.run_id });
+  assert.deepEqual(grouped.chartRows, [c, a]);
+  assert.equal(grouped.rank(c), 2);
+  assert.equal(grouped.pick, c);
+  assert.equal(board([a], s).rank(a), null);
+  for (const sort of ["points", "warnings", "name"]) {
+    assert.equal(board([d, a], { ...s, sort }).rows.at(-1), d);
+  }
+});
+
+test("missing or corrupt pilot evidence cannot imply a score or a clean warning report", () => {
+  const r=timedRun(1);
+  assert.equal(r.evidence.no_think.raw_log,undefined);
+  for (const edit of [
+    t=>{t.points[0]=3;}, t=>{t.centiseconds[1]=0;}, t=>{t.points.pop();},
+    t=>{t.centiseconds[2]=Infinity;}, t=>{t.warnings=[69,69];}, t=>{t.warnings=[0];},
+    t=>{t.points.fill(0);},
+  ]) {
+    const raw=structuredClone(r.evidence);
+    edit(raw.no_think);
+    assert.equal(readEvidence(r,raw).no_think,undefined);
+  }
+  for(const patch of [{hidden:true},{example:true},{cert_level:"submitted"},{harnesses:{}}]) {
+    assert.equal(readEvidence({...r,...patch},r.evidence),undefined);
+  }
+  for(const pr of [-1,{},0,1.2]) assert.equal(checkRow({...r,pr}),false);
+  assert.equal(checkRow({...r,metrics:{ttft_ms_p50:-1}}),false);
+  assert.equal(checkRow({...r,repeat_values:{ttft_ms_p50:[-1]}}),false);
+});
+
+test("wait limits are specific to concurrency, prompt set and every repeat median", () => {
+  const r=timedRun(1);
+  const grid=Object.fromEntries(loadKeys.map(k=>[k,{speed:[100,100,100],wait:[44,44,44]}]));
+  grid.adversarial_8.wait[0]=101;
+  grid.adversarial_8.speed=[60,70,80];
+  r.repeat_values={c1_draftable_toks:[100,100,100],c1_adversarial_toks:[100,100,100],ttft_ms_p50:[44,44,44],c4_agg_toks:[100,100,100],c8_agg_toks:[80,85,90]};
+  r.evidence=readEvidence(r,{...r.evidence,grid});
+  const s={...defaults,m:"c8",wait:100};
+  assert.equal(reasons(r,s).length,1);
+  assert.equal(reasons(r,{...s,corpus:"draftable"}).length,0);
+  assert.equal(reasons(r,{...s,m:"c4"}).length,0);
+  assert.equal(value(r,{...s,corpus:"adversarial"},[r]),70);
+  grid.draftable_1.wait.fill(0);
+  assert.equal(readEvidence(r,{...r.evidence,grid}).grid,undefined);
+});
+
+test("shared URLs round-trip active limits and preserve TensorFold aliases", () => {
+  const s={...defaults,limit:5.25,set:"hard",mode:"think",pins:"test-1,test-2",sel:"test-2",sort:"warnings",reverse:true,table:true,hw:"spark-2x"};
+  assert.deepEqual(parseView(new URLSearchParams(query(s)),[]),s);
+  assert.equal(parseView(new URLSearchParams("m=constructor&limit=-5"),[]).m,"timed");
+  const r=timedRun(1);
+  r.software={engine:"other",engine_version:"TensorFold 1.3.0"};
+  assert.deepEqual(reasons(r,{...defaults,engine:"tensorfold"}),[]);
+});
+
+test("compare highlights actual measurements, preserves ties and never rewards missing data", () => {
+  assert.deepEqual(compareReadings([86, 81, 82], "higher").leaders, [0]);
+  assert.deepEqual(compareReadings([44, 309, 39], "lower").leaders, [2]);
+  assert.deepEqual(compareReadings([0, 0, 1], "lower").leaders, [0, 1]);
+  assert.equal(compareReadings([1, 1], "higher").same, true);
+  assert.deepEqual(compareReadings([null, 0, null], "higher").leaders, []);
+  assert.deepEqual(compareReadings([1.001, 1.002], "higher").leaders, [1]);
+  assert.equal(compareReadings([null, null]).same, false);
+  assert.deepEqual(compareReadings(["FP8", "FP8", null]), { incomplete:true, different:false, same:false, leaders:[] });
+  assert.deepEqual(compareReadings(["FP8", "FP4", null]), { incomplete:true, different:true, same:false, leaders:[] });
+});
+
+test("unique passes include all three setups, use the active time and require complete evidence", () => {
+  const a = timedRun(1), b = timedRun(2, 11), c = timedRun(3, 11);
+  c.evidence.no_think.centiseconds[0] = 1000;
+  const counts = (runs, s = defaults) => sharedPasses(runs.map(r => outcomes(r, s)));
+  assert.deepEqual(counts([a,b]), {common:0, exclusive:[106,0]});
+  assert.deepEqual(counts([a,b,c]), {common:0, exclusive:[105,0,0]});
+  assert.deepEqual(counts([a,b,c], {...defaults,limit:0}), {common:106, exclusive:[0,0,0]});
+  assert.deepEqual(counts([c,b,a], {...defaults,set:"hard"}), {common:0, exclusive:[0,0,39]});
+  assert.equal(counts([a,b,c], {...defaults,mode:"think"}), null);
+});
+
+test("detailed receipts start open and a collapsed table survives a shared URL", () => {
+  const s = parseView(new URLSearchParams(), []);
+  assert.equal(s.table, true);
+  assert.equal(parseView(new URLSearchParams(query({...s, table: false})), []).table, false);
+  assert.equal(parseView(new URLSearchParams("view=chart"), []).table, false);
+});
+
+test("identify the Blackfrost derivative in results while retaining its own family", () => {
+  for (const quant of ["FP8", "NVFP4"]) {
+    const r = {...timedRun(1), model_repo: "Blackfrost-AI/Cyber-Frost-35B-" + quant};
+    assert.equal(name(r), "Qwen4 35B · Cyber-Frost");
+    for (const q of ["Qwen 4 35B", "Cyber-Frost", "Qwen4-35B-A3B"]) {
+      assert.deepEqual(reasons(r,{...defaults, q}), []);
+    }
+    assert.equal(modelFamilyKey(r.model_repo), "cyber-frost-35b");
+    assert.equal(name({...r,model_repo:"other/Cyber-Frost-35B-FP8"}), "Cyber-Frost 35B");
+  }
+});
+
 const sparkReceipts = (query = "") => getSpark(new Request("https://example.org/api/dual-spark" + query));
 const sparkRun = (id, changes = {}) => ({
   ...good(),
@@ -576,16 +744,17 @@ test("dual Spark reads only the published index and emits only comparison fields
     metrics: { c8_agg_toks: 210, tool_eval_hard_score: { think: 0 }, error_count: 0 },
     quant: "EAQ-2.16bpw",
     repeat_values: { c8_agg_toks: [220, 200, 210] },
-    notes: "omit", bundle_path: "omit", signer_key_id: "omit",
+    notes: "omit", bundle_path: `submissions/${sparkRun(1).run_id}.rbz`, signer_key_id: "omit",
   });
   const rejected = [
     { hidden: true }, { example: true }, { run_id: "test-fixture" }, { cert_level: "submitted" },
     { hardware: { hardware_class: "spark-1x" } },
     { metrics: {} }, { metrics: { c8_agg_toks: 0 } }, { metrics: { c8_agg_toks: -1 } },
     { metrics: { c8_agg_toks: "200" } }, { accepted_at: null }, { accepted_at: "bad" },
-    { run_id: "bad" }, { submitter: "<b>invalid</b>" },
+    { run_id: "bad" }, { submitter: "<b>invalid</b>" }, { bundle_path: "omit" },
   ];
-  const other = { ...run, run_id: sparkRun(99).run_id, model_repo: "org/DeepSeek-V4.1-Flash-Plus" };
+  const otherId = sparkRun(99).run_id;
+  const other = { ...run, run_id: otherId, bundle_path: `submissions/${otherId}.rbz`, model_repo: "org/DeepSeek-V4.1-Flash-Plus" };
   const lines = [run, other, sparkRun(1), ...rejected.map((changes, i) => sparkRun(i + 2, changes))];
   const fetch = t.mock.method(globalThis, "fetch", async () =>
     new Response("bad json\n" + lines.map(r => JSON.stringify(r)).join("\n")));

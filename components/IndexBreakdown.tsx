@@ -64,8 +64,11 @@ export function IndexBreakdownCard({
   compact?: boolean;
 }) {
   const b = indexBreakdown(run, tilt, pool);
-  if (!b) return null;
+  return b ? <IndexDetails run={run} b={b} compact={compact} /> : null;
+}
 
+export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBreakdown; compact?: boolean }) {
+  const tilt = b.tilt;
   const tiltDef = RANK_TILTS.find((t) => t.value === tilt) ?? RANK_TILTS[1];
   const r = 28;
   const circ = 2 * Math.PI * r;
@@ -94,7 +97,7 @@ export function IndexBreakdownCard({
               </span>
             ) : null}
             <span className="rounded border border-line-strong bg-panel px-1.5 py-0.5 font-mono text-muted">
-              {b.throttled ? "Thermal throttle" : "0 throttle"}
+              {b.throttled ? "Thermal slowdown" : !run.thermal?.has_gpu_telemetry || run.thermal.throttle_malformed || run.thermal.thermal_slowdown == null ? "Thermal state unknown" : "No slowdown recorded"}
             </span>
             {b.gate < 1 ? (
               <span className="rounded border border-red/50 bg-panel px-1.5 py-0.5 font-mono font-semibold text-red">

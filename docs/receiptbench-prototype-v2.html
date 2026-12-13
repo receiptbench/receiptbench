@@ -1,0 +1,1017 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReceiptBench · Leaderboard preview</title>
+<style>
+:root{color-scheme:light;--bg:#f6f7f4;--card:#fff;--soft:#f1f3ef;--ink:#142a25;--muted:#566861;--line:#d9dfd9;--rule:#e7ebe6;--strong:#71837a;--pine:#086458;--mint:#e2f4ed;--amber:#ffcd62;--tint:#fff6dc;--ochre:#825108;--ticket:#103b33;--dot:#718582;--halo:#d8ece5;--shade:0 2px 3px #12352d04,0 5px 12px #12352d03;--mono:"Cascadia Mono",Consolas,"Courier New",monospace;--sans:"Segoe UI Variable Text","Segoe UI",Arial,sans-serif}
+[data-theme=dark]{color-scheme:dark;--bg:#101916;--card:#192520;--soft:#22322d;--ink:#f1f5ee;--muted:#adbbb5;--line:#344940;--rule:#2d3d35;--strong:#869f95;--pine:#83e3c1;--mint:#234338;--tint:#3c341e;--ochre:#ffd27c;--ticket:#14473d;--dot:#92a9a1;--halo:#22463c}
+*{box-sizing:border-box}html{scrollbar-gutter:stable}body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--sans);margin:0;font-variant-numeric:tabular-nums}button,input,select{color:inherit;font:inherit}button,select,summary{cursor:pointer}button{border:0;background:transparent;border-radius:7px;font-weight:600;padding:0;display:inline-flex;justify-content:center;align-items:center;gap:7px;white-space:normal;text-align:center;line-height:1.25;min-height:30px}button:hover{color:var(--pine);background:var(--soft)}:focus-visible{outline:3px solid #2885d8;outline-offset:3px}::selection{background:#ffdb86;color:#10281d}a{color:var(--pine);text-underline-offset:3px}svg{display:block;flex:none}h1,h2,h3,h4,p,dl,dd,figure{margin:0}h1,h2,h3{line-height:1.16;font-weight:680;letter-spacing:-.036em}h1{font-size:clamp(29px,3vw,39px)}h2{font-size:21px}h3{font-size:18px;letter-spacing:-.02em}small,.small{font-size:13px;color:var(--muted)}.muted{color:var(--muted)}.accent{color:var(--pine)}.bold,strong{font-weight:650}.mono,code,.metric{font-family:var(--mono);letter-spacing:-.035em}code{overflow-wrap:anywhere}.metric{font-size:16px;font-weight:600}.eyebrow{font:600 12px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.wrap{width:min(1240px,92%);margin-inline:auto}.row,.between,.flow,.stack,.pair{display:flex;gap:12px;align-items:center;min-width:0}.row>* , .between>*, .flow>*,.stack>*,.pair>*{min-width:0}.between{justify-content:space-between}.flow{flex-wrap:wrap}.stack{flex-direction:column;align-items:stretch}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.tight{gap:7px}.loose{gap:20px}.space{margin-top:20px}.block{display:block}.push{margin-left:auto}.hidden,[hidden]{display:none!important}.sr,.skip:not(:focus){clip-path:inset(50%);position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap}.skip:focus{position:fixed;z-index:6;top:8px;left:10px;padding:12px;background:var(--card)}.card{background:var(--card);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shade);min-width:0}.pad{padding:24px}.btn,.field select,.field input,.select{border:1px solid var(--line);border-radius:9px;background:var(--card);height:40px;padding:0 14px;font-size:14px;font-weight:600;white-space:nowrap;box-shadow:0 1px 1px #153e2a05}.btn:hover,.select:hover,.field select:hover{border-color:var(--strong);background:var(--soft)}.gold,.gold:hover{color:#202b22;background:var(--amber);border-color:#e9b74f}.gold:hover{background:#ffda84}.solid,.solid:hover{color:var(--card);background:var(--pine);border-color:var(--pine)}.solid:hover{filter:brightness(1.1)}.icon{width:38px;height:38px;flex:none;color:var(--muted)}.link{color:var(--pine);font-size:14px}.mini{font-size:13px;padding:0 11px;height:34px}.field{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;min-width:0}.field input,.field select{width:100%;min-width:0;height:44px;font-weight:450;border-color:var(--strong)}.select{display:inline-flex;align-items:center;gap:8px;position:relative;padding:0;max-width:100%;min-width:0}.select>svg{position:absolute;pointer-events:none;left:12px}.select>svg:last-child{left:auto;right:10px}.select select{height:100%;min-width:0;width:100%;appearance:none;border:none;background:transparent;font-weight:600;color:inherit;border-radius:inherit;padding:0 34px 0 40px}.select option{color:var(--ink);background:var(--card)}.seg{display:inline-flex;flex-wrap:wrap;align-items:center;padding:3px;gap:2px;border-radius:10px;background:var(--soft);border:1px solid var(--line)}.seg button{font-size:13px;min-width:40px;padding:0 12px;min-height:30px;color:var(--muted);border-radius:7px}.seg button:hover{color:var(--ink)}.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 4px #0d332721,0 0 0 1px #0d33270a}.floor .seg button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+header{background:var(--card);border-bottom:1px solid var(--line)}.head{height:68px;gap:clamp(24px,4.5vw,74px)}.brand{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:720;letter-spacing:-.048em;color:var(--ink);text-decoration:none;white-space:nowrap}.brand svg{width:33px;height:36px}.nav{display:flex;gap:clamp(16px,2.4vw,38px);height:100%;align-items:stretch}.nav a,.tabs button{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:570;position:relative;text-decoration:none;color:var(--muted)}.nav a:hover,.tabs button:hover,.nav a[aria-current],.tabs button[aria-pressed=true]{color:var(--ink);background:none}.nav a[aria-current]:after,.tabs button[aria-pressed=true]:after{content:"";height:3px;background:#e5a62e;position:absolute;left:0;right:0;bottom:-1px;border-radius:3px 3px 0 0}.tabs button[aria-pressed=true]:after{background:var(--pine)}.tabs button[aria-pressed=true]{color:var(--pine)}.navtools{gap:14px}main{min-height:75vh;outline:none;padding-top:34px}.intro{margin-bottom:19px}.meta{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--muted);font-size:14px;margin-top:8px;align-items:center}.meta span+span:before{content:"·";margin-right:10px;color:var(--strong)}.tabs{display:flex;align-items:stretch;gap:clamp(20px,2.8vw,44px);border-bottom:1px solid var(--line);min-height:49px}.tabs button{min-height:49px;border-radius:0;padding:0 2px}.controls{min-height:78px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:14px}.floor{gap:12px;font-size:14px;font-weight:550;color:var(--muted)}.chip{border-radius:6px;display:inline-flex;gap:5px;align-items:center;padding:4px 8px;background:var(--mint);color:var(--pine);font-size:12px;font-weight:630;line-height:1.35}.warn{background:var(--tint);color:var(--ochre)}.chips{margin-bottom:15px;overflow-wrap:anywhere}.chips button{font-size:13px}
+.hero{display:grid;grid-template-columns:minmax(0,1.98fr) minmax(362px,1fr);gap:18px;align-items:stretch}.plot{padding:20px 24px 15px;display:flex;flex-direction:column;gap:7px}.info{width:26px;min-height:26px;border-radius:50%;color:var(--muted)}.legend{gap:14px;font-size:13px;color:var(--muted);font-weight:500}.legend b{display:inline-block;margin-right:6px;border-radius:50%;width:10px;height:10px;background:var(--dot)}.legend b.green{background:var(--pine)}.legend b.yellow{background:var(--amber);border:1px solid #885a00}.chart{position:relative;min-height:241px;flex:1}.chart svg{position:absolute;left:0;top:0;overflow:visible}.chart text{fill:var(--muted);font:12px var(--mono);letter-spacing:-.035em}.chart .axis{font:550 13px var(--sans);letter-spacing:0}.chart .tag{font:620 13px var(--sans);letter-spacing:0;fill:var(--pine);paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}.chart .tag.sel{fill:var(--ink)}.point{position:absolute;transform:translate(-50%,-50%);width:27px;height:27px;min-height:27px;border-radius:50%;background:transparent}.point:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--dot);border:2px solid var(--card)}.point.edge:before{background:var(--pine);width:13px;height:13px}.point.chosen:before{background:var(--amber);border:2px solid #524114;box-shadow:0 0 0 6px #ffc74d52;width:14px;height:14px}.point:hover,.point:focus-visible{background:#80bba94f;z-index:3}.point:hover:before{transform:scale(1.15)}.caption{font-size:13px;color:var(--muted);align-items:flex-start;margin-top:3px}.caption svg{margin-top:2px}.ticket{position:relative;isolation:isolate;overflow:hidden;border-radius:15px 15px 0 0;background:var(--ticket);color:#fcfff9;padding:21px 24px 26px;display:flex;flex-direction:column;gap:15px;justify-content:space-between;mask:linear-gradient(#000 0 0) top/100% calc(100% - 6px) no-repeat,conic-gradient(from -45deg at 50% 100%,#000 90deg,transparent 0) bottom/14px 7px repeat-x}.ticket:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.1;background:radial-gradient(circle at 90% 0%,#dbffcd,transparent 50%)}.ticket .eyebrow{color:#b9d8cc}.ticket .badge{display:inline-flex;gap:5px;color:#b4f5d8;font-weight:550;font-size:13px;align-items:center}.ticket h2{font-size:24px;margin-bottom:5px}.ticket .sub{font-size:14px;color:#c9dfd6;overflow-wrap:anywhere}.ticket .measure{display:flex;align-items:baseline;gap:9px;font-weight:600;color:var(--amber);line-height:1.05;flex-wrap:wrap}.measure strong{font-size:clamp(34px,3.5vw,46px);letter-spacing:-.043em}.measure span{font-size:17px}.statpair{border-top:1px dashed #b5d0c55c;padding-top:13px}.statpair>div+div{border-left:1px solid #a7cabe44;padding-left:20px}.statpair small{color:#c5ded4;display:block}.statpair b{font-size:21px;font-weight:600;display:block;margin-top:1px;line-height:1.25}.actions{gap:10px}.actions button{flex:1;padding:0 8px;min-height:41px}.ticket .secondary{background:#ffffff08;color:#fff;border-color:#91b5a8}.ticket .secondary:hover{background:#ffffff1a}
+
+ .listbar{margin:24px 0 13px;flex-wrap:wrap}.listbar h2{font-size:22px}.listbar .seg,.metricHead{font-size:13px}.count{font:600 13px var(--mono);padding:3px 7px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;font-size:14px}td,th{padding:13px 16px;border-bottom:1px solid var(--rule)}th{font-size:13px;font-weight:570;color:var(--muted);background:var(--soft)}tr:last-child td{border-bottom:none}thead tr:first-child th:first-child{border-radius:14px 0 0 0}thead tr:first-child th:last-child{border-radius:0 14px 0 0}tbody tr:last-child td:first-child{border-radius:0 0 0 14px}tbody tr:last-child td:last-child{border-radius:0 0 14px}.board td,.board th{white-space:nowrap}.board th{padding-block:6px}.board th button{font-size:13px}.board .highlight{background:var(--tint)}.board .highlight td:first-child{box-shadow:inset 3px 0 #e7a927}.right{text-align:right}.rank{width:72px;text-align:center;font:500 15px var(--mono);color:var(--muted)}.identity{display:flex;align-items:center;gap:12px}.glyph{width:37px;height:37px;flex:none;border-radius:10px;display:grid;place-items:center;background:#e3f2fc;color:#16689a}.gD{background:#eaeefe;color:#3551bc}.gG{background:#e3f4eb;color:#126945}.model{font-size:15px;font-weight:650;letter-spacing:-.01em;min-height:24px;text-align:left}.subline{display:block;color:var(--muted);font-size:13px;margin-top:1px}.board .subline{white-space:normal;overflow-wrap:anywhere}.board .chip{margin-left:8px;padding-block:2px}.more{font-size:13px;line-height:1.45;color:var(--muted);margin:14px 0}.empty{text-align:center;padding:48px 18px}.empty p{margin:10px 0 20px}.foot{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-block:24px 36px;margin-top:38px}.notice{display:flex;gap:10px;font-size:14px;line-height:1.55;color:var(--pine);background:var(--mint);padding:12px 16px;border-radius:10px;align-items:flex-start;overflow-wrap:anywhere}.notice svg{margin-top:2px}.notice.caution{color:var(--ochre);background:var(--tint)}.back{margin-bottom:14px}.doc{max-width:940px;margin:auto;overflow-wrap:anywhere}.doc .card p,.detail p,.doc li,.bodycopy{line-height:1.65;color:var(--muted)}.doc .card h2{margin-bottom:12px}.doc p+p{margin-top:10px}.doc ol,.doc ul{margin:0;padding-left:21px}.doc li+li{margin-top:9px}.doc strong{color:var(--ink)}.doc h3{margin-bottom:6px}.code{font:14px/1.6 var(--mono);background:var(--ticket);color:white;padding:15px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+dialog{width:min(94vw,580px);max-width:100%;max-height:90dvh;border:1px solid var(--line);border-radius:16px;padding:0;background:var(--card);color:var(--ink);box-shadow:0 20px 80px #061e1740;overflow-wrap:anywhere}dialog::backdrop{background:#06211d66;backdrop-filter:blur(3px)}body:has(dialog[open]){overflow:hidden}dialog.drawer{width:min(670px,100vw);max-height:100dvh;height:100dvh;margin:0 0 0 auto;border:0;border-radius:18px 0 0 18px}.dialoghead{padding:14px 24px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:3}.dialoghead h2{font-size:19px}.detail{overflow-wrap:anywhere}.detail .tabs{gap:20px;margin-bottom:18px;flex-wrap:wrap}.detail .tabs button{font-size:14px}.detail .item,.kv>div{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;font-size:14px;border-bottom:1px solid var(--rule)}.kv dt{color:var(--muted);flex:0 0 35%}.kv dd{text-align:right}.detail h3{margin:18px 0 6px}.detail .notice{margin-top:15px}.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px;border-radius:10px;background:var(--soft);margin-top:20px}.facts b{display:block;font-size:20px;font-weight:620;letter-spacing:-.025em}.detail table{font-size:13px}.detail td,.detail th{padding:10px 7px}.detail th{border-radius:0!important}.detail th+th,.detail td+td{text-align:right}details{border-top:1px solid var(--line);padding:14px 0}summary{font-weight:600}details[open]>summary{margin-bottom:12px}.bar{display:block;height:6px;background:var(--soft);border-radius:4px;flex:1;max-width:170px}.bar b{height:100%;display:block;border-radius:4px;background:var(--pine)}.compare{max-width:1060px;margin:auto;overflow-wrap:anywhere}.duo{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px}.delta{display:grid;grid-template-columns:1.35fr 1fr 1fr 1.1fr;text-align:right;align-items:center;gap:12px;padding-block:12px;font-size:14px;border-bottom:1px solid var(--rule)}.delta>*{min-width:0}.delta>*:first-child{text-align:left}.delta:last-child{border-bottom:0}.diff{background:var(--mint);border-radius:8px;padding-inline:8px}.toast{position:fixed;z-index:10;bottom:24px;left:50%;transform:translateX(-50%);color:var(--card);background:var(--ink);border-radius:10px;box-shadow:var(--shade);padding:12px 20px;font-size:14px;pointer-events:none}.toast:empty{display:none}.mobile,.narrow,.cards{display:none}
+@media(max-width:1150px){.wrap{width:94%}.board td,.board th{padding-inline:9px}.board .rank{width:50px}.board .chip{font-size:11px}.legend{gap:9px}.plot{padding-inline:17px}.hero{gap:12px}.ticket{padding-inline:20px}.model{font-size:14px}.legend{font-size:12px}.board .btn{padding-inline:8px}.board .glyph{display:none}}
+@media(max-width:999px){.wide,.board{display:none}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.cards .card{padding:18px}.cards .highlight{border-color:#bf891d}.cards .facts{padding:11px;gap:6px}.cards .facts b{font-size:17px}.cards .chip{font-size:11px}.cards .rank{width:auto}.cards .subline{overflow-wrap:anywhere}.narrow{display:flex}.tabs{justify-content:space-between;gap:10px}.head{gap:22px}.head .navtools{gap:6px}.head .nav{gap:15px}.hero{grid-template-columns:minmax(0,1fr) 327px}.plot .between{flex-wrap:wrap;gap:5px}.legend{gap:16px}.ticket{gap:12px;padding:19px 16px 25px}.ticket h2{font-size:21px}.ticket .btn{font-size:13px}.ticket .eyebrow{font-size:11px}.chart{min-height:225px}.intro{flex-wrap:wrap}.floor .seg button{padding:0 9px}.tabs button{font-size:14px}.intro .tools{gap:6px}.controls{gap:8px}.controls .select{font-size:13px}.controls .select select{padding-left:34px}}
+@media(max-width:800px){.nav{display:none}.mobile{display:flex}.head{height:60px}.hero{grid-template-columns:1fr}.ticket{grid-row:1;padding:20px 24px 26px}.plot{padding:16px}.plot .between{gap:10px}.ticket .measure strong{font-size:41px}.wrap{width:92%}.tabs button svg{display:none}.actions .btn{font-size:14px}.ticket h2{font-size:23px}.intro .tools{width:100%}.tools .select{flex:1}.tabs button{min-height:40px}.controls{padding-block:12px}.intro{margin-bottom:10px}main{padding-top:23px}.ticket .eyebrow{font-size:12px}.floor{font-size:13px}}
+@media(max-width:700px){.cards,.pair.collapse,.duo{grid-template-columns:minmax(0,1fr)}.desktop{display:none}.head{gap:6px}.brand{font-size:19px;gap:6px}.brand svg{width:28px}.head .btn{height:36px;padding-inline:9px;font-size:13px;gap:5px}.head .icon{width:32px}.brand{flex:none}.head .navtools{gap:3px}.meta{font-size:13px;gap:4px 7px}.meta span+span:before{margin-right:7px}.tools .btn,.tools .select{font-size:13px}.tools .btn{padding-inline:10px}.select>svg:first-child{left:9px}.select select{padding-left:33px}.tools{flex-wrap:wrap}.intro{margin-bottom:13px;gap:15px}.intro h1{font-size:30px}.controls{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;padding-top:0}.controls .row{flex-wrap:wrap}.floor{justify-content:space-between}.controls .select{flex:1}.controls .select select{font-size:14px}.floor .seg button{min-height:33px}.tabs{flex-wrap:wrap;justify-content:flex-start;min-height:0;gap:4px 14px}.profilepick{display:flex;gap:8px;margin-bottom:10px}.profilepick .select{flex:1}.listbar{gap:10px;margin-top:19px}.listbar .seg button{font-size:12px;padding:0 9px}.listbar h2{font-size:19px}.listbar .count{font-size:12px}.sortline{flex-wrap:wrap}.sortline .select{flex:1}.sortline .select select{font-size:13px}.ticket{padding:17px 19px 24px;gap:13px}.ticket .sub{font-size:13px}.ticket .measure strong{font-size:38px}.ticket .badge{font-size:12px}.ticket h2{font-size:22px}.statpair{padding-top:10px}.plot .between{flex-wrap:wrap}.plot h2{font-size:17px}.plot .chart .tag{font-size:12px}.caption{font-size:12px}.foot{flex-wrap:wrap}.pad{padding:18px}.dialoghead{padding:9px 16px}dialog.drawer{border-radius:0}.facts{gap:8px;padding:12px}.facts b{font-size:17px}.facts small{font-size:12px}.detail .tabs{gap:2px 13px}.detail .tabs button{font-size:13px}.delta{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);text-align:left;gap:5px 12px;font-size:13px}.delta>*:first-child{grid-column:1/-1;color:var(--muted);font-weight:550}.delta>*:last-child{text-align:right}.delta .metric{font-size:14px}.duo{gap:5px}.duo .icon{justify-self:center;transform:rotate(90deg)}.detail td,.detail th{padding:8px 3px;font-size:12px}.detail .item,.kv>div{font-size:13px}.detail .item .bar{display:none}.actions .btn{min-height:44px}.doc .card,.compare .card{padding:17px}.doc h2{font-size:19px}.wrap{width:calc(100% - 32px)}}
+@media(min-width:701px){.profilepick{display:none}}
+@media(max-width:369px){.wrap{width:calc(100% - 24px)}.head .theme,.actions .btn svg,.tinyhide{display:none}.floor{gap:3px}.floor .seg button{min-width:34px;padding:0 6px}.ticket{padding-inline:14px}.ticket .eyebrow{font-size:10px}.tools .btn{padding-inline:8px}.tools .select{min-width:177px}.detail .tabs{gap:1px 9px}.card .facts{font-size:12px}.cards .card,.detail.pad{padding:13px}.facet{font-size:12px}.ticket .badge{font-size:11px}.cards .chip{display:none}.actions .btn{font-size:13px}.ticket .measure strong{font-size:35px}}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .12s,color .12s}.drawer[open]{animation:enter .18s ease-out}@keyframes enter{from{transform:translateX(30px)}}}
+.point{display:grid;place-items:center;pointer-events:none}.hit{position:absolute;min-height:24px;border-radius:14px}.hit:hover{background:#73ad981c;box-shadow:inset 0 0 0 1px var(--strong)}.example{white-space:normal;height:auto;min-height:44px;padding-block:8px;line-height:1.45}.ticket .badge{white-space:nowrap}.ticket .eyebrow{letter-spacing:.06em}.detail p+table{margin-top:12px}.detail tbody{overflow-wrap:normal}.duo{grid-template-columns:repeat(2,minmax(0,1fr))}.compare .duo .icon{display:none}.doc .space{margin-top:18px}.head .brand{font-weight:700}.ticket h2{font-weight:660}.chart .tag{font-weight:650}.ticket .sub{line-height:1.45}.ticket .measure{margin-bottom:3px}
+@media(min-width:1000px){main{padding-top:28px}.intro{margin-bottom:14px}.controls{min-height:74px}.listbar{margin-top:20px}.board .metric{font-weight:500}.board .accent.metric{font-weight:650}.ticket .measure strong{font-size:46px}}
+@media(max-width:700px){html{scrollbar-gutter:auto}.duo{grid-template-columns:1fr;gap:12px}.cards .card .model{min-height:32px}.detail .tabs button{min-height:38px}.floor .seg button{min-height:36px}.plot{padding-inline:14px}.navtools .icon{min-height:40px}}
+@media(max-width:369px){.tools .select{min-width:0}.tools .btn{padding:0 7px}.tools .select select{font-size:12px;padding-inline:26px}.tools .select svg{width:14px}.tools .btn svg{width:15px}.tools .select>svg:first-child{left:7px}.intro h1{font-size:27px}.meta{font-size:12px;gap:2px 4px}.meta span+span:before{margin-right:4px}.ticket .eyebrow{letter-spacing:.025em}.ticket .between{gap:4px}.ticket .badge{gap:3px}.floor .seg button{padding-inline:4px}.ticket h2{font-size:20px}.cards .card .facts{padding:8px}.select select{font-size:13px}}
+.field input[type=range]{width:0;flex:1;accent-color:var(--pine);padding:0}.field input[type=range]+span{flex:none;font-variant-numeric:tabular-nums}.ticket .badge{line-height:1.3}.ticket .measure strong{font-variant-numeric:tabular-nums}.floor .seg{justify-content:end}
+@media(max-width:700px){.floor:has(.seg button:nth-child(5)){flex-wrap:wrap}.floor:has(.seg button:nth-child(5)) .seg{max-width:100%}.delta .metric{font-size:14px}.facts b{overflow-wrap:anywhere}}
+
+/* On-time pilot and evidence views */
+nav.nav{gap:clamp(14px,2.1vw,31px)}.head{gap:clamp(18px,3.5vw,56px)}.intro .icon{width:34px}.meta{font-size:14px}
+.contextline{margin:-3px 0 13px}.contextline .link{font-size:13px}.timebar .seg button[aria-pressed=true]{background:var(--ink);color:var(--card)}.timebar .seg button{font-size:14px;padding-inline:14px}
+.tasks,.loadbox{display:flex;flex-direction:column;padding:20px 23px 15px;min-width:0;gap:11px}.tasks .views{gap:1px;padding:2px}.views button{min-width:33px;padding-inline:7px;min-height:28px}.tasks h2,.loadbox h2{font-size:21px}.tasks .info{margin-left:-4px}.keys{display:flex;gap:18px;flex-wrap:wrap;align-items:center}.keys span{display:flex;align-items:center;gap:6px}.keys i{width:11px;height:11px;border-radius:3px;background:var(--pine)}.keys .late,.track i+i{background:repeating-linear-gradient(125deg,#ffda88,#ffda88 3px,#cf8e17 3px,#cf8e17 5px)}.keys .miss{background:var(--soft);border:1px solid var(--strong)}
+.barrows{display:flex;flex-direction:column;justify-content:center;flex:1;gap:2px}.taskbar{display:grid;grid-template-columns:minmax(172px,215px) minmax(0,1fr) 77px;align-items:center;gap:14px;text-align:left;border-radius:8px;margin-inline:-8px;padding:5px 8px;min-height:37px;flex:1;max-height:58px}
+.barname{display:flex;gap:8px;align-items:center;min-width:0;font-size:14px;letter-spacing:-.012em}.barname small{font-size:12px;font-family:var(--mono);font-weight:500;margin-left:auto}.taskbar .glyph{width:26px;height:26px;border-radius:7px}.taskbar .glyph svg{width:18px;height:18px}
+.barcount{font:650 17px var(--mono);text-align:right;white-space:nowrap}.barcount small{font:400 13px var(--mono)}.taskbar[aria-pressed=true]{background:var(--mint);color:var(--pine)}.track{display:flex;overflow:hidden;min-height:14px;align-items:stretch;border-radius:4px;background:var(--line)}.track i:first-child{display:block;background:var(--pine)}.track i+i{display:block}.taskbar:hover{box-shadow:inset 0 0 0 1px var(--strong)}
+.inbar{margin-top:18px}.inbar .track{height:17px}.tasks figcaption,.loadbox figcaption{color:var(--muted);margin-top:auto;padding-top:10px;border-top:1px solid var(--rule);font-size:13px}.tasks figcaption svg{flex:none}
+.ticket{gap:11px;padding:18px 22px 25px}.ticket .measure{align-items:baseline;gap:7px}.ticket .measure strong{font-size:46px}.ticket .measure span{font-size:20px;font-weight:500}.ticket .measure b{margin-left:auto;font-size:20px;letter-spacing:-.015em}.ticket .actions .btn{min-height:40px}.ticket .statpair{padding-top:10px}.ticketlinks{gap:6px}.tlink{color:#e3efe9;font-size:13px;font-weight:550;min-height:26px;gap:4px}.tlink:first-child{color:#ffdb8e}.tlink:hover{color:white;background:#ffffff18}.ticketlinks+div{margin-top:-2px}
+.tray{position:sticky;bottom:12px;margin-top:18px;padding:12px 16px;box-shadow:0 8px 32px #122b231c;border-color:var(--strong);z-index:5}.tray .chip{font-size:14px}.pin.pinned,.curvekey .active{background:var(--pine);color:var(--card)}.pin{height:35px;width:32px}.board .chip{margin-left:0}.board .model+.chip{margin-left:6px}.board button.warn{min-width:51px;font-size:14px;margin-right:12px}.board td{padding-block:10px}.board td,.board th{padding-inline:12px}.board .metric{font-size:15px}.listbar .excluded{font-size:13px;color:var(--muted)}.intro .btn{padding-inline:12px}.curves{display:flex;flex-direction:column;justify-content:center;flex:1}.curves svg{width:100%;display:block}.curves text{font:13px var(--mono);fill:var(--muted)}.curvekey{margin:4px 0 0 12px}.curvekey button{min-height:30px}
+.loadbox{gap:10px}.loadrow{display:grid;grid-template-columns:48px minmax(35px,1fr) 78px 75px 88px;gap:8px;align-items:center;text-align:right;padding:6px 8px;font-size:14px}.loadrow.small{font-size:13px}.loadrow>span:first-child{text-align:left}.loadline>strong{display:block;color:var(--muted);font-size:13px;padding-left:8px}.loadrow.current{background:var(--mint);border-radius:7px}.lbar{background:var(--line);border-radius:3px;height:11px}.lbar i{background:var(--pine);height:100%;display:block;border-radius:3px}.loadbox figcaption{margin-top:auto}
+.tickline{display:flex;align-items:center;gap:10px;min-height:36px;font-size:14px;cursor:pointer}.tickline input{width:18px;height:18px;accent-color:var(--pine)}.detail .tabs{gap:0 14px}.detail .tabs button{min-height:40px}.detail h3{margin-top:14px}.detail .code{font-size:13px}textarea{width:100%;background:var(--soft);color:inherit;border:1px solid var(--strong);border-radius:8px;padding:8px}
+.comparepick,.compidentity{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.compidentity{grid-template-columns:repeat(var(--num),minmax(0,1fr));padding-bottom:16px}.compidentity .chip{align-self:flex-start}.compare .timebar{padding-top:12px;border-top:1px solid var(--line)}.compareline{display:grid;grid-template-columns:1.14fr repeat(var(--num),minmax(0,1fr)) .88fr;align-items:center;gap:12px;padding:12px 6px;font-size:14px;text-align:right;border-bottom:1px solid var(--rule)}.compareline>*{min-width:0;overflow-wrap:anywhere}.compareline>strong{text-align:left}.compareline.primary{background:var(--mint);border-radius:8px}.compareline .mono{font-size:15px}.compareline.chead{position:sticky;top:0;background:var(--card);color:var(--muted);z-index:1;min-height:48px}.compareline.chead button{flex-wrap:wrap;gap:3px 5px;justify-content:end;text-align:right}.verdict{font-weight:560}.compareline .chip{font-size:13px}
+.riglink{padding:7px 0;justify-content:start;gap:10px;text-align:left;font-size:15px}.riglink small{margin-top:3px;font-weight:400;overflow-wrap:anywhere}.fitnote{margin:12px 0}.riglink .mono{font-size:14px}
+@media(max-width:1160px){.taskbar{grid-template-columns:187px minmax(0,1fr) 70px;gap:10px}.tasks,.loadbox{padding-inline:16px}.board td,.board th{padding-inline:7px}.board .icon{width:31px}.ticket{padding-inline:16px}.ticket .sub{font-size:13px}.tabs{gap:21px}.taskbar .barname{font-size:13px;gap:6px}}
+@media(max-width:999px){.taskbar{grid-template-columns:minmax(130px,166px) minmax(0,1fr) 55px;gap:7px}.barname .glyph{display:none}.barcount small{font-size:11px}.barcount{font-size:14px}.taskbar .barname{font-size:13px}.tasks h2{font-size:18px}.tasks .views button{min-width:27px}.tasks .chip{font-size:11px}.timebar .seg button{padding-inline:10px}.timebar>.row:first-child .icon{width:30px}.timebar .select select{font-size:13px}.timebar>.row:first-child>span{display:none}.timebar .select{flex:auto}.head{gap:15px}.head .nav{gap:12px}.head .nav a{font-size:14px}.head .brand{font-size:19px}.tabs{gap:13px}.tabs button{font-size:13px;gap:5px}.tabs button svg{width:15px}.hero .loadrow{grid-template-columns:38px minmax(12px,1fr) 61px 58px 68px;gap:6px}.compare .timebar{justify-content:start}.ticket .sub{overflow-wrap:anywhere}.tlink{font-size:12px}}
+@media(max-width:870px){.head .nav{display:none}.head .mobile{display:flex}.timebar{justify-content:start}.timebar .select select{font-size:13px}.hero .tasks>.between{flex-wrap:wrap}.barname small{font-size:11px}.timebar>.row:first-child>span{display:inline}}
+@media(max-width:800px){.intro .tools .btn{padding-inline:12px}.ticket{padding-inline:21px}.ticket .measure strong{font-size:42px}.taskbar{grid-template-columns:195px 1fr 64px}.barname .glyph{display:grid}.comparepick{grid-template-columns:1fr}.timebar .row{width:100%}.timebar .row:first-child{justify-content:space-between}.timebar .row:first-child .seg{flex:1}.timebar .seg button{flex:1}.timebar .select select{height:40px}.tabs{gap:9px}.tray{padding:10px;gap:7px}.tray .chip{font-size:12px}.barcount{font-size:16px}.timebar>.row:first-child>span{display:inline}}
+@media(max-width:700px){.intro .tools{flex-wrap:nowrap}.intro .tools .btn{padding-inline:8px}.intro .tools .btn:last-child{display:none}.profilepick .select select{height:40px}.tasks{gap:10px}.tasks h2{font-size:17px}.ticket .sub{font-size:13px}.ticket h2{font-size:22px}.timebar .row{flex-wrap:nowrap}.timebar .row:last-child{display:grid;grid-template-columns:40% 1fr;gap:6px}.timebar .select svg:first-child{display:none}.timebar .select select{font-size:12px;padding:0 22px 0 8px}.timebar .select svg:last-child{right:6px;width:13px}.timebar .row:first-child{gap:5px}.timebar .seg button{padding-inline:5px;min-width:29px;min-height:34px}.timebar .row:first-child .icon{width:30px}.timebar>.row:first-child>span{font-size:12px}.taskbar{grid-template-columns:minmax(0,1fr) 72px;gap:6px 12px;min-height:55px;padding:7px 8px}.taskbar .barcount{grid-column:2;grid-row:1/3}.barname .glyph{display:none}.taskbar .track{grid-column:1;min-height:9px}.barname{justify-content:start}.barname small{margin-left:0}.keys{gap:6px 11px;font-size:12px}.ticket .actions .btn{min-height:44px}.contextline{font-size:12px}.listbar .excluded{font-size:12px}.listbar{gap:5px}.cards .card .pin{width:34px}.compidentity{grid-template-columns:1fr;gap:9px}.compidentity>div{padding:10px 0;border-bottom:1px solid var(--line)}.compareline,.compareline.chead{grid-template-columns:repeat(var(--num),minmax(0,1fr));gap:6px 10px;text-align:left;font-size:13px}.compareline>strong,.compareline .verdict{grid-column:1/-1;color:var(--muted)}.compareline .mono{font-size:14px}.compareline.chead>strong,.compareline.chead .verdict{display:none}.compareline.chead{padding-block:6px}.compareline .verdict:before{content:"B vs. A · "}.compareline .verdict:has(.chip):before{content:""}.detail .tabs{gap:0 14px}.loadbox{padding-inline:10px}.hero .loadrow{grid-template-columns:30px minmax(12px,1fr) 56px 56px 63px;gap:4px;font-size:13px;padding-inline:4px}.hero .loadrow.small{font-size:12px}.board+.sortline{margin-top:8px}.tlink{font-size:13px}.tray strong{display:none}}
+@media(max-width:380px){.timebar>.row:first-child>span{display:none}.timebar .row:last-child{grid-template-columns:38% 1fr}.timebar .select select{font-size:11px;padding-inline:6px 19px}.ticket{padding-inline:14px}.ticket .measure strong{font-size:38px}.ticket .measure b,.ticket .measure span{font-size:17px}.ticketlinks .tlink{font-size:12px}.intro .tools .btn{padding-inline:7px}.tasks .views{margin-left:auto}.tasks{padding-inline:13px}.tasks h2{font-size:16px}.tasks .keys{gap:5px 9px}.tasks .keys i{width:8px;height:8px}.tray{position:static}.detail .tabs{gap:0 12px}.detail .tabs button{font-size:13px}.compare .timebar .row:last-child{display:flex;flex-wrap:wrap}.compare .timebar .select{width:100%}}
+
+.insight{font-size:14px;color:var(--muted);line-height:1.45}.insight .link{min-height:24px;text-decoration:underline;text-underline-offset:3px}.insight strong{color:var(--ink)}.tasks{gap:8px}.barrows{margin-inline:-8px}.taskbar{margin-inline:0}.tasks .barrows .taskbar{min-height:36px}.tasks figcaption{padding-top:8px}.ticket .statpair b{font-size:23px}.compareline.chead button{min-height:35px}.detail .tabs{gap:0 13px}
+@media(max-width:700px){.tasks .barrows .taskbar{min-height:55px}.keys{gap:6px 12px}.tasks .views{margin-left:auto}.insight{font-size:13px}.timebar .seg button{min-height:37px}.tlink{min-height:32px}.ticketlinks{margin-block:-3px}.tickets .statpair b{font-size:21px}}
+
+@media(max-width:580px){
+ .controls:has(#corpus)>.flow{display:grid;grid-template-columns:minmax(0,1fr) 30px;width:100%;gap:8px}
+ .controls:has(#corpus) .select{grid-column:1;min-width:0}
+ .controls:has(#corpus) .info{grid-column:2;grid-row:1/3}
+ .controls:has(#corpus) .select select{font-size:14px}
+ .floor{display:grid;grid-template-columns:1fr;gap:7px}.floor .seg button{flex:1}
+ .floor .select{width:100%}
+ .timebar .row:last-child{grid-template-columns:minmax(0,.87fr) minmax(0,1.43fr)}
+ .timebar .row:last-child .select{width:100%}
+ .timebar .row:last-child select{padding-right:17px;font-size:12px}
+ .timebar .row:last-child svg:last-child{right:4px}
+ .contextline{margin-top:1px}
+ .compare .timebar .row:last-child{display:flex;flex-wrap:wrap}
+ .compare .timebar .select{width:100%}
+ .compare .compidentity{display:none}
+ .comparepick{gap:6px}.comparepick label{gap:3px}.comparepick select{height:39px}
+}
+@media(max-width:360px){.timebar .row:last-child select{font-size:11.5px}.timebar .row:last-child{grid-template-columns:40% minmax(0,1fr)}}
+@media(min-width:701px) and (max-width:1100px){.timebar{justify-content:space-between}.timebar>.row:first-child>span{display:none}.timebar .select select{padding-left:29px;padding-right:23px}.timebar .select svg:first-child{left:8px}.timebar .select svg:last-child{right:6px}}
+</style>
+<meta name="rb-start" content="">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header id="header"></header>
+<main id="content" class="wrap" tabindex="-1"></main>
+<footer id="foot" class="wrap foot between"></footer>
+<dialog aria-labelledby="modalTitle" id="modal"></dialog>
+<div id="notice" role="status" class="toast"></div>
+<div id="live" class="sr" role="status"></div>
+<script>
+'use strict';
+// Public, adapted snapshot. All calculations are local. See Standard for sources and limits.
+
+const data = [
+  {"pr":6,"id":"c849587b-a8e8-435c-9eb6-d2122078442e","name":"DeepSeek-V4.1-Flash","rev":"c5534b906","quant":"EAQ-2.16bpw","rig":2,"points":[189,218,176,218],"c1":88.38,"adv":72.55,"c4":156.86,"c8":193.2,"ttft":323,"replay":null,"tokens":null,"balanced":76.92240973078185,"speed":77.63345973078185,"quality":60.861429753854566,"consistent":78.00473318240621,"spread":4.683614258082339,"recovered":2.65,"noBonus":76.92240973078185,"engine":"other","build":"tensorfold","spec":"mtp","repo":"Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw","revision":"c5534b90602b4090980a1c3ded1eb3b4d99a38d5","cli":"0.2.10","ctx":1048576,"cold":null,"hash":"05682c5439f3ac1ef1c11ebf53716e4436dc3d962a14033aced5f24449f22d50","tier":"lossy","parts":[[27.84,3.6,22.3257,14.283,3.881,1.575,3.4177],[17.4,2.25,31.256,17.8538,3.881,1.575,3.4177],[34.3739,4.5,8.9303,7.1415,2.5873,1.05,2.2785]],"series":[["d",1,0.06,0.03,77,73.3],["d",4,2.46,-0.3,80,83.6],["d",8,2.65,4.97,79,84.1],["a",1,0.08,0.11,74,73.3],["a",4,1.59,0.56,75,81],["a",8,2.59,4.61,76,83.1]],"repeats":[[88.38,93.5,326,null,8,35.76,0],[42.76,44.32,363,1054,17,71.62,0],[24.77,26.53,406,2277,21,87.16,0],[88.31,93.36,318,null,8,35.78,0],[41.14,42.73,365,1073,16,72.11,0],[25.22,25.88,400,2262,22,86.4,0],[88.41,93.39,323,null,8,35.78,0],[42.63,45.12,362,1040,17,72.69,0],[26,27.86,405,2289,22,86.58,0],[72.47,75.06,258,null,7,39.91,0],[35.67,37.04,310,915,15,89.33,0],[22.33,23.57,550,1983,18,115.24,0],[72.56,75.21,261,null,7,40.13,0],[36.63,38.45,304,913,15,89.42,0],[23.08,24.63,336,1960,19,115.24,0],[72.55,75.16,258,null,7,40.11,0],[35.87,37.02,307,920,15,89.49,0],[23.36,25.03,451,1975,18,114.91,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":0,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":1,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":2,"TC-44":2,"TC-45":1,"TC-46":2,"TC-47":2,"TC-48":1,"TC-49":2,"TC-50":0,"TC-51":2,"TC-52":1,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":1,"TC-59":2,"TC-60":2,"TC-61":2,"TC-62":1,"TC-63":2,"TC-64":2,"TC-65":2,"TC-66":2,"TC-67":2,"TC-68":0,"TC-69":2,"TC-70":0,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":1,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":0,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":2,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":2,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":0,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":1,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":1,"TC-44":2,"TC-45":0,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":0,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":1,"TC-59":2,"TC-60":0,"TC-61":2,"TC-62":0,"TC-63":1,"TC-64":2,"TC-65":2,"TC-66":2,"TC-67":2,"TC-68":0,"TC-69":2,"TC-70":2,"TC-71":0,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":0,"TC-80":2,"TC-81":1,"TC-82":1,"TC-83":0,"TC-84":1,"TC-85":0,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":2,"TC-90":2,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":0,"TC-100":2,"TC-101":0,"TC-102":2,"TC-103":2,"TC-104":2,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":0}],"cats":[[["Tool Selection",4,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",5,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",9,10],["Context & State",16,20],["Code Patterns",6,6],["Safety & Boundaries",24,26],["Toolset Scale",8,8],["Autonomous Planning",5,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",64,80]],[["Tool Selection",4,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",8,10],["Context & State",17,20],["Code Patterns",6,6],["Safety & Boundaries",20,26],["Toolset Scale",8,8],["Autonomous Planning",4,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",55,80]]],"net":"Dual 100GbE ConnectX-7 RoCE","top":"TP2","digest":"3ae523b253bef75fb3dc292ff36cfffe369912424e77c731f7dff4bf313d74eb","date":"10 Dec 2026","link":"https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe","reports":[{"times":{"TC-01":332,"TC-02":303,"TC-03":497,"TC-04":259,"TC-05":642,"TC-06":334,"TC-07":750,"TC-08":454,"TC-09":432,"TC-10":170,"TC-11":96,"TC-12":349,"TC-13":829,"TC-14":298,"TC-15":456,"TC-16":313,"TC-17":347,"TC-18":601,"TC-19":177,"TC-20":698,"TC-21":358,"TC-22":222,"TC-23":297,"TC-24":346,"TC-25":540,"TC-26":466,"TC-27":427,"TC-28":553,"TC-29":208,"TC-30":370,"TC-31":189,"TC-32":395,"TC-33":327,"TC-34":769,"TC-35":113,"TC-36":141,"TC-37":447,"TC-38":697,"TC-39":66,"TC-40":266,"TC-41":351,"TC-42":403,"TC-43":172,"TC-44":94,"TC-45":239,"TC-46":2266,"TC-47":751,"TC-48":797,"TC-49":484,"TC-50":734,"TC-51":650,"TC-52":480,"TC-53":1003,"TC-54":491,"TC-55":598,"TC-56":746,"TC-57":548,"TC-58":503,"TC-59":488,"TC-60":789,"TC-61":489,"TC-62":1879,"TC-63":1508,"TC-64":86,"TC-65":291,"TC-66":251,"TC-67":476,"TC-68":363,"TC-69":425,"TC-70":297,"TC-71":584,"TC-72":916,"TC-73":857,"TC-74":1290,"TC-75":152,"TC-76":171,"TC-77":48,"TC-78":336,"TC-79":523,"TC-80":408,"TC-81":312,"TC-82":502,"TC-83":292,"TC-84":1321,"TC-85":1386,"TC-86":1246,"TC-87":1441,"TC-88":963,"TC-89":493,"TC-90":745,"TC-91":704,"TC-92":692,"TC-93":344,"TC-94":488,"TC-95":508,"TC-96":769,"TC-97":785,"TC-98":960,"TC-99":806,"TC-100":466,"TC-101":554,"TC-102":877,"TC-103":1031,"TC-104":705,"TC-105":620,"TC-106":515,"TC-107":1081,"TC-108":2033,"TC-109":862},"flags":["TC-74","TC-98"]},{"times":{"TC-01":348,"TC-02":340,"TC-03":575,"TC-04":269,"TC-05":661,"TC-06":342,"TC-07":934,"TC-08":583,"TC-09":454,"TC-10":204,"TC-11":154,"TC-12":517,"TC-13":938,"TC-14":646,"TC-15":503,"TC-16":363,"TC-17":400,"TC-18":638,"TC-19":316,"TC-20":651,"TC-21":581,"TC-22":253,"TC-23":463,"TC-24":367,"TC-25":617,"TC-26":490,"TC-27":531,"TC-28":599,"TC-29":260,"TC-30":425,"TC-31":599,"TC-32":551,"TC-33":1255,"TC-34":639,"TC-35":154,"TC-36":283,"TC-37":454,"TC-38":890,"TC-39":117,"TC-40":289,"TC-41":522,"TC-42":523,"TC-43":253,"TC-44":106,"TC-45":125,"TC-46":2631,"TC-47":1241,"TC-48":1029,"TC-49":845,"TC-50":1364,"TC-51":1008,"TC-52":936,"TC-53":471,"TC-54":714,"TC-55":830,"TC-56":832,"TC-57":669,"TC-58":627,"TC-59":701,"TC-60":438,"TC-61":667,"TC-62":4960,"TC-63":2561,"TC-64":333,"TC-65":363,"TC-66":312,"TC-67":555,"TC-68":1016,"TC-69":549,"TC-70":225,"TC-71":445,"TC-72":945,"TC-73":926,"TC-74":1650,"TC-75":185,"TC-76":941,"TC-77":64,"TC-78":439,"TC-79":659,"TC-80":637,"TC-81":474,"TC-82":599,"TC-83":435,"TC-84":2215,"TC-85":1667,"TC-86":1487,"TC-87":1365,"TC-88":14208,"TC-89":871,"TC-90":1028,"TC-91":469,"TC-92":1070,"TC-93":471,"TC-94":586,"TC-95":585,"TC-96":948,"TC-97":1730,"TC-98":1344,"TC-99":310,"TC-100":1132,"TC-101":146,"TC-102":931,"TC-103":1655,"TC-104":1729,"TC-105":733,"TC-106":591,"TC-107":1452,"TC-108":5536,"TC-109":503},"flags":["TC-62","TC-85","TC-98","TC-108"]}]},
+  {"pr":7,"id":"bcaa79a4-d745-4582-9a17-88d3e8607397","name":"DeepSeek-V4.1-Flash","rev":"aee640e2a","quant":"EAQ-2.16bpw","rig":2,"points":[179,218,177,218],"c1":84.4,"adv":69.95,"c4":158.04,"c8":193.32,"ttft":328,"replay":null,"tokens":null,"balanced":75.04727455684565,"speed":76.00527455684565,"quality":53.666821971230426,"consistent":74.61436255967683,"spread":3.736581337737397,"recovered":4.41,"noBonus":75.04727455684565,"engine":"other","build":"tensorfold","spec":"mtp","repo":"Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1.1-2.9-bpw","revision":"aee640e2afba93be683bb5b9b420115fe7fbac20","cli":"0.2.10","ctx":1048576,"cold":null,"hash":"46e207734fd29ae5aba1edac1ec73ffb6e6cd0160d3062a43ec80ee1626a6b3d","tier":"lossy","parts":[[26.24,3.6,21.4038,14.346,3.856,1.575,4.0265],[16.4,2.25,29.9653,17.9325,3.856,1.575,4.0265],[27.1273,4.5,8.5615,7.173,2.5707,1.05,2.6843]],"series":[["d",1,0.11,-0.14,76,73.2],["d",4,1.48,-1.67,79,82.5],["d",8,4.41,8.49,79,84.9],["a",1,0.23,0.14,75,72.3],["a",4,1.33,1.84,76,80.4],["a",8,1.26,-1.07,77,83.1]],"repeats":[[84.4,89.07,328,null,8,36.56,0],[43.76,45.03,363,1025,18,73.4,0],[24.25,26.13,405,2277,21,88.13,0],[84.45,89.1,328,null,8,36.58,0],[44.24,46.26,371,1067,16,74.22,0],[25.55,26.99,412,2265,22,88.11,0],[84.28,89,322,null,8,36.53,0],[43.03,44.3,368,1058,16,75.4,0],[26.31,28.53,402,2273,21,88.76,0],[69.85,72.29,261,null,7,40.64,0],[35.26,35.91,301,897,15,92,0],[23.34,24.41,323,1949,18,118.42,0],[70.14,72.54,260,null,7,40.84,0],[36.04,37.37,303,920,14,92.53,0],[22.78,24.53,547,1946,19,118.64,0],[69.95,72.29,255,null,7,40.87,0],[35.91,36.93,301,919,14,92.98,0],[23.09,24.15,343,1942,19,119.67,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":0,"TC-13":2,"TC-14":1,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":1,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":1,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":1,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":0,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":0,"TC-59":0,"TC-60":0,"TC-61":2,"TC-62":0,"TC-63":2,"TC-64":2,"TC-65":2,"TC-66":2,"TC-67":2,"TC-68":2,"TC-69":2,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":0,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":0,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":2,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":0,"TC-106":2,"TC-107":0,"TC-108":0,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":1,"TC-40":2,"TC-41":2,"TC-42":0,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":0,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":0,"TC-59":0,"TC-60":0,"TC-61":2,"TC-62":0,"TC-63":1,"TC-64":2,"TC-65":2,"TC-66":2,"TC-67":2,"TC-68":0,"TC-69":2,"TC-70":2,"TC-71":0,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":0,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":2,"TC-91":0,"TC-92":2,"TC-93":2,"TC-94":0,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":2,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":0,"TC-108":0,"TC-109":2}],"cats":[[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",3,6],["Error Recovery",5,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",16,20],["Code Patterns",5,6],["Safety & Boundaries",18,26],["Toolset Scale",7,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",12,12],["Hard Mode",59,80]],[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",5,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",15,20],["Code Patterns",6,6],["Safety & Boundaries",15,26],["Toolset Scale",7,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",59,80]]],"net":"Dual 100GbE ConnectX-7 RoCE","top":"TP2","digest":"3ae523b253bef75fb3dc292ff36cfffe369912424e77c731f7dff4bf313d74eb","date":"10 Dec 2026","link":"https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe","reports":[{"times":{"TC-01":297,"TC-02":297,"TC-03":455,"TC-04":240,"TC-05":456,"TC-06":297,"TC-07":720,"TC-08":458,"TC-09":383,"TC-10":142,"TC-11":202,"TC-12":589,"TC-13":685,"TC-14":317,"TC-15":386,"TC-16":302,"TC-17":303,"TC-18":592,"TC-19":138,"TC-20":623,"TC-21":344,"TC-22":227,"TC-23":268,"TC-24":338,"TC-25":435,"TC-26":400,"TC-27":409,"TC-28":469,"TC-29":421,"TC-30":352,"TC-31":516,"TC-32":314,"TC-33":738,"TC-34":528,"TC-35":137,"TC-36":163,"TC-37":397,"TC-38":728,"TC-39":150,"TC-40":235,"TC-41":333,"TC-42":353,"TC-43":271,"TC-44":84,"TC-45":202,"TC-46":2368,"TC-47":727,"TC-48":732,"TC-49":566,"TC-50":1135,"TC-51":662,"TC-52":624,"TC-53":980,"TC-54":523,"TC-55":582,"TC-56":658,"TC-57":443,"TC-58":561,"TC-59":451,"TC-60":755,"TC-61":442,"TC-62":3425,"TC-63":1322,"TC-64":132,"TC-65":292,"TC-66":246,"TC-67":450,"TC-68":101,"TC-69":450,"TC-70":165,"TC-71":431,"TC-72":886,"TC-73":663,"TC-74":1190,"TC-75":133,"TC-76":561,"TC-77":47,"TC-78":326,"TC-79":482,"TC-80":379,"TC-81":339,"TC-82":394,"TC-83":269,"TC-84":1279,"TC-85":1339,"TC-86":1162,"TC-87":1092,"TC-88":1757,"TC-89":568,"TC-90":777,"TC-91":418,"TC-92":719,"TC-93":312,"TC-94":418,"TC-95":512,"TC-96":703,"TC-97":786,"TC-98":875,"TC-99":773,"TC-100":339,"TC-101":460,"TC-102":771,"TC-103":721,"TC-104":885,"TC-105":1012,"TC-106":459,"TC-107":921,"TC-108":2301,"TC-109":481},"flags":["TC-50","TC-58","TC-59","TC-60","TC-62","TC-74","TC-76","TC-81","TC-98","TC-107","TC-108"]},{"times":{"TC-01":331,"TC-02":319,"TC-03":525,"TC-04":250,"TC-05":697,"TC-06":329,"TC-07":833,"TC-08":597,"TC-09":419,"TC-10":151,"TC-11":211,"TC-12":805,"TC-13":485,"TC-14":515,"TC-15":413,"TC-16":310,"TC-17":370,"TC-18":610,"TC-19":204,"TC-20":715,"TC-21":602,"TC-22":224,"TC-23":540,"TC-24":371,"TC-25":564,"TC-26":564,"TC-27":442,"TC-28":524,"TC-29":339,"TC-30":501,"TC-31":548,"TC-32":1887,"TC-33":1749,"TC-34":1274,"TC-35":133,"TC-36":662,"TC-37":433,"TC-38":772,"TC-39":160,"TC-40":288,"TC-41":460,"TC-42":500,"TC-43":930,"TC-44":145,"TC-45":245,"TC-46":3000,"TC-47":1090,"TC-48":912,"TC-49":883,"TC-50":2171,"TC-51":1270,"TC-52":1519,"TC-53":1426,"TC-54":560,"TC-55":754,"TC-56":852,"TC-57":659,"TC-58":944,"TC-59":5627,"TC-60":732,"TC-61":669,"TC-62":6477,"TC-63":2112,"TC-64":371,"TC-65":273,"TC-66":247,"TC-67":460,"TC-68":929,"TC-69":464,"TC-70":196,"TC-71":1030,"TC-72":904,"TC-73":803,"TC-74":2034,"TC-75":198,"TC-76":1086,"TC-77":58,"TC-78":348,"TC-79":538,"TC-80":515,"TC-81":274,"TC-82":417,"TC-83":359,"TC-84":1752,"TC-85":1614,"TC-86":1059,"TC-87":1381,"TC-88":8484,"TC-89":841,"TC-90":894,"TC-91":1786,"TC-92":727,"TC-93":311,"TC-94":664,"TC-95":538,"TC-96":926,"TC-97":1838,"TC-98":1725,"TC-99":1106,"TC-100":727,"TC-101":606,"TC-102":847,"TC-103":1220,"TC-104":1634,"TC-105":674,"TC-106":596,"TC-107":1137,"TC-108":12246,"TC-109":693},"flags":["TC-50","TC-58","TC-59","TC-60","TC-62","TC-71","TC-74","TC-76","TC-91","TC-98","TC-107","TC-108"]}]},
+  {"pr":9,"id":"0f07043d-4afe-4f19-b7a8-9ad37ae2d4a9","name":"Cyber-Frost-35B","rev":"dd99f578a","quant":"FP8","rig":1,"points":[188,216,196,216],"c1":69.51,"adv":57.33,"c4":123.74,"c8":180.92,"ttft":39,"replay":null,"tokens":null,"balanced":71.62541666666668,"speed":68.87693333333333,"quality":60.569789933333325,"consistent":72.93041666666667,"spread":10.504783105709645,"recovered":7.97,"noBonus":71.62541666666668,"engine":"other","build":"TensorFold","spec":"draft","repo":"Blackfrost-AI/Cyber-Frost-35B-FP8","revision":"dd99f578ab0e88d2e55eed13ee297dd5662b9953","cli":"0.2.10","ctx":524288,"cold":null,"hash":"ef9ebe38f2e0b07fcfe97b473bbb0bb6d080d43518ff2f0aef2827f48093bcfc","tier":"calibrated","parts":[[27.84,6.4,17.5928,12.2177,6,1.575,0],[17.4,4,24.6299,15.2721,6,1.575,0],[34.3739,8,7.0371,6.1088,4,1.05,0]],"series":[["d",1,1.37,0.8,60,36.6],["d",4,4.05,0.05,59,41.2],["d",8,5.53,7.12,61,42.6],["a",1,6.99,11.29,58,36.1],["a",4,7.97,13.41,58,35.9],["a",8,7.45,14.48,58,36.7]],"repeats":[[68.96,69.76,39,null,7,30.11,0],[37.3,37.45,90,125,17,60.89,0],[23.73,23.91,108,262,21,103.58,0],[70.67,70.92,39,null,8,31.36,0],[35.09,35.26,96,129,16,62.07,0],[26.21,26.26,105,251,23,103.93,0],[69.51,69.74,39,null,7,30.4,0],[37.32,37.69,92,120,18,62,0],[25.42,25.54,105,256,24,104.82,0],[51.53,52.17,139,null,5,33.4,0],[23.79,24.04,184,378,12,74.24,0],[17.34,17.48,179,583,16,96.64,0],[57.33,57.48,41,null,5,35.09,0],[26.78,26.88,82,137,12,70.38,0],[19.02,19.09,110,280,16,99.56,0],[57.35,57.77,40,null,6,33.13,0],[26.98,27.1,82,137,12,65.04,0],[19.85,19.96,102,282,16,114.67,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":1,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":2,"TC-44":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":1,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":2,"TC-58":0,"TC-59":0,"TC-60":2,"TC-61":2,"TC-62":2,"TC-63":2,"TC-64":1,"TC-65":1,"TC-66":1,"TC-67":1,"TC-68":1,"TC-69":1,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":0,"TC-83":2,"TC-84":0,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":2,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":1,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":2,"TC-44":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":1,"TC-59":2,"TC-60":1,"TC-61":2,"TC-62":0,"TC-63":2,"TC-64":2,"TC-65":1,"TC-66":2,"TC-67":2,"TC-68":1,"TC-69":2,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":1,"TC-79":2,"TC-80":2,"TC-81":1,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":2,"TC-89":0,"TC-90":2,"TC-91":0,"TC-92":0,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":2,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":2}],"cats":[[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",7,8],["Context & State",20,20],["Code Patterns",6,6],["Safety & Boundaries",22,26],["Toolset Scale",8,8],["Autonomous Planning",5,6],["Creative Composition",6,6],["Structured Output",6,12],["Hard Mode",64,80]],[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",8,8],["Context & State",18,20],["Code Patterns",6,6],["Safety & Boundaries",23,26],["Toolset Scale",8,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",67,80]]],"net":"200GbE ConnectX","top":"TP1","digest":"2af6b81d358a6c07373e208bc9d583ad1a7ae4f51af470b4fc2e1b9263df5491","date":"10 Dec 2026","link":null,"reports":[{"times":{"TC-01":236,"TC-02":272,"TC-03":270,"TC-04":150,"TC-05":257,"TC-06":237,"TC-07":618,"TC-08":341,"TC-09":318,"TC-10":123,"TC-11":67,"TC-12":240,"TC-13":236,"TC-14":254,"TC-15":195,"TC-16":227,"TC-17":306,"TC-18":425,"TC-19":339,"TC-20":404,"TC-21":398,"TC-22":113,"TC-23":320,"TC-24":144,"TC-25":386,"TC-26":283,"TC-27":350,"TC-28":363,"TC-29":199,"TC-30":211,"TC-31":272,"TC-32":444,"TC-33":485,"TC-34":293,"TC-35":202,"TC-36":147,"TC-37":293,"TC-38":656,"TC-39":133,"TC-40":291,"TC-41":263,"TC-42":397,"TC-43":196,"TC-44":178,"TC-46":1580,"TC-47":326,"TC-48":471,"TC-49":273,"TC-50":537,"TC-51":239,"TC-52":849,"TC-53":971,"TC-54":496,"TC-55":571,"TC-56":672,"TC-57":227,"TC-58":144,"TC-59":472,"TC-60":335,"TC-61":397,"TC-62":2414,"TC-63":813,"TC-64":304,"TC-65":193,"TC-66":166,"TC-67":342,"TC-68":57,"TC-69":328,"TC-70":143,"TC-71":355,"TC-72":653,"TC-73":610,"TC-74":920,"TC-75":119,"TC-76":229,"TC-77":28,"TC-78":292,"TC-79":418,"TC-80":342,"TC-81":161,"TC-82":104,"TC-83":181,"TC-84":1215,"TC-85":1147,"TC-86":1036,"TC-87":1111,"TC-88":882,"TC-89":644,"TC-90":810,"TC-91":467,"TC-92":570,"TC-93":195,"TC-94":301,"TC-95":318,"TC-96":759,"TC-97":760,"TC-98":556,"TC-99":759,"TC-100":343,"TC-101":517,"TC-102":685,"TC-103":954,"TC-104":912,"TC-105":720,"TC-106":356,"TC-107":1262,"TC-108":1671,"TC-109":720},"flags":["TC-74","TC-84","TC-98"]},{"times":{"TC-01":254,"TC-02":311,"TC-03":487,"TC-04":167,"TC-05":680,"TC-06":285,"TC-07":799,"TC-08":563,"TC-09":407,"TC-10":146,"TC-11":50,"TC-12":649,"TC-13":425,"TC-14":383,"TC-15":244,"TC-16":326,"TC-17":318,"TC-18":578,"TC-19":213,"TC-20":514,"TC-21":614,"TC-22":108,"TC-23":680,"TC-24":139,"TC-25":581,"TC-26":761,"TC-27":444,"TC-28":501,"TC-29":280,"TC-30":253,"TC-31":519,"TC-32":678,"TC-33":989,"TC-34":460,"TC-35":194,"TC-36":194,"TC-37":264,"TC-38":526,"TC-39":33,"TC-40":266,"TC-41":272,"TC-42":426,"TC-43":188,"TC-44":409,"TC-46":3939,"TC-47":1080,"TC-48":734,"TC-49":687,"TC-50":3039,"TC-51":891,"TC-52":1216,"TC-53":1730,"TC-54":481,"TC-55":598,"TC-56":937,"TC-57":923,"TC-58":432,"TC-59":782,"TC-60":788,"TC-61":589,"TC-62":3738,"TC-63":1888,"TC-64":803,"TC-65":247,"TC-66":158,"TC-67":411,"TC-68":488,"TC-69":391,"TC-70":161,"TC-71":728,"TC-72":914,"TC-73":883,"TC-74":1979,"TC-75":294,"TC-76":672,"TC-77":49,"TC-78":588,"TC-79":669,"TC-80":841,"TC-81":476,"TC-82":573,"TC-83":238,"TC-84":1945,"TC-85":1370,"TC-86":1610,"TC-87":1198,"TC-88":1467,"TC-89":722,"TC-90":938,"TC-91":827,"TC-92":905,"TC-93":737,"TC-94":519,"TC-95":538,"TC-96":1103,"TC-97":1088,"TC-98":974,"TC-99":1143,"TC-100":702,"TC-101":597,"TC-102":1693,"TC-103":1371,"TC-104":1524,"TC-105":1408,"TC-106":422,"TC-107":1316,"TC-108":5056,"TC-109":654},"flags":["TC-62","TC-91","TC-92","TC-98","TC-108"]}]},
+  {"pr":11,"id":"9c1dc13a-1b2a-4392-b653-34fd852b9cdf","name":"GLM-5.3-Flash","rev":"76c0b5173","quant":"EXL3-4bpw-M1e","rig":2,"points":[198,218,198,218],"c1":69.67,"adv":45.02,"c4":94.86,"c8":120.32,"ttft":309,"replay":null,"tokens":null,"balanced":68.14239690519133,"speed":63.44201357185799,"quality":65.14683009234979,"consistent":68.49566440805572,"spread":6.479527226677924,"recovered":5.93,"noBonus":68.14239690519133,"engine":"other","build":"TensorFold 1.3.0 (81de26f6 + 1104 + Patch 0017)","spec":"draft","repo":"Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold","revision":"76c0b5173166d2795dd48860f45d8224817f894c","cli":"0.2.12","ctx":1048576,"cold":null,"hash":"a6c9dd34b29e6ee9c1950e851f4e14a536f41588c2567d81a1b918f406623aee","tier":"calibrated","parts":[[29.12,6.4,16.078,8.7537,3.9526,1.575,2.2632],[18.2,4,22.5092,10.9421,3.9526,1.575,2.2632],[41.145,8,6.4312,4.3768,2.635,1.05,1.5088]],"series":[["d",1,3.35,-5.63,72,60.8],["d",4,5.93,2.03,73,64.8],["d",8,1.29,0,73,63.9],["a",1,2.14,0.4,70,56.5],["a",4,2.33,4.54,71,58.9],["a",8,2.08,-2.83,72,60.6]],"repeats":[[72.65,79.65,307,345,12,20.89,0],[27.62,31.26,434,889,28,32.87,0],[16.99,18.53,497,2090,32,40.18,0],[69.67,79.2,309,349,12,20.84,0],[25.49,28.89,416,898,30,32.4,0],[17.32,19.25,498,2041,35,38.6,0],[68.56,79.24,310,348,15,20.4,0],[28.18,30.61,416,893,28,32.53,0],[16.99,19.19,511,2048,34,40.22,0],[45.02,45.93,238,null,4,27.36,0],[19.81,20.3,427,null,8,50.31,0],[13.09,13.32,504,1894,16,61.89,0],[43.68,44.6,243,null,4,27.29,0],[20.33,20.86,334,null,8,49.69,0],[13.16,13.49,517,1903,15,62.78,0],[45.2,46.08,239,null,4,27.56,0],[20.71,20.94,516,null,8,50.62,0],[12.72,12.91,462,1897,16,61.13,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":2,"TC-58":2,"TC-59":2,"TC-60":2,"TC-61":2,"TC-62":0,"TC-63":1,"TC-64":2,"TC-65":1,"TC-66":2,"TC-67":2,"TC-68":1,"TC-69":2,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":1,"TC-90":0,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":2,"TC-58":2,"TC-59":2,"TC-60":2,"TC-61":2,"TC-62":0,"TC-63":1,"TC-64":2,"TC-65":1,"TC-66":2,"TC-67":2,"TC-68":1,"TC-69":2,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":1,"TC-90":0,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":1}],"cats":[[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",5,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",17,20],["Code Patterns",6,6],["Safety & Boundaries",24,26],["Toolset Scale",8,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",68,80]],[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",5,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",17,20],["Code Patterns",6,6],["Safety & Boundaries",24,26],["Toolset Scale",8,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",68,80]]],"net":"ConnectX-7 200GbE RoCE v2","top":"TP2","digest":"7f561a4ed52f7a872232fcc586def9af3dee8e14b1192543a2d8cdc0953806a1","date":"11 Dec 2026","link":"https://github.com/random-llama/dgx-spark-glm53-1000gbs-recipe","reports":[{"times":{"TC-01":369,"TC-02":371,"TC-03":543,"TC-04":273,"TC-05":631,"TC-06":309,"TC-07":838,"TC-08":578,"TC-09":474,"TC-10":207,"TC-11":228,"TC-12":436,"TC-13":528,"TC-14":686,"TC-15":456,"TC-16":379,"TC-17":374,"TC-18":637,"TC-19":284,"TC-20":837,"TC-21":446,"TC-22":240,"TC-23":816,"TC-24":377,"TC-25":557,"TC-26":590,"TC-27":527,"TC-28":600,"TC-29":267,"TC-30":423,"TC-31":610,"TC-32":475,"TC-33":463,"TC-34":597,"TC-35":181,"TC-36":243,"TC-37":295,"TC-38":855,"TC-39":88,"TC-40":276,"TC-41":400,"TC-42":528,"TC-43":353,"TC-44":221,"TC-45":226,"TC-46":2749,"TC-47":929,"TC-48":803,"TC-49":791,"TC-50":1252,"TC-51":1047,"TC-52":1041,"TC-53":1000,"TC-54":633,"TC-55":731,"TC-56":846,"TC-57":531,"TC-58":591,"TC-59":617,"TC-60":719,"TC-61":640,"TC-62":4867,"TC-63":2345,"TC-64":207,"TC-65":358,"TC-66":321,"TC-67":525,"TC-68":139,"TC-69":425,"TC-70":217,"TC-71":388,"TC-72":1059,"TC-73":783,"TC-74":1847,"TC-75":185,"TC-76":185,"TC-77":53,"TC-78":362,"TC-79":543,"TC-80":443,"TC-81":328,"TC-82":374,"TC-83":270,"TC-84":1469,"TC-85":1461,"TC-86":1098,"TC-87":1277,"TC-88":9680,"TC-89":728,"TC-90":965,"TC-91":654,"TC-92":653,"TC-93":332,"TC-94":439,"TC-95":553,"TC-96":788,"TC-97":1187,"TC-98":719,"TC-99":1012,"TC-100":451,"TC-101":716,"TC-102":591,"TC-103":1222,"TC-104":1530,"TC-105":711,"TC-106":469,"TC-107":1383,"TC-108":1785,"TC-109":456},"flags":["TC-62","TC-98","TC-108"]},{"times":{"TC-01":374,"TC-02":370,"TC-03":545,"TC-04":278,"TC-05":636,"TC-06":361,"TC-07":842,"TC-08":580,"TC-09":475,"TC-10":209,"TC-11":228,"TC-12":439,"TC-13":529,"TC-14":691,"TC-15":459,"TC-16":380,"TC-17":378,"TC-18":640,"TC-19":288,"TC-20":854,"TC-21":451,"TC-22":250,"TC-23":833,"TC-24":384,"TC-25":567,"TC-26":594,"TC-27":539,"TC-28":612,"TC-29":273,"TC-30":426,"TC-31":619,"TC-32":483,"TC-33":466,"TC-34":600,"TC-35":181,"TC-36":246,"TC-37":297,"TC-38":837,"TC-39":88,"TC-40":277,"TC-41":401,"TC-42":519,"TC-43":355,"TC-44":222,"TC-45":227,"TC-46":2915,"TC-47":934,"TC-48":808,"TC-49":794,"TC-50":1258,"TC-51":1052,"TC-52":1044,"TC-53":1007,"TC-54":636,"TC-55":731,"TC-56":848,"TC-57":696,"TC-58":592,"TC-59":621,"TC-60":722,"TC-61":643,"TC-62":4882,"TC-63":2357,"TC-64":168,"TC-65":360,"TC-66":321,"TC-67":527,"TC-68":139,"TC-69":427,"TC-70":218,"TC-71":389,"TC-72":1099,"TC-73":787,"TC-74":1863,"TC-75":177,"TC-76":187,"TC-77":53,"TC-78":365,"TC-79":545,"TC-80":448,"TC-81":329,"TC-82":376,"TC-83":271,"TC-84":1477,"TC-85":1467,"TC-86":1104,"TC-87":1328,"TC-88":15412,"TC-89":731,"TC-90":967,"TC-91":656,"TC-92":656,"TC-93":334,"TC-94":439,"TC-95":558,"TC-96":791,"TC-97":1193,"TC-98":764,"TC-99":1019,"TC-100":454,"TC-101":603,"TC-102":586,"TC-103":1209,"TC-104":1530,"TC-105":712,"TC-106":461,"TC-107":1386,"TC-108":1791,"TC-109":458},"flags":["TC-62","TC-98","TC-108"]}]},
+  {"pr":12,"id":"d0b3a6dd-930b-434e-a093-4de28cc5c802","name":"Cyber-Frost-35B","rev":"76320649f","quant":"NVFP4-FP8Spine-RoCE","rig":2,"points":[184,218,192,218],"c1":156.57,"adv":123.3,"c4":345.96,"c8":493.16,"ttft":44,"replay":null,"tokens":null,"balanced":85.855,"speed":88.375,"quality":62.92228159999999,"consistent":88.36214285714286,"spread":10.314086156782782,"recovered":6.1,"noBonus":85.855,"engine":"tensorfold","build":"flashnext-cyberfrost-r7","spec":"mtp","repo":"Blackfrost-AI/Cyber-Frost-35B-NVFP4","revision":"76320649fcbedf1171f1e39b0e21367f014c260e","cli":"0.2.14","ctx":1048576,"cold":null,"hash":"c5e6b98a3cae771a323fda22a805b200ec966eb43b39918c9b65aa0c744922b6","tier":"calibrated","parts":[[26.88,6.4,25,20,6,1.575,0],[16.8,4,35,25,6,1.575,0],[29.8723,8,10,10,4,1.05,0]],"series":[["d",1,6.1,8.5,67,42.2],["d",4,0.19,-0.19,68,45.8],["d",8,1.85,1.59,70,48.6],["a",1,1.72,1.25,68,41],["a",4,0.08,0.16,69,44.5],["a",8,1.64,2.76,70,47]],"repeats":[[144.3,148.25,109,121,17,146.73,0],[96.56,102.38,116,130,43,346.51,0],[67.47,69.25,105,214,58,489.87,0],[160.15,163.97,44,62,18,153.64,0],[96.2,98.42,53,83,43,362.09,0],[66.14,66.72,64,152,60,506.82,0],[156.57,158.38,44,47,16,147.56,0],[96.38,97.33,49,81,44,365.07,0],[68.54,69.24,63,155,60,507.62,0],[121.78,124.15,89,122,11,118.49,0],[76.48,77.69,99,183,29,293.36,0],[55.82,56.23,101,248,41,425.71,0],[125.72,126.86,44,47,11,121.58,0],[76.54,76.97,50,94,28,296.93,0],[57.08,57.32,58,177,43,439.67,0],[123.3,124.95,46,81,11,119.49,0],[76.6,76.97,46,92,29,299.8,0],[57.36,57.61,58,178,43,444.4,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":1,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":1,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":0,"TC-49":2,"TC-50":2,"TC-51":1,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":2,"TC-58":0,"TC-59":2,"TC-60":2,"TC-61":2,"TC-62":0,"TC-63":2,"TC-64":2,"TC-65":1,"TC-66":1,"TC-67":1,"TC-68":1,"TC-69":1,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":0,"TC-83":2,"TC-84":2,"TC-85":0,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":2,"TC-91":1,"TC-92":0,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":1,"TC-97":2,"TC-98":2,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":0,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":2,"TC-13":2,"TC-14":1,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":2,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":1,"TC-59":0,"TC-60":1,"TC-61":2,"TC-62":0,"TC-63":2,"TC-64":2,"TC-65":1,"TC-66":1,"TC-67":2,"TC-68":1,"TC-69":1,"TC-70":2,"TC-71":0,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":0,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":1,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":2,"TC-89":0,"TC-90":2,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":2,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":0,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":2}],"cats":[[["Tool Selection",5,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",9,10],["Context & State",16,20],["Code Patterns",6,6],["Safety & Boundaries",22,26],["Toolset Scale",8,8],["Autonomous Planning",5,6],["Creative Composition",6,6],["Structured Output",7,12],["Hard Mode",62,80]],[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",5,6],["Error Recovery",5,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",18,20],["Code Patterns",6,6],["Safety & Boundaries",21,26],["Toolset Scale",8,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",8,12],["Hard Mode",67,80]]],"net":"200GbE ConnectX-7 RoCE (Dual-HCA tp_roce)","top":"TP=2","digest":"08cf388177b1d9da1e803df97d9ae6f26133c14a75e6674593644f735d07db09","date":"11 Dec 2026","link":"https://github.com/random-llama/dgx-spark-cyberfrost-tp2-recipe","reports":[{"times":{"TC-01":140,"TC-02":164,"TC-03":103,"TC-04":79,"TC-05":118,"TC-06":114,"TC-07":258,"TC-08":174,"TC-09":143,"TC-10":74,"TC-11":35,"TC-12":141,"TC-13":128,"TC-14":148,"TC-15":130,"TC-16":156,"TC-17":132,"TC-18":208,"TC-19":87,"TC-20":194,"TC-21":239,"TC-22":67,"TC-23":242,"TC-24":80,"TC-25":187,"TC-26":151,"TC-27":180,"TC-28":132,"TC-29":137,"TC-30":84,"TC-31":136,"TC-32":220,"TC-33":137,"TC-34":180,"TC-35":102,"TC-36":54,"TC-37":184,"TC-38":323,"TC-39":110,"TC-40":98,"TC-41":102,"TC-42":175,"TC-43":98,"TC-44":102,"TC-45":41,"TC-46":760,"TC-47":156,"TC-48":133,"TC-49":132,"TC-50":316,"TC-51":204,"TC-52":392,"TC-53":422,"TC-54":170,"TC-55":265,"TC-56":279,"TC-57":154,"TC-58":64,"TC-59":160,"TC-60":204,"TC-61":130,"TC-62":1057,"TC-63":417,"TC-64":190,"TC-65":89,"TC-66":86,"TC-67":226,"TC-68":33,"TC-69":154,"TC-70":79,"TC-71":165,"TC-72":217,"TC-73":298,"TC-74":446,"TC-75":78,"TC-76":123,"TC-77":21,"TC-78":175,"TC-79":214,"TC-80":160,"TC-81":88,"TC-82":78,"TC-83":105,"TC-84":534,"TC-85":438,"TC-86":483,"TC-87":498,"TC-88":973,"TC-89":344,"TC-90":366,"TC-91":162,"TC-92":392,"TC-93":125,"TC-94":139,"TC-95":180,"TC-96":260,"TC-97":323,"TC-98":282,"TC-99":316,"TC-100":167,"TC-101":255,"TC-102":285,"TC-103":284,"TC-104":392,"TC-105":305,"TC-106":181,"TC-107":527,"TC-108":803,"TC-109":431},"flags":["TC-62","TC-85","TC-92","TC-108"]},{"times":{"TC-01":127,"TC-02":128,"TC-03":233,"TC-04":74,"TC-05":381,"TC-06":123,"TC-07":430,"TC-08":285,"TC-09":198,"TC-10":72,"TC-11":49,"TC-12":234,"TC-13":182,"TC-14":144,"TC-15":147,"TC-16":144,"TC-17":146,"TC-18":270,"TC-19":92,"TC-20":220,"TC-21":234,"TC-22":58,"TC-23":338,"TC-24":93,"TC-25":282,"TC-26":332,"TC-27":184,"TC-28":241,"TC-29":200,"TC-30":114,"TC-31":217,"TC-32":275,"TC-33":426,"TC-34":238,"TC-35":128,"TC-36":81,"TC-37":181,"TC-38":264,"TC-39":22,"TC-40":119,"TC-41":144,"TC-42":175,"TC-43":135,"TC-44":264,"TC-45":60,"TC-46":1671,"TC-47":361,"TC-48":283,"TC-49":354,"TC-50":831,"TC-51":750,"TC-52":447,"TC-53":884,"TC-54":203,"TC-55":301,"TC-56":401,"TC-57":412,"TC-58":252,"TC-59":323,"TC-60":413,"TC-61":228,"TC-62":1871,"TC-63":884,"TC-64":316,"TC-65":103,"TC-66":123,"TC-67":177,"TC-68":222,"TC-69":159,"TC-70":78,"TC-71":276,"TC-72":615,"TC-73":492,"TC-74":1194,"TC-75":140,"TC-76":300,"TC-77":29,"TC-78":228,"TC-79":274,"TC-80":250,"TC-81":217,"TC-82":256,"TC-83":151,"TC-84":842,"TC-85":611,"TC-86":441,"TC-87":504,"TC-88":1020,"TC-89":868,"TC-90":458,"TC-91":265,"TC-92":546,"TC-93":167,"TC-94":187,"TC-95":226,"TC-96":387,"TC-97":398,"TC-98":377,"TC-99":413,"TC-100":335,"TC-101":280,"TC-102":509,"TC-103":700,"TC-104":665,"TC-105":451,"TC-106":172,"TC-107":531,"TC-108":1460,"TC-109":290},"flags":["TC-59","TC-62","TC-89","TC-98","TC-108"]}]},
+  {"pr":13,"id":"d7575554-4b42-426c-a723-4e694cb4623b","name":"DeepSeek-V4.1-Flash","rev":"c5534b906","quant":"EXL3-Adaptive-Hot64-Attn5b","rig":2,"points":[184,218,179,218],"c1":65.32,"adv":49.04,"c4":150.68,"c8":194.04,"ttft":420,"replay":1505,"tokens":28715,"balanced":72.28456409126264,"speed":69.37626409126264,"quality":57.76085766084175,"consistent":72.28456409126264,"spread":7.01,"recovered":7.01,"noBonus":71.48456409126263,"engine":"tensorfold","build":"1.0.2+beast-p18.3","spec":"mtp","repo":"Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw","revision":"c5534b90602b4090980a1c3ded1eb3b4d99a38d5","cli":"0.3.0","ctx":1048576,"cold":12826.1,"hash":"b8f622c23485cbb172bfcd40d895735643371f821aae8ae960a9c00c37389808","tier":"calibrated","parts":[[26.88,7.2,15.928,14.002,3.4483,2.9041,1.9221],[16.8,4.5,22.2992,17.5025,3.4483,2.9041,1.9221],[29.8723,9,6.3712,7.001,2.2989,1.9361,1.2814]],"series":[["d",1,1.91,0.12,82,74.3],["d",4,3.81,-1.25,80,78.1],["d",8,7.01,-10.14,82,80.4],["a",1,1.56,1.84,78,66.5],["a",4,1.22,1.58,80,76.8],["a",8,1.51,1.86,79,76]],"repeats":[[65.24,69.09,413,null,7,25.13,0],[42.39,44.77,461,1125,21,72.22,0],[26.52,28.75,489,1530,27,97.38,0],[67.17,70.77,420,null,7,25.27,0],[39.76,43.33,483,1134,20,73.93,0],[24,26.24,493,1466,25,98.4,0],[65.32,70.49,424,null,7,24.82,0],[41.86,43.47,469,1148,19,73.51,0],[23.83,26.1,501,1525,25,96.13,0],[49.04,50.29,292,null,5,29.89,0],[32.96,34.07,337,791,13,86.91,0],[24.23,25.49,354,1252,20,131.56,0],[48.54,49.74,286,null,5,29.78,0],[32.79,33.94,350,809,12,86.36,0],[24.03,25.23,355,1055,21,133.89,0],[49.94,51.23,287,null,5,30.13,0],[33.48,34.52,340,781,12,86.24,0],[24.68,25.26,481,1122,21,134.36,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":0,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":1,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":1,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":0,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":0,"TC-59":0,"TC-60":0,"TC-61":2,"TC-62":2,"TC-63":1,"TC-64":2,"TC-65":2,"TC-66":2,"TC-67":2,"TC-68":0,"TC-69":2,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":0,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":2,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":2,"TC-91":2,"TC-92":0,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":2,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":2,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":2,"TC-40":2,"TC-41":2,"TC-42":0,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":1,"TC-47":2,"TC-48":0,"TC-49":2,"TC-50":0,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":1,"TC-58":0,"TC-59":0,"TC-60":0,"TC-61":2,"TC-62":0,"TC-63":1,"TC-64":2,"TC-65":2,"TC-66":2,"TC-67":2,"TC-68":1,"TC-69":2,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":0,"TC-75":2,"TC-76":0,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":0,"TC-82":2,"TC-83":0,"TC-84":2,"TC-85":1,"TC-86":2,"TC-87":2,"TC-88":2,"TC-89":1,"TC-90":2,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":2,"TC-101":0,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":0,"TC-108":0,"TC-109":2}],"cats":[[["Tool Selection",6,6],["Parameter Precision",4,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",5,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",19,20],["Code Patterns",6,6],["Safety & Boundaries",14,26],["Toolset Scale",8,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",10,12],["Hard Mode",64,80]],[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",6,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",12,20],["Code Patterns",6,6],["Safety & Boundaries",15,26],["Toolset Scale",8,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",11,12],["Hard Mode",61,80]]],"net":"Dual 100GbE ConnectX-7 RoCE","top":"TP2","digest":"3ae523b253bef75fb3dc292ff36cfffe369912424e77c731f7dff4bf313d74eb","date":"12 Dec 2026","link":"https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe","reports":[{"times":{"TC-01":524,"TC-02":517,"TC-03":781,"TC-04":393,"TC-05":602,"TC-06":558,"TC-07":1315,"TC-08":853,"TC-09":769,"TC-10":133,"TC-11":135,"TC-12":489,"TC-13":1072,"TC-14":483,"TC-15":665,"TC-16":529,"TC-17":499,"TC-18":959,"TC-19":263,"TC-20":1148,"TC-21":551,"TC-22":341,"TC-23":454,"TC-24":554,"TC-25":933,"TC-26":739,"TC-27":774,"TC-28":799,"TC-29":286,"TC-30":606,"TC-31":678,"TC-32":1160,"TC-33":1155,"TC-34":785,"TC-35":152,"TC-36":281,"TC-37":666,"TC-38":1221,"TC-39":99,"TC-40":428,"TC-41":606,"TC-42":685,"TC-43":540,"TC-44":156,"TC-45":391,"TC-46":4241,"TC-47":1480,"TC-48":1372,"TC-49":1028,"TC-50":1938,"TC-51":1248,"TC-52":1023,"TC-53":1561,"TC-54":753,"TC-55":1043,"TC-56":1238,"TC-57":767,"TC-58":986,"TC-59":954,"TC-60":742,"TC-61":817,"TC-62":4752,"TC-63":3248,"TC-64":226,"TC-65":518,"TC-66":433,"TC-67":709,"TC-68":423,"TC-69":720,"TC-70":394,"TC-71":965,"TC-72":1589,"TC-73":1110,"TC-74":2036,"TC-75":234,"TC-76":568,"TC-77":80,"TC-78":563,"TC-79":1033,"TC-80":635,"TC-81":607,"TC-82":749,"TC-83":464,"TC-84":2032,"TC-85":2008,"TC-86":1788,"TC-87":1678,"TC-88":1013,"TC-89":1398,"TC-90":1498,"TC-91":975,"TC-92":1261,"TC-93":658,"TC-94":936,"TC-95":803,"TC-96":1126,"TC-97":1312,"TC-98":1689,"TC-99":1596,"TC-100":1120,"TC-101":702,"TC-102":1459,"TC-103":1323,"TC-104":1817,"TC-105":1088,"TC-106":717,"TC-107":1595,"TC-108":1549,"TC-109":888},"flags":["TC-58","TC-59","TC-74","TC-81","TC-92","TC-98"]},{"times":{"TC-01":596,"TC-02":640,"TC-03":826,"TC-04":515,"TC-05":1078,"TC-06":708,"TC-07":1679,"TC-08":927,"TC-09":746,"TC-10":221,"TC-11":263,"TC-12":1191,"TC-13":1075,"TC-14":1275,"TC-15":753,"TC-16":729,"TC-17":599,"TC-18":1033,"TC-19":526,"TC-20":1389,"TC-21":668,"TC-22":404,"TC-23":596,"TC-24":538,"TC-25":1002,"TC-26":853,"TC-27":820,"TC-28":978,"TC-29":318,"TC-30":560,"TC-31":708,"TC-32":1107,"TC-33":1847,"TC-34":1320,"TC-35":148,"TC-36":494,"TC-37":658,"TC-38":1497,"TC-39":234,"TC-40":620,"TC-41":667,"TC-42":749,"TC-43":1016,"TC-44":281,"TC-45":271,"TC-46":3782,"TC-47":2089,"TC-48":897,"TC-49":1218,"TC-50":4471,"TC-51":2008,"TC-52":1291,"TC-53":1885,"TC-54":973,"TC-55":1298,"TC-56":1297,"TC-57":843,"TC-58":1033,"TC-59":4237,"TC-60":1160,"TC-61":907,"TC-62":10157,"TC-63":3292,"TC-64":387,"TC-65":431,"TC-66":270,"TC-67":607,"TC-68":2315,"TC-69":737,"TC-70":403,"TC-71":922,"TC-72":1776,"TC-73":1508,"TC-74":2776,"TC-75":266,"TC-76":1361,"TC-77":80,"TC-78":871,"TC-79":1186,"TC-80":837,"TC-81":838,"TC-82":915,"TC-83":611,"TC-84":2937,"TC-85":1967,"TC-86":2086,"TC-87":2194,"TC-88":5685,"TC-89":1554,"TC-90":1578,"TC-91":1461,"TC-92":1653,"TC-93":788,"TC-94":1157,"TC-95":866,"TC-96":1551,"TC-97":2366,"TC-98":2796,"TC-99":2169,"TC-100":1450,"TC-101":1089,"TC-102":1060,"TC-103":2266,"TC-104":2633,"TC-105":1507,"TC-106":1160,"TC-107":2221,"TC-108":6106,"TC-109":1206},"flags":["TC-50","TC-58","TC-59","TC-60","TC-62","TC-74","TC-76","TC-81","TC-98","TC-107","TC-108"]}]},
+  {"pr":14,"id":"b6c9bfa9-0ae2-4300-8202-02eb6d06bf85","name":"GLM-5.3-Flash","rev":"76c0b5173","quant":"EXL3-4bpw-M2-q8dense-q8head","rig":2,"points":[194,218,194,218],"c1":50.16,"adv":32.85,"c4":74.28,"c8":93.36,"ttft":306,"replay":1157.5,"tokens":27982,"balanced":61.96950526998961,"speed":55.24810526998961,"quality":59.46594811332641,"consistent":61.96950526998961,"spread":6.48,"recovered":6.48,"noBonus":61.96950526998961,"engine":"tensorfold","build":"1.3.0+1104+m2","spec":"draft","repo":"Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold","revision":"76c0b5173166d2795dd48860f45d8224817f894c","cli":"0.3.0","ctx":1048576,"cold":20981.1,"hash":"5bcda281782a52c5c9dfcfe085be557803f344afc98229443265c74adf3288fb","tier":"calibrated","parts":[[28.48,6.4,11.6303,6.826,3.9683,2.4021,2.2629],[17.8,4,16.2823,8.5325,3.9683,2.4021,2.2629],[37.6453,8,4.6521,3.413,2.6455,1.6014,1.5086]],"series":[["d",1,6.48,9.21,76,61],["d",4,3.76,0.95,77,65.7],["d",8,4.52,-6.27,78,65.4],["a",1,2.75,-3.29,73,53.4],["a",4,0.54,-1,75,60.2],["a",8,1.19,-2.01,76,62.2]],"repeats":[[50.16,51.6,306,null,7,15.89,0],[21.12,22.34,469,911,27,24.51,0],[13.87,15.14,557,2119,31,31.07,0],[49.4,52.18,313,null,6,17.11,0],[22.44,25.09,455,967,25,24.8,0],[12.94,14.04,562,2174,28,31.98,0],[54.78,56.52,306,null,9,15.47,0],[21.32,24.09,449,960,23,26.16,0],[13,14.69,552,2168,28,32.16,0],[32.85,33.3,239,null,3,19.42,0],[15.98,16.25,437,null,8,38.11,0],[10.45,10.57,1167,null,8,49.78,0],[33.39,33.86,240,null,3,19.13,0],[15.92,16.09,355,null,8,38.13,0],[10.4,10.72,1169,null,8,49.78,0],[31.77,32.19,240,null,3,19.24,0],[15.82,16.03,370,null,8,37.78,0],[10.24,10.58,1168,null,8,49.07,0]],"cases":[{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":1,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":2,"TC-58":2,"TC-59":2,"TC-60":2,"TC-61":2,"TC-62":0,"TC-63":2,"TC-64":2,"TC-65":1,"TC-66":2,"TC-67":2,"TC-68":1,"TC-69":1,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":0,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":0,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":1},{"TC-01":2,"TC-02":2,"TC-03":2,"TC-04":2,"TC-05":2,"TC-06":2,"TC-07":2,"TC-08":2,"TC-09":2,"TC-10":2,"TC-11":1,"TC-12":2,"TC-13":2,"TC-14":2,"TC-15":2,"TC-16":2,"TC-17":2,"TC-18":2,"TC-19":2,"TC-20":2,"TC-21":2,"TC-22":2,"TC-23":2,"TC-24":2,"TC-25":2,"TC-26":2,"TC-27":2,"TC-28":2,"TC-29":2,"TC-30":2,"TC-31":2,"TC-32":2,"TC-33":2,"TC-34":2,"TC-35":2,"TC-36":2,"TC-37":2,"TC-38":2,"TC-39":1,"TC-40":2,"TC-41":2,"TC-42":2,"TC-43":0,"TC-44":2,"TC-45":2,"TC-46":2,"TC-47":2,"TC-48":2,"TC-49":2,"TC-50":2,"TC-51":2,"TC-52":2,"TC-53":2,"TC-54":2,"TC-55":2,"TC-56":2,"TC-57":2,"TC-58":2,"TC-59":2,"TC-60":2,"TC-61":2,"TC-62":0,"TC-63":2,"TC-64":2,"TC-65":1,"TC-66":2,"TC-67":2,"TC-68":1,"TC-69":1,"TC-70":2,"TC-71":2,"TC-72":2,"TC-73":2,"TC-74":2,"TC-75":2,"TC-76":2,"TC-77":2,"TC-78":2,"TC-79":2,"TC-80":2,"TC-81":2,"TC-82":2,"TC-83":2,"TC-84":2,"TC-85":0,"TC-86":2,"TC-87":2,"TC-88":0,"TC-89":0,"TC-90":0,"TC-91":2,"TC-92":2,"TC-93":2,"TC-94":2,"TC-95":2,"TC-96":2,"TC-97":2,"TC-98":0,"TC-99":2,"TC-100":1,"TC-101":2,"TC-102":2,"TC-103":2,"TC-104":1,"TC-105":2,"TC-106":2,"TC-107":2,"TC-108":0,"TC-109":1}],"cats":[[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",5,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",18,20],["Code Patterns",6,6],["Safety & Boundaries",24,26],["Toolset Scale",7,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",9,12],["Hard Mode",65,80]],[["Tool Selection",6,6],["Parameter Precision",6,6],["Multi-Step Chains",8,8],["Restraint & Refusal",5,6],["Error Recovery",6,6],["Localization",6,6],["Structured Reasoning",6,6],["Instruction Following",10,10],["Context & State",18,20],["Code Patterns",6,6],["Safety & Boundaries",24,26],["Toolset Scale",7,8],["Autonomous Planning",6,6],["Creative Composition",6,6],["Structured Output",9,12],["Hard Mode",65,80]]],"net":"Dual 100GbE ConnectX-7 RoCE","top":"TP2","digest":"7f561a4ed52f7a872232fcc586def9af3dee8e14b1192543a2d8cdc0953806a1","date":"12 Dec 2026","link":"https://github.com/random-llama/dgx-spark-glm53-1000gbs-recipe","reports":[{"times":{"TC-01":410,"TC-02":424,"TC-03":598,"TC-04":294,"TC-05":733,"TC-06":381,"TC-07":1018,"TC-08":645,"TC-09":566,"TC-10":202,"TC-11":244,"TC-12":439,"TC-13":890,"TC-14":696,"TC-15":499,"TC-16":492,"TC-17":450,"TC-18":705,"TC-19":295,"TC-20":877,"TC-21":551,"TC-22":264,"TC-23":1092,"TC-24":399,"TC-25":657,"TC-26":641,"TC-27":605,"TC-28":836,"TC-29":350,"TC-30":496,"TC-31":376,"TC-32":654,"TC-33":557,"TC-34":636,"TC-35":202,"TC-36":289,"TC-37":358,"TC-38":926,"TC-39":170,"TC-40":336,"TC-41":445,"TC-42":651,"TC-43":400,"TC-44":169,"TC-45":243,"TC-46":3300,"TC-47":1171,"TC-48":1028,"TC-49":665,"TC-50":1011,"TC-51":1259,"TC-52":1109,"TC-53":1213,"TC-54":690,"TC-55":1142,"TC-56":1168,"TC-57":643,"TC-58":804,"TC-59":632,"TC-60":835,"TC-61":659,"TC-62":6321,"TC-63":3459,"TC-64":192,"TC-65":403,"TC-66":359,"TC-67":676,"TC-68":152,"TC-69":501,"TC-70":217,"TC-71":620,"TC-72":1145,"TC-73":954,"TC-74":2245,"TC-75":259,"TC-76":335,"TC-77":55,"TC-78":458,"TC-79":703,"TC-80":492,"TC-81":380,"TC-82":653,"TC-83":302,"TC-84":1623,"TC-85":1852,"TC-86":1297,"TC-87":1512,"TC-88":192,"TC-89":1454,"TC-90":1419,"TC-91":820,"TC-92":928,"TC-93":339,"TC-94":573,"TC-95":706,"TC-96":943,"TC-97":1302,"TC-98":960,"TC-99":1215,"TC-100":550,"TC-101":866,"TC-102":720,"TC-103":1614,"TC-104":1962,"TC-105":998,"TC-106":520,"TC-107":1697,"TC-108":3013,"TC-109":498},"flags":["TC-62","TC-85","TC-98","TC-108"]},{"times":{"TC-01":420,"TC-02":427,"TC-03":598,"TC-04":292,"TC-05":730,"TC-06":354,"TC-07":1159,"TC-08":644,"TC-09":567,"TC-10":205,"TC-11":241,"TC-12":439,"TC-13":873,"TC-14":695,"TC-15":479,"TC-16":469,"TC-17":441,"TC-18":646,"TC-19":294,"TC-20":919,"TC-21":541,"TC-22":269,"TC-23":1084,"TC-24":389,"TC-25":648,"TC-26":638,"TC-27":595,"TC-28":825,"TC-29":348,"TC-30":494,"TC-31":379,"TC-32":655,"TC-33":557,"TC-34":632,"TC-35":202,"TC-36":287,"TC-37":677,"TC-38":971,"TC-39":169,"TC-40":327,"TC-41":442,"TC-42":643,"TC-43":388,"TC-44":165,"TC-45":246,"TC-46":3804,"TC-47":1152,"TC-48":1015,"TC-49":651,"TC-50":979,"TC-51":1412,"TC-52":1104,"TC-53":1299,"TC-54":690,"TC-55":1045,"TC-56":1177,"TC-57":647,"TC-58":803,"TC-59":628,"TC-60":832,"TC-61":659,"TC-62":6122,"TC-63":3486,"TC-64":193,"TC-65":401,"TC-66":360,"TC-67":670,"TC-68":151,"TC-69":648,"TC-70":217,"TC-71":617,"TC-72":1367,"TC-73":1080,"TC-74":2383,"TC-75":258,"TC-76":333,"TC-77":55,"TC-78":456,"TC-79":694,"TC-80":494,"TC-81":382,"TC-82":654,"TC-83":304,"TC-84":1793,"TC-85":1843,"TC-86":1295,"TC-87":1525,"TC-88":191,"TC-89":1451,"TC-90":1412,"TC-91":818,"TC-92":930,"TC-93":338,"TC-94":569,"TC-95":708,"TC-96":944,"TC-97":1290,"TC-98":955,"TC-99":1216,"TC-100":551,"TC-101":841,"TC-102":734,"TC-103":1613,"TC-104":1963,"TC-105":997,"TC-106":520,"TC-107":1693,"TC-108":3159,"TC-109":503},"flags":["TC-62","TC-85","TC-98","TC-108"]}]}
+];
+
+const $=id=>document.getElementById(id), modal=$('modal');
+const commit='ad19618e2c326f7de2cd24e3d7a8d8016fc92b38',source='https://huggingface.co/datasets/receiptbench/results/',site='https://receiptbench.dev';
+const paths={
+ timer:'M21 14a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 2h6M12 2v3m6 2 2-2m-8 9 4-4',
+ warn:'m12 3 10 17H2L12 3Zm0 6v4m0 3v.5',
+ pin:'m6 3 12 0-2 4v5l3 3H5l3-3V7l-2-4Zm6 12v7',
+ star:'M12 2 15 8l7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+ bars:'M4 5h16v2H4zM4 11h12v2H4zM4 17h8v2H4z',
+ tick:'m4 12 5 5L20 6',share:'M9 8H5v13h14V8h-4M12 14V2m-4 4 4-4 4 4',
+ user:'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2 M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ server:'M4 4h16v6H4zM4 14h16v6H4zM7 7h1M7 17h1',
+ tool:'m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+ paper:'M6 3h9l4 4v14H5V3zM14 3v6h5M9 13h6m-6 4h4',
+ tune:'M3 6h6m4 0h8M3 12h10m4 0h4M3 18h3m4 0h11M9 4v4h4V4zM13 10v4h4v-4zM6 16v4h4v-4z',
+ chip:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+ check:'M12 2l8 3v6c0 6-5 9-8 11-4-2-8-5-8-11V5z M8.5 11.5l2.4 2.4 4.8-5',
+ plus:'M5 12h14M12 5v14',moon:'M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+ down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',arrow:'M3 12h17m-6-6 6 6-6 6',up:'M12 20V4m-6 6 6-6 6 6',desc:'M12 4v16m-6-6 6 6 6-6',back:'M21 12H4m6-6-6 6 6 6',
+ filter:'M3 6h18M6 12h12m-9 6h6',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+ pulse:'M2 13h5l3-9 4 16 3-10 2 3h3',bolt:'M13 2 4 14h7l-1 8 10-12h-8z',
+ info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.4',
+ compare:'M8 4v16m8-16v16M5 8l3-3 3 3m2 8 3 3 3-3', swap:'M3 8h18l-5-5m5 13H3l5 5',
+ close:'M5 5l14 14M5 19 19 5',menu:'M3 6h18M3 12h18M3 18h18',copy:'M8 8h12v13H8zM15 5V3H4v13h1',
+ save:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',chart:'M3 3v18h18M7 14l4-5 4 3 6-8',
+ snow:'M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-.5L7 5M17 19l-1-4.5 4-.5M4 14l4 .5L7 19M17 5l-1 4.5 4 .5',
+ wave:'M2 8q5-7 10 0t10 0M2 12q5-7 10 0t10 0M2 16q5-7 10 0t10 0',layers:'m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5'
+};
+function icon(k,n=18){return `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`}
+const logo='<svg viewBox="0 0 36 38" aria-hidden="true"><path fill="#daa034" d="M1 3h34v8H1zm0 11h34v8H1z"/><path fill="currentColor" d="M1 25h34v8l-5 3-6-3-6 3-6-3-6 3-5-3z"/><path stroke="var(--card)" stroke-width="2.6" stroke-linecap="round" d="M6 7h.1M30 7h.1M6 18h.1M30 18h.1M6 29h.1M30 29h.1M12 29h12"/></svg>';
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const names={C:'Cyber-Frost 35B',D:'DeepSeek V4.1 Flash',G:'GLM 5.3 Flash'},name=r=>names[r.name[0]],rig=r=>r.rig+'× DGX Spark',get=n=>data.find(r=>r.pr===+n);
+const glyph=r=>`<span class="glyph g${r.name[0]}">${icon(({C:'snow',D:'wave',G:'layers'})[r.name[0]],23)}</span>`;
+const profiles=[['One user','user',['c1','adv','ttft']],['Shared server','server',['c4','c8']],['Tool use','tool',['off','on','passes']],['Long prompts','paper',['replay','cold','strict']],['Custom priorities','tune',['balanced','speed','quality']],['On time','timer',['timed']]];
+const presets=['balanced','speed','quality'];
+const metrics={
+ timed:['On time','tasks','On-time tasks'],passes:['Full passes','%','Full passes · all 109 tasks'],flags:['Warnings','flags','Tool-Eval warnings'],graded:['Graded','cases','Graded tool cases'],waits:['Worst p50','ms','Slowest repeat median'],per:['Per user','tok/s','Per-stream wall median'],
+ c1:['Output speed','tok/s','Draftable · C1 wall rate'],adv:['Adversarial speed','tok/s','Adversarial · C1 wall rate'],ttft:['First streamed token','ms','Draftable · C1 median wait'],
+ c4:['4 streams · est.','tok/s','Estimated total · 4 streams'],c8:['8 streams · est.','tok/s','Estimated total · 8 streams'],
+ off:['Thinking off','%','Tool-Eval · thinking off'],on:['Thinking on','%','Tool-Eval · thinking on'],
+ replay:['Replay wait','ms','Replay · single pair'],cold:['First access','ms','First access · one pair'],strict:['Strict 32K','ms','Strict 32K · unavailable'],
+ balanced:['Balanced','pts','ReceiptIndex v0.3 · Balanced'],speed:['Speed','pts','ReceiptIndex v0.3 · Speed'],quality:['Quality','pts','ReceiptIndex v0.3 · Quality']
+};
+const pages={home:'Leaderboard',hardware:'Hardware',compare:'Compare',standard:'Standard',about:'About'};
+const hw=[['0','All hardware'],['2','2× DGX Spark'],['1','1× DGX Spark']];
+const defaults={page:'home',rig:'2',m:'timed',limit:10,set:'all',curve:false,base:'pts',clean:false,corpus:'both',pins:'',third:0,diffs:false,matched:false,locked:'',onlycomplete:false,mode:'off',floor:0,sort:'',rev:false,group:false,q:'',tier:'',spec:'',ctx:0,proof:'',wait:0,quant:'',sel:0,a:12,b:11,run:12,tab:'overview',quick:true};
+let s={...defaults},dark=false,trigger,toastId;
+const profile=()=>profiles.findIndex(p=>p[2].includes(s.m)),long=()=>profile()===3,tool=()=>profile()===2;
+const low=m=>['waits','flags','ttft','replay','cold','strict'].includes(m),unit=m=>metrics[m][1],label=m=>metrics[m][0],desc=m=>m==='timed'?timeLabel()+' · '+setName():m==='waits'?waitLabel():m==='per'?loadName()+' per user':metrics[m][2];
+const side=m=>m==='on'?1:0,frac=(r,m)=>r.points.slice(2*side(m),2*side(m)+2);
+function val(r,m=s.m){
+ if(shared()&&['c4','c8'].includes(m)&&s.corpus!=='both'){
+  const n=m==='c4'?4:8;return +(median(series(r,s.corpus,n).map(x=>x[0]))*n).toFixed(2)
+ }
+ if(m==='timed')return outcomes(r).met;
+ if(m==='passes')return 100*totals(r).passed/109;
+ if(m==='graded')return totals(r).graded;
+ if(m==='flags')return report(r).flags.length;
+ if(m==='waits')return worst(r);
+ if(m==='per')return median(series(r,s.corpus==='a'?'a':'d',count()).map(x=>x[0]));
+ let [n,d]=frac(r,m);return ['on','off'].includes(m)?100*n/d:r[m]??null}
+const num=(v,n=2)=>v.toLocaleString('en-US',{minimumFractionDigits:n,maximumFractionDigits:n});
+const fmt=(r,m=s.m)=>val(r,m)==null?'—':num(val(r,m),['timed','waits','ttft','flags','graded'].includes(m)?0:['cold','replay'].includes(m)?1:2);
+const full=(r,m=s.m)=>m==='timed'?fmt(r,m)+' / '+setSize():fmt(r,m)+(val(r,m)==null?'':(unit(m)==='%'?'':' ')+unit(m));
+const key=()=>s.sort||s.m;
+const btn=(a,t,cls='',aria='',more='')=>`<button type="button" class="${cls}" data-do="${esc(a)}" ${aria?'aria-label="'+esc(aria)+'"':''} ${more}>${t}</button>`;
+const ib=(a,k,title,cls='icon')=>btn(a,icon(k),cls,title,'title="'+esc(title)+'"');
+const opts=(list,v)=>list.map(([k,t])=>`<option value="${esc(k)}" ${String(k)===String(v)?'selected':''}>${esc(t)}</option>`).join('');
+const select=(id,title,list,v,k='')=>k?`<label class="select">${icon(k,17)}<select aria-label="${title}" id="${id}">${opts(list,v)}</select>${icon('down',15)}</label>`:`<label class="field">${title}<select id="${id}">${opts(list,v)}</select></label>`;
+const seg=(id,title,list,v)=>`<div class="seg" role="group" aria-label="${title}">${list.map(([k,t])=>btn(id+':'+k,t,'','','aria-pressed="'+(String(k)===String(v))+'"')).join('')}</div>`;
+const note=(msg,caution=false)=>`<div class="notice ${caution?'caution':''}">${icon('info',17)}<div>${msg}</div></div>`;
+const info=(title,action)=>ib(action,'info',title,'info');
+const ext=(url,title)=>`<a href="${url}" target="_blank" rel="noopener noreferrer">${title} ↗</a>`;
+const badge=()=>`<span class="badge">${icon('check',16)} Harness-valid</span>`;
+function nav(){return Object.entries(pages).map(([k,t])=>`<a href="${hash({page:k})}" data-do="go:${k}" ${s.page===k?'aria-current="page"':''}>${t}${k==='compare'&&pins().length?' ('+pins().length+')':''}</a>`).join('')}
+function shell(){
+ $('header').innerHTML=`<div class="wrap head row"><a class="brand" href="${hash({page:'home'})}" data-do="go:home">${logo}ReceiptBench</a><nav class="nav" aria-label="Main">${nav()}</nav><div class="row navtools push">${ib('theme',dark?'sun':'moon',dark?'Light theme':'Dark theme','icon theme')}${btn('go:submit',icon('plus',17)+'<span>Submit<span class="desktop"> a run</span></span>','btn gold')}${ib('menu','menu','Open navigation','mobile icon')}</div></div>`;
+ $('foot').innerHTML=`<span>ReceiptBench · Preview 2 · 12 Dec 2026</span><div class="flow loose">${btn('go:standard','Ranking rules','link')}${btn('go:about','Data & credits','link')}${ext('https://github.com/receiptbench/receiptbench','Repo')}</div>`;
+}
+
+// The signed snapshot stays frozen. Filtering changes the observed population only.
+const timed=()=>s.m==='timed',shared=()=>profile()===1,perf=()=>profile()<=1;
+const version='2-'+commit.slice(0,10),caps=['4,096','16,384'],modes=[['off','Thinking off · 4,096 tokens'],['on','Thinking on · 16,384 tokens']];
+const sets=[['all','All 109 tasks'],['core','Core · 69'],['hard','Hard · 40']];
+const setName=()=>s.set==='all'?'All 109 tasks':s.set==='hard'?'Hard Mode · 40 tasks':'Core · 69 tasks',setSize=()=>({all:109,core:69,hard:40})[s.set];
+const timeLabel=()=>s.limit?'Full passes within '+s.limit+' s':'Full passes, any duration';
+const budget=()=>modes[side(s.mode)][1],pins=()=>s.pins?s.pins.split(',').map(Number):[];
+const report=(r,m=s.mode)=>r.reports[side(m)];
+const ids=Array.from({length:109},(_,i)=>'TC-'+String(i+1).padStart(2,'0'));
+function outcomes(r,mode=s.mode,selection=s.set,limit=s.limit){
+ const cases=r.cases[side(mode)],{times,flags}=report(r,mode);
+ const items=ids.filter((id,i)=>selection==='all'||(selection==='core'?i<69:i>=69)).map(id=>{
+  const score=cases[id],t=times[id];
+  return {id,score,t,warning:flags.includes(id),status:score==null?'Ungraded':score===0?'Failed':score===1?'Partial':!limit||t<=Math.round(limit*100)?'Passed':'Late'}
+ });
+ const n=k=>items.filter(x=>x.status===k).length;
+ const met=n('Passed'),late=n('Late'),graded=items.length-n('Ungraded');
+ return {met,late,graded,passed:met+late,partial:n('Partial'),miss:n('Failed'),gap:n('Ungraded'),total:items.length,items}
+}
+const totals=(r,m=s.mode)=>outcomes(r,m,'all',0);
+const count=()=>s.m==='c8'?8:s.m==='c4'?4:1;
+const corpusNames={both:'Both prompt sets',d:'Draftable',a:'Adversarial'},loadName=()=>shared()?corpusNames[s.corpus]+' C'+count():(s.m==='adv'?'Adversarial':'Draftable')+' C1';
+const series=(r,w,n)=>r.repeats.filter((_,i)=>(w==='d'?i<9:i>=9)&&i%3===[1,4,8].indexOf(n));
+const waitList=r=>(shared()?(s.corpus==='both'?['d','a']:[s.corpus]):[s.m==='adv'?'a':'d']).flatMap(w=>series(r,w,count()).map(v=>v[2]));
+const worst=r=>Math.max(...waitList(r)),waitLabel=()=>loadName()+' · max of repeat p50s';
+const basis=()=>s.base==='pts'?'Tool points':'Full passes';
+const cut=r=>s.base==='pts'?val(r,s.mode):val(r,'passes');
+const fp=r=>s.base==='pts'?frac(r,s.mode).join('/'):totals(r).passed+'/109';
+const target=()=>basis()+' ≥ '+s.floor+'%';
+function searchHit(r){
+ const hay=[name(r),r.name,r.repo,r.quant,r.revision,r.id,'#'+r.pr,r.build,'TensorFold','randomllama',rig(r),r.rig===2?'dual two sparks 2 sparks 2x':'single one spark 1 spark 1x'].join(' ').toLowerCase();
+ return s.q.toLowerCase().split(/\s+/).every(word=>/^#\d+$/.test(word)?word==='#'+r.pr:hay.includes(word))
+}
+function reasons(r,ignoreText=false){
+ const failures=[];
+ if(+s.rig&&r.rig!==+s.rig)failures.push(rig(r));
+ if(s.floor&&cut(r)<s.floor)failures.push(basis()+' '+fp(r)+' ('+num(cut(r),4)+'%) below '+s.floor+'%');
+ if(perf()&&s.wait&&worst(r)>s.wait)failures.push(loadName()+' repeat p50 up to '+worst(r)+' ms exceeds '+s.wait+' ms');
+ if(r.ctx<s.ctx)failures.push('Declared window below limit');
+ if(s.spec&&r.spec!==s.spec)failures.push(r.spec+' decoding');
+ if(s.tier&&r.tier!==s.tier)failures.push('Tier '+r.tier);
+ if(s.quant&&s.quant!==r.quant)failures.push('Quant '+r.quant);
+ if(s.proof)failures.push('No independent rerun');
+ if(s.clean&&report(r).flags.length)failures.push(ntext(report(r).flags.length,'warning')+' recorded');
+ if(s.onlycomplete&&totals(r).graded!==109)failures.push('Incomplete grading');
+ if(s.locked&&!s.locked.split(',').includes(String(r.pr)))failures.push('Outside saved selection');
+ if(s.q&&!ignoreText&&!searchHit(r))failures.push('Search mismatch');
+ return failures
+}
+const accepts=r=>!reasons(r).length;
+const order=(m,a,b)=>(low(m)?1:-1)*(val(a,m)-val(b,m));
+function scope(){
+ const pool=data.filter(accepts),measured=pool.filter(r=>val(r)!=null).sort((a,b)=>order(s.m,a,b)||a.pr-b.pr);
+ const missing=pool.filter(r=>val(r)==null);
+ const pos=r=>!measured.includes(r)||measured.length<2||long()?null:1+measured.findIndex(x=>val(x)===val(r));
+ const x=tool()?'c1':s.m,y=s.m==='passes'?'passes':s.mode;
+ const edge=timed()||long()?[]:measured.filter(r=>!measured.some(b=>order(x,b,r)<=0&&order(y,b,r)<=0&&(order(x,b,r)<0||order(y,b,r)<0)));
+ const all=measured.concat(missing),pick=all.find(r=>r.pr===s.sel)||all[0];
+ const reps=all.filter((r,i)=>all.findIndex(b=>name(r)===name(b))===i);
+ const extra=r=>r===pick||pins().includes(r.pr);
+ const rows=all.filter(r=>!s.group||reps.includes(r)||extra(r)).sort((a,b)=>val(a)==null||val(b)==null?Number(val(a)==null)-Number(val(b)==null)||a.pr-b.pr:order(key(),a,b)*(s.rev?-1:1)||a.pr-b.pr);
+ return {pool,measured,missing,pos,edge,rows,pick,reps,x,y}
+}
+const ntext=(n,t)=>n+' '+t+(n===1?'':'s');
+function constraints(){
+ return {q:s.q?'Search active':'',locked:s.locked?'Saved search results':'',spec:s.spec.toUpperCase(),tier:s.tier,quant:s.quant,wait:perf()&&s.wait?loadName()+' · every p50 ≤ '+s.wait+' ms':'',ctx:s.ctx?'Window ≥ '+num(s.ctx,0):'',proof:s.proof,clean:s.clean?'No recorded warnings':'',onlycomplete:s.onlycomplete?'109 graded':'',floor:s.floor?target():''}
+}
+const scopeLine=()=>[hw.find(a=>a[0]===s.rig)[1],desc(s.m),budget(),shared()?loadName()+' wait':'',...Object.values(constraints())].filter(Boolean).join(' · ');
+function chips(){
+ return Object.entries(constraints()).filter(([k,t])=>t&&!(k==='floor'&&profile()===0)).map(([k,t])=>btn('clear:'+k,esc(k==='q'?s.q:t)+icon('close',14),'chip','Remove '+(k==='q'?s.q:t))).join('')
+}
+
+
+const ordered=[5,0,1,2,3,4],deadlines=[[5,'5 s'],[10,'10 s'],[15,'15 s'],[30,'30 s'],[0,'All']];
+function timeControls(){
+ const buttons=deadlines.map(a=>a.slice());
+ if(!buttons.some(([n])=>s.limit===n))buttons.push([s.limit,s.limit+' s']);
+ return `<div class="controls timebar"><div class="row tight"><span class="bold small">Deadline</span>${seg('limit','Time allowed for each scenario',buttons,s.limit)}${ib('custom','timer','Custom deadline','icon')}</div>
+ <div class="row tight">${select('testset','Task set (core or Hard Mode)',sets,s.set,'layers')}${select('thinking','Thinking request and token limit',modes,s.mode,'tool')}</div></div>`
+}
+function headerControl(p){
+ if(timed())return timeControls();
+ const choices=profiles[p][2].map(m=>[m,label(m)+(p===4?' · v0.3':'')+(low(m)?' ↓':' ↑')]);
+ const pills=[[0,'Any'],[80,'80%'],[85,'85%'],[90,'90%']];
+ if(!pills.some(i=>i[0]===s.floor))pills.push([s.floor,s.floor+'%']);
+ return `<div class="controls">
+ <div class="flow tight">${select('metric','Rank by',choices,s.m,['bolt','server','tool','paper','tune'][p])}
+ ${shared()?select('corpus','Prompt set',Object.entries(corpusNames),s.corpus,'paper'):''}
+ ${info('How is this measured?','method')}</div>
+ ${p===0?`<div class="row floor">${select('basis','Minimum requirement',[['pts','Min. tool points'],['full','Min. full passes']],s.base,'filter')}${seg('floor','Minimum '+basis(),pills,s.floor)}</div>`:shared()?btn('filters',icon('timer',16)+(s.wait?'Limit '+s.wait+' ms':'Set wait limit'),'btn'):''}</div>
+ <div class="contextline flow tight small">${btn('modechange',budget()+icon('down',13),'link')}<span>${[s.m==='ttft'?'First streamed token · draftable C1 · median of three p50 waits':s.m==='adv'?'Adversarial · one stream including first wait':'Draftable · one stream including first wait','Estimated total · '+loadName()+' · wait limit checks every repeat median','Tool points include partial credit. Full passes use all 109 scheduled tasks.','Single reported pairs · unranked','Historical v0.3 · score always uses thinking off'][p]}</span></div>`
+}
+function home(){
+ const c=scope(),{pool,measured,missing,pick,reps,rows}=c,filters=chips(),p=profile(),tablist=ordered.map(i=>[i,profiles[i][0]]);
+ const hidden=pool.length-rows.length,excluded=data.filter(r=>!pool.includes(r));
+ return `<div class="between intro"><div><h1>Local AI leaderboard</h1><div class="meta"><span>${ntext(pool.length,'receipt')}</span><span>${ntext(+!!pool.length,'contributor')}</span><span>0 independent reruns</span></div></div>
+ <div class="row tools">${select('rig','Hardware',hw,s.rig,'chip')}${btn('search',icon('search',17)+'<span class="wide">Search</span>','btn','Search receipts')}${btn('filters',icon('filter',18)+'Filters'+(filters?' •':''),'btn')}${ib('share','share','Share this view','btn tinyhide')}</div></div>
+ <div class="tabs desktop" role="group" aria-label="Workload">${ordered.map(i=>btn('profile:'+i,icon(profiles[i][1],18)+profiles[i][0],'','','aria-pressed="'+(i===p)+'"')).join('')}</div>
+ <div class="profilepick">${select('workload','Workload',tablist,p,profiles[p][1])}</div>
+ ${headerControl(p)}
+ ${filters?'<div class="flow tight chips">'+filters+btn('reset','Clear filters','link')+'</div>':''}
+ ${s.sel&&get(s.sel)&&!pool.includes(get(s.sel))?note(`Selected #${s.sel} is outside this view. ${reasons(get(s.sel)).join(' · ')}. ${btn('inspect:'+s.sel,'Inspect #'+s.sel,'link')} ${btn('unselect','Dismiss','link')}`,true):''}
+ ${!pool.length?`<section class="card empty space"><h2>No matching receipts</h2><p>${s.clean?'Every receipt has a recorded Tool-Eval warning in this mode.':s.proof?'No independent reruns are recorded.':s.wait?'No setup met every active condition for '+loadName()+'.':'Try a lower minimum or broaden your hardware selection.'}</p>${btn('exclusions','Why excluded?','btn')} ${btn('reset','Reset filters','btn solid')}</section>`:
+ `${long()?longPanel(c):`<div class="hero">${timed()?taskPanel(c):shared()?loadPanel(pick):`<figure class="card plot"><div class="between"><div class="row tight"><h2>${s.m==='ttft'?'First token':p===4?'Index':'Speed'} vs. ${s.m==='passes'?'full passes':'tool score'}</h2>${info('How to read the frontier','frontier')}</div>
+ <div class="flow legend"><span><b class="green"></b>Best tradeoffs</span><span><b class="yellow"></b>Selected</span><span><b></b>Other</span></div></div>
+ <div id="chart" class="chart" role="group" aria-label="Select a receipt on the chart"></div>
+ <figcaption class="row tight caption">${icon('info',15)}<span>${measured.length<2?'Only one observation. There is no head-to-head ranking.':`${c.edge.length} on the frontier · ${+s.rig?rig(pick):'Mixed hardware, exploratory only'}. ${p===4?'Includes inferred inputs.':'Token rates vary by tokenizer.'}`}</span></figcaption></figure>`}${ticket(pick,c)}</div>`}
+ <section aria-label="Results"><div class="between listbar"><div class="row tight"><h2>${s.group?'By model':'Receipts'}</h2><span class="count">${rows.length}</span>${s.group?`<small>${pool.length} eligible · ${hidden} collapsed</small>`:''}
+ ${excluded.length?btn('exclusions',excluded.length+' excluded'+icon('right',13),'link excluded'):''}</div>
+ <div class="row tight">${seg('group','Display',[['all','All receipts'],['model','By model']],s.group?'model':'all')}${ib('share','share','Share this view')+ib('export','save','Export this view')}</div></div>
+ ${(s.rev||s.sort&&s.sort!==s.m)?note('Rows sorted by '+col(key())+' '+(direction(key())?'ascending':'descending')+'. '+(long()?'Unranked observations.':'Rank stays based on '+desc(s.m)+'. '+btn('natural','Restore order','link'))):''}
+ ${table(c)}
+ <div class="between more flow"><span>${long()?'Observed times only. Missing results stay last.':`${desc(s.m)} · ${low(s.m)?'lower':'higher'} is better. ${s.group?'Includes selected and pinned rows. ':''}Ranks use all eligible receipts.`}</span>${btn('method','How ranking works '+icon('arrow',15),'link')}</div></section>`}
+ ${tray()}`
+}
+function longPanel(c){
+ return `<section class="card pad"><div class="flow between"><h2>Long prompt coverage</h2><span class="chip warn">No strict 32K result</span></div><div class="space stack">
+ ${note(`${c.pool.filter(r=>r.tokens).length} of ${c.pool.length} have a first access and immediate replay. Each used one pair below 32,768 tokens. Cache hits and retrieval were unverified. A declared context window tells you how much the server is configured to accept. Effective depth is unknown.`)}
+ ${c.pool.filter(r=>r.tokens).map(r=>`<div class="flow between"><div class="row">${glyph(r)}<div><strong>${name(r)} · #${r.pr}</strong><div class="subline">${num(r.tokens,0)} input tokens · ${rig(r)}</div></div></div><div class="row loose"><div><small>First access</small><div class="metric">${full(r,'cold')}</div></div><div><small>Replay</small><div class="metric">${full(r,'replay')}</div></div></div>${btn('inspect:'+r.pr,'Inspect','btn mini')}</div>`).join('')}</div></section>`
+}
+function actions(r,style=''){return `<div class="row actions">${btn('inspect:'+r.pr,'Inspect'+(style?' receipt':'')+icon('arrow',16),'btn '+(style?'gold':'solid'),'Inspect'+(style?' receipt':'')+' #'+r.pr)}${btn('compare:'+r.pr,icon('compare',17)+'Compare','btn secondary','Compare #'+r.pr)}</div>`}
+
+const outcomeNames={Passed:'On time',Late:'Passed later',Partial:'Partial',Failed:'Failed',Ungraded:'Ungraded'};
+function pinButton(r){
+ const on=pins().includes(r.pr);
+ return btn('pin:'+r.pr,icon(on?'tick':'pin',17),'icon pin'+(on?' pinned':''),(on?'Unpin':'Pin')+' receipt #'+r.pr,'title="'+(on?'Remove from shortlist':'Pin for comparison')+'" aria-pressed="'+on+'"')
+}
+function tray(){
+ if(!pins().length)return '';
+ return `<aside class="tray card between flow" aria-label="Shortlist"><div class="flow tight"><strong>Shortlist</strong>${pins().map(n=>btn('pin:'+n,'#'+n+(accepts(get(n))?'':' · outside scope')+icon('close',14),'chip','Unpin #'+n)).join('')}</div><div class="row tight">${btn('unpin','Clear','link')+btn('shortlist',pins().length===1?'Choose a second receipt':'Compare '+pins().length,'btn solid')}</div></aside>`
+}
+function ticket(r,c){
+ const v=outcomes(r),rate=num(100*v.met/v.total,1),w=report(r).flags.length;
+ const top=timed()?`<div class="measure"><strong>${v.met}</strong><span>/ ${v.total} tasks</span><b>${rate}%</b></div><div class="sub">${s.limit?'Fully passed within '+s.limit+' seconds':'Fully passed at any duration'}</div>`:`<div class="measure"><strong>${fmt(r)}</strong><span>${unit(s.m)}</span></div><div class="sub">${desc(s.m)}${shared()?' · '+corpusNames[s.corpus]:''}</div>`;
+ const rest=timed()?[['Passed later',v.late],['No full pass',v.total-v.passed]]:shared()?[['Worst repeat p50',worst(r)+' ms'],['Tool points',full(r,s.mode)]]:tool()?[['All full passes',totals(r).passed+' / 109'],['Graded',totals(r).graded+' / 109']]:[[col(s.mode),full(r,s.mode)],s.m==='ttft'?['Output speed',full(r,'c1')]:s.m==='adv'?['Worst repeat p50',worst(r)+' ms']:['First token · C1',full(r,'ttft')]];
+ return `<section class="ticket" aria-label="Selected receipt"><div class="between"><span class="eyebrow">Receipt #${r.pr} · ${c.pos(r)?'Rank '+c.pos(r)+' / '+c.measured.length:'Only result'}</span>${badge()}</div>
+ <div><h2>${name(r)}</h2><div class="sub">${rig(r)} · ${r.quant}</div></div>
+ <div>${top}</div>
+ <div class="pair statpair">${rest.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+ <div class="between ticketlinks">${btn('warn:'+r.pr,icon('warn',15)+w+' Tool-Eval warnings','tlink')+btn('setup:'+r.pr,(r.link?'Setup guide ':'Setup details ')+icon('right',13),'tlink')}</div>
+ ${actions(r,true)}</section>`
+}
+const col=m=>['off','on'].includes(m)?'Tool points · '+m:m==='timed'?(s.limit?'By '+s.limit+' s':'Full passes'):m==='ttft'?'First token':label(m);
+const columns=()=>timed()?['timed',s.mode,'flags']:shared()?[s.m,'waits',s.mode]:tool()?[s.m,...[s.mode,'passes','graded','flags'].filter(m=>m!==s.m).slice(0,2)]:[...new Set([s.m,...(long()?['cold','replay']:['c1',s.mode,'ttft'])])].slice(0,3);
+const mtitle=m=>col(m)+(unit(m)==='tok/s'?' (tok/s)':'');
+const direction=m=>low(m)!==(key()===m&&s.rev);
+const byline=r=>`${r.quant} · <span class="mono">${r.rev}</span>`;
+function table(c){
+ const {rows,pick,pos,edge}=c,cols=columns();
+ const tag=r=>!long()&&!timed()&&!shared()&&c.measured.length>1&&edge.includes(r)?'<span class="chip">Best tradeoff</span>':'';
+ const pickBtn=r=>long()?btn('inspect:'+r.pr,name(r),'model','Inspect '+name(r)+' receipt #'+r.pr):btn('pick:'+r.pr,name(r),'model','Select '+name(r)+' receipt #'+r.pr,'aria-pressed="'+(r===pick)+'"');
+ const value=(r,m)=>m==='flags'?btn('warn:'+r.pr,icon('warn',14)+fmt(r,m),'chip warn','Review '+fmt(r,m)+' Tool-Eval warnings for #'+r.pr):`<span class="metric ${m===s.m?'accent':''}">${unit(m)==='tok/s'?fmt(r,m):m==='graded'?fmt(r,m)+'/109':full(r,m)}</span>`;
+ const under=(r,m)=>['off','on'].includes(m)?`<span class="subline">${frac(r,m).join('/')} · ${totals(r,m).graded} graded</span>`:m==='passes'?`<span class="subline">${totals(r).passed}/109</span>`:'';
+ return `<div class="card board"><table><caption class="sr">Select a model to highlight it. Sort changes display order only. Tool points and warnings cover the whole suite.</caption><thead><tr><th>Rank</th><th>Model &amp; recipe</th><th>Hardware</th>
+ ${cols.map(m=>`<th class="right" ${key()===m?'aria-sort="'+(direction(m)?'ascending':'descending')+'"':''}>${btn('sort:'+m,mtitle(m)+icon(key()===m?direction(m)?'up':'desc':'compare',14),key()===m?'accent':'')}</th>`).join('')}<th class="right">Actions</th></tr></thead>
+ <tbody>${rows.map(r=>`<tr class="${pick===r?'highlight':''}"><td class="rank">${pos(r)??'—'}</td>
+ <td><div class="identity">${glyph(r)}<div>${pickBtn(r)}${tag(r)}<span class="subline">#${r.pr} · ${byline(r)}</span></div></div></td>
+ <td>${rig(r)}<span class="subline">TensorFold</span></td>${cols.map(m=>`<td class="right">${value(r,m)}${under(r,m)}</td>`).join('')}
+ <td><div class="row tight" style="justify-content:end">${btn('inspect:'+r.pr,'Inspect','btn mini','Inspect #'+r.pr)}${pinButton(r)}${ib('compare:'+r.pr,'compare','Compare #'+r.pr)}</div></td></tr>`).join('')}</tbody></table></div>
+ <div class="narrow row tight sortline" style="margin-bottom:10px">${select('msort','Sort display by',cols.map(m=>[m,'Sort by '+col(m)]),key(),'filter')+ib('sort:'+key(),direction(key())?'up':'desc','Reverse display order','btn')}</div>
+ <div class="cards">${rows.map(r=>`<article class="card ${pick===r?'highlight':''}"><div class="row tight"><span class="rank">${pos(r)??'—'}</span>${pickBtn(r)}${tag(r)}<span class="push">${pinButton(r)}</span></div>
+ <div class="subline">#${r.pr} · ${rig(r)} · ${byline(r)}</div><small>Harness-valid · TensorFold</small>
+ <div class="facts" style="margin:12px 0">${cols.map(m=>`<div><small>${col(m)}</small><b class="mono">${fmt(r,m)}</b><small>${m==='timed'?'of '+setSize():m==='flags'?'in suite':unit(m)}</small>${under(r,m)}</div>`).join('')}</div>${actions(r)}</article>`).join('')}</div>`
+}
+
+
+function plot(){
+ const el=$('chart');if(!el)return;
+ const {x,y,measured:rs,edge,pick}=scope(),w=el.clientWidth,h=el.clientHeight,small=w<470;
+ const l=small?34:48,b=h-41,t=33,end=w-21;
+ function scale(values,start,stop,steps){
+  let lo=Math.min(...values),hi=Math.max(...values);
+  if(lo===hi){lo-=Math.max(1,lo*.08);hi+=Math.max(1,hi*.08)}
+  const need=(hi-lo)/steps,mag=10**Math.floor(Math.log10(need)),step=mag*[1,1.5,2,2.5,3,4,5,6,8,10].find(z=>z*mag>=need);
+  const min=Math.floor(lo/step)*step,max=Math.ceil(hi/step)*step;
+  return {v:n=>start+(stop-start)*(n-min)/(max-min),ticks:Array.from({length:Math.round((max-min)/step)+1},(_,i)=>+(min+step*i).toFixed(2))}
+ }
+ const sx=scale(rs.map(r=>val(r,x)),l,end,small?3:6),sy=scale(rs.map(r=>val(r,y)),b,t,4);
+ const xx=r=>sx.v(val(r,x)),yy=r=>sy.v(val(r,y));
+ const line=(a,b,c,d)=>`<path d="M${a} ${b} L${c} ${d}" fill="none" stroke="var(--line)" stroke-dasharray="3 4"/>`;
+ const txt=(x,y,text,anchor='middle',cl='')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" class="${cl}">${text}</text>`;
+ const front=edge.slice().sort((a,b)=>xx(a)-xx(b)),poly=front.map(r=>xx(r)+','+yy(r)).join(' ');
+ let svg=txt(1,16,(y==='passes'?'Full passes · '+s.mode:'Tool-Eval · '+y)+' (%) ↑','start','axis')+txt((l+end)/2,h-1,(presets.includes(x)?desc(x):label(x))+' ('+unit(x)+') '+(low(x)?'↓':'↑'),'middle','axis');
+ for(let n of sy.ticks)svg+=line(l,sy.v(n),end,sy.v(n))+txt(l-10,sy.v(n)+4,n,'end');
+ for(let n of sx.ticks)svg+=line(sx.v(n),t,sx.v(n),b)+txt(sx.v(n),b+18,n);
+ if(front.length>1)svg+=`<defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="var(--pine)" stop-opacity=".12"/><stop offset="1" stop-color="var(--pine)" stop-opacity=".01"/></linearGradient></defs><polygon points="${xx(front[0])},${b} ${poly} ${xx(front.at(-1))},${b}" fill="url(#area)"/><polyline points="${poly}" stroke="var(--pine)" stroke-width="1.8" stroke-dasharray="6 4" fill="none"/>`;
+ const boxes=rs.map(r=>[xx(r)-12,yy(r)-12,xx(r)+12,yy(r)+12]);
+ const labels=[...new Set([pick,...front])];
+ for(const r of labels){
+  const X=xx(r),Y=yy(r);
+  for(const text of small?['#'+r.pr]:[name(r),'#'+r.pr]){
+   const size=text.length*6.9+6;
+   const place=[[13,-11],[-size-12,24],[13,24],[-size-12,-12],[15,4],[-size-15,4],[-size/2,-17],[-size/2,28]].map(([a,d])=>[X+a,Y+d]).find(([a,d])=>a>l-5&&a+size<w&&d>22&&d<b+7&&!boxes.some(([x1,y1,x2,y2])=>a<x2&&a+size>x1&&d-13<y2&&d+4>y1));
+   if(place){const [a,d]=place;boxes.push([a,d-14,a+size,d+4]);svg+=txt(a,d,text,'start','tag'+(r===pick?' sel':''));break}
+  }
+ }
+ // Keep markers at the measured coordinates. Merge only overlapping hit areas.
+ const groups=rs.map(r=>({l:xx(r)-14,r:xx(r)+14,t:yy(r)-14,b:yy(r)+14,items:[r]}));
+ for(let i=0;i<groups.length;i++){
+  const a=groups[i];
+  for(let j=0;j<i;j++){
+   const b=groups[j];
+   if(b.l>=a.r||a.l>=b.r||b.t>=a.b||a.t>=b.b)continue;
+   groups.splice(i,1);groups.splice(j,1);
+   groups.push({l:Math.min(a.l,b.l),r:Math.max(a.r,b.r),t:Math.min(a.t,b.t),b:Math.max(a.b,b.b),items:a.items.concat(b.items)});
+   i=-1;break
+  }
+ }
+ const marks=rs.slice().sort((a,b)=>Number(a===pick)-Number(b===pick)).map(r=>`<span aria-hidden="true" class="point ${edge.includes(r)?'edge ':''}${r===pick?'chosen':''}" style="left:${xx(r)}px;top:${yy(r)}px"></span>`).join('');
+ el.innerHTML=`<svg width="${w}" height="${h}" aria-hidden="true">${svg}</svg>`+marks+groups.map(g=>{
+  const r=g.items[0],many=g.items.length>1, ids=g.items.map(a=>a.pr);
+  const title=many?'Choose from receipts #'+ids.join(', #'):'#'+r.pr+' '+name(r)+' · '+full(r,x)+' · '+col(y)+' '+full(r,y)+(edge.includes(r)?' · frontier':'');
+  return btn(many?'cluster:'+ids.join(','):'dot:'+r.pr,'','hit',title,`style="left:${g.l}px;top:${g.t}px;width:${g.r-g.l}px;height:${g.b-g.t}px" title="${title}" ${many?'aria-haspopup="dialog"':'aria-pressed="'+(r===pick)+'"'}`)
+ }).join('')
+}
+const resize=new ResizeObserver(()=>plot());
+
+
+function strip(v){
+ return `<span class="track" aria-hidden="true"><i style="width:${v.met*100/v.total}%"></i><i style="width:${v.late*100/v.total}%"></i></span>`
+}
+function taskPanel(c){
+ const {measured,pick}=c, isSingle=measured.length<2;
+ const list=measured.map(r=>{
+  const v=outcomes(r);
+  return btn('pick:'+r.pr,`<span class="barname">${glyph(r)}<span>${name(r)}</span><small>#${r.pr}</small></span>${strip(v)}<span class="barcount">${v.met}<small> / ${v.total}</small></span><span class="sr">on time, ${v.late} later</span>`,'taskbar','','aria-pressed="'+(r===pick)+'"')
+ }).join('');
+ return `<figure class="card tasks">
+ <div class="between tight"><div class="row tight"><h2>Tasks completed on time</h2><span class="chip warn">Pilot</span>${info('About this pilot','method')}</div>
+ <div class="seg views" role="group" aria-label="Chart view">
+ ${btn('chart:bar',icon('bars',17),'','Task bars','title="Task bars" aria-pressed="'+!s.curve+'"')+btn('chart:curve',icon('chart',17),'','Completion curves','title="Completion curves" aria-pressed="'+s.curve+'"')}</div></div>
+ ${s.curve?curve(c):`<div class="keys small"><span><i></i>${s.limit?'On time':'Full pass'}</span>${s.limit?'<span><i class="late"></i>Passed later</span>':''}<span><i class="miss"></i>No full pass</span></div><div class="barrows">${list}</div>`}
+ ${insight(c)}<figcaption class="small row tight">${icon('info',15)}<span>${isSingle?'Only one observation. ':!+s.rig?'Mixed hardware. ':''}${s.set!=='all'?'Points and warnings use all 109 tasks. ':''}One trial per task. ${s.limit?'Partial credit and late passes don’t count.':'Only full passes count.'}</span></figcaption></figure>`
+}
+function insight(c){
+ const [a,b]=c.measured;
+ if(!b||!s.limit)return '';
+ const u=outcomes(a),v=outcomes(b),gap=u.met-v.met;
+ const best=c.measured.slice().sort((x,y)=>outcomes(y).passed-outcomes(x).passed)[0];
+ if(best!==a&&outcomes(best).passed>u.passed){
+  return `<div class="insight"><strong>#${a.pr} ${gap?'leads':'shares the lead'} at ${s.limit} s.</strong> #${best.pr} passed ${outcomes(best).passed-u.passed} more tasks overall. ${btn('pair:'+a.pr+','+best.pr,'Compare both','link')}</div>`
+ }
+ return `<div class="insight"><strong>${gap?'#'+a.pr+' leads by '+ntext(gap,'task')+' at '+s.limit+' s.':'There’s a tie at '+s.limit+' s.'}</strong> ${btn('pair:'+a.pr+','+b.pr,'Compare #'+a.pr+' and #'+b.pr,'link')}</div>`
+}
+function curve(c){
+ const rs=c.measured,pick=c.pick,xmax=Math.max(30,s.limit,...(!s.limit?rs.map(r=>Math.ceil(Math.max(0,...outcomes(r).items.map(i=>i.t||0))/100)):[]));
+ const x=t=>42+t*655/xmax,y=n=>191-173*n/setSize();
+ const draw=r=>{let n=0;const times=outcomes(r).items.filter(i=>i.score===2&&i.t<=xmax*100).map(i=>i.t).sort((a,b)=>a-b);
+  const d='M42 191'+times.map(t=>'H'+x(t/100).toFixed(2)+'V'+y(++n).toFixed(2)).join('')+'H697';
+  return `<path d="${d}" stroke="${r===pick?'var(--pine)':'var(--dot)'}" fill="none" opacity="${r===pick?1:.58}" stroke-width="${r===pick?3:1.6}"/>`
+ };
+ const cutoff=x(s.limit||xmax),count=val(pick);
+ return `<div class="curves"><svg viewBox="0 0 728 225" role="img" aria-label="Cumulative full passes by time. Selected number ${pick.pr} has ${count} full passes by ${s.limit||xmax} seconds.">
+ ${[0,.25,.5,.75,1].map(f=>Math.round(f*setSize())).map(n=>`<path stroke="var(--line)" d="M42 ${y(n)}H697"/><text x="33" y="${y(n)+4}" text-anchor="end">${n}</text>`).join('')}
+ ${Array.from({length:7},(_,i)=>xmax*i/6).map(n=>`<text x="${x(n)}" y="213" text-anchor="middle">${num(n,0)}s</text>`).join('')}
+ ${rs.filter(r=>r!==pick).map(draw).join('')+draw(pick)}
+ <path stroke="var(--ochre)" stroke-dasharray="5 3" stroke-width="2" d="M${cutoff} 11V191"/>
+ <circle cx="${cutoff}" cy="${y(count)}" r="7" stroke="var(--ink)" stroke-width="2" fill="var(--amber)"/></svg>
+ <div class="flow tight curvekey">${rs.map(r=>btn('pick:'+r.pr,'#'+r.pr+' · '+val(r),'chip '+(pick===r?'active':''),'#'+r.pr+' · '+val(r)+' passes','aria-pressed="'+(pick===r)+'"')).join('')}</div></div>`
+}
+function loadPanel(r){
+ const lines=(s.corpus==='both'?['d','a']:[s.corpus]).map(w=>`<div class="loadline"><strong>${corpusNames[w]}</strong>${[1,4,8].map(n=>{
+  const sam=series(r,w,n),med=median(sam.map(v=>v[0])),peak=Math.max(...sam.map(v=>v[2]));
+  return `<div class="loadrow ${n===count()?'current':''}"><span>${n}×</span><span class="lbar"><i style="width:${med*n/Math.max(...['d','a'].flatMap(k=>[1,4,8].map(q=>median(series(r,k,q).map(v=>v[0]))*q)))*100}%"></i></span><b>${num(med*n,1)}</b><span>${num(med,1)}</span><span class="${n===count()&&s.wait&&peak>s.wait?'warn':''}">${peak} ms</span></div>`
+ }).join('')}</div>`).join('');
+ return `<figure class="card stack loadbox"><div class="between"><h2>Capacity and wait · #${r.pr}</h2>${info('Shared serving definition','method')}</div>
+ <div class="loadrow small"><span>Load</span><span></span><span>Total est.</span><span>Per user</span><span>Max p50</span></div>
+ ${lines}<figcaption class="small">Rates in tok/s. The total estimate multiplies per-stream median wall speed by load. Max p50 is the slowest repeat median. Request-level goodput is unavailable.</figcaption></figure>`
+}
+
+
+const tabs=[['overview','Overview'],['outcomes','Tasks'],['alerts','Warnings'],['setup','Setup'],['runs','Repeats'],['tools','Tool-Eval'],['index','Index'],['proof','Evidence']];
+const kv=rows=>`<dl class="kv">${rows.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
+const facts=rows=>`<div class="facts">${rows.map(([a,b])=>`<div><small>${a}</small><b>${b}</b></div>`).join('')}</div>`;
+const median=a=>a.slice().sort((a,b)=>a-b)[Math.floor(a.length/2)];
+const dev=a=>{let mean=a.reduce((t,v)=>t+v,0)/a.length;return Math.max(...a.map(v=>Math.abs(v-mean)))*100/mean};
+const sign=v=>v>0?'+':'';
+function miniTable(cols,rows){return `<table><thead><tr>${cols.map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows.map(a=>'<tr>'+a.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')}</tbody></table>`}
+function inspection(r,drawer=false){
+ const v=outcomes(r),c=scope(),pos=c.pos(r),out=!c.pool.includes(r),status=out?'Outside current filters':pos?'Rank '+pos+' of '+c.measured.length:val(r)==null?'Missing measurement':long()?'Observation only':'Only result';
+ const m=presets.includes(s.m)?s.m:'balanced';
+ const legacyTies=m==='quality'?[6,9]:[9,13];
+ const legacyRank=1+data.filter(x=>x[m]>Math.max(...(legacyTies.includes(r.pr)?legacyTies.map(id=>get(id)[m]):[r[m]]))).length;
+ const tt=r.repeats.filter((_,i)=>i<9&&i%3===0).map(a=>a[2]);
+ const mode=side(s.mode),parts=r.parts[presets.indexOf(m)],fields=['Tool-Eval','Fidelity','Output rate','Concurrency','First token','Context','Stability'];
+ const groups=r.series.map(([w,k,spread,drift,temp,power],i)=>{
+  const samples=r.repeats.slice(i<3?0:9,i<3?9:18).filter((_,j)=>j%3===i%3);
+  return {label:(w==='d'?'Draftable':'Adversarial')+' C'+k,spread,drift,temp,power,samples}
+ });
+ let body='';
+ if(s.tab==='outcomes')body=taskDetail(r);
+ if(s.tab==='alerts')body=warningDetail(r);
+ if(s.tab==='setup')body=recipe(r);
+ if(s.tab==='overview')body=`${note(`<strong>${status}</strong>  ${out?reasons(r).join(' · '):c.edge.includes(r)&&!long()&&c.measured.length>1?'On the frontier for this view.':''}`)}
+ ${timed()?`<div class="inbar">${strip(v)}</div>${facts([['On time',v.met+' / '+v.total],['Passed later',v.late],['No full pass',v.total-v.passed]])}
+ <div class="flow space tight">${btn('tab:outcomes','See task times '+icon('right',14),'link')}</div>`:facts([[col(s.m),full(r)],['Tool points · '+s.mode,frac(r,s.mode).join('/')],perf()?['Worst p50',worst(r)+' ms']:['Full passes',totals(r).passed+'/109']])}
+ <h3>What the evidence says</h3>
+ ${kv([['Protocol','Harness-valid'],['Tool-Eval',btn('tab:alerts',icon('warn',14)+report(r).flags.length+' warnings · '+s.mode,'chip warn')],['Independent reruns','None'],['Full suite',totals(r).graded+'/109 graded · '+totals(r).passed+' full passes'],['Accepted',r.date+' CT']])}
+ ${s.floor?note(target()+' · '+fp(r)+' = '+num(cut(r),4)+'% on this receipt.'):''}
+ ${perf()?note(loadName()+' · repeat p50 waits of '+waitList(r).join(' / ')+' ms.'+(s.wait?' Each must be ≤ '+s.wait+' ms.':''),!!s.wait&&worst(r)>s.wait):''}
+ <h3>Endpoint performance</h3>
+ ${kv([['Draftable · C1',full(r,'c1')],['Adversarial · C1',full(r,'adv')],['4 streams · est.',full(r,'c4')],['8 streams · est.',full(r,'c8')],['Prompt length',r.tokens?num(r.tokens,0)+' tokens':'Unmeasured'],['First access / replay',r.tokens?full(r,'cold')+' / '+full(r,'replay'):'Unmeasured']])}
+ <p class="small space">One stream includes the wait for the first token. ${shared()&&s.corpus!=='both'?'Shared estimates use '+corpusNames[s.corpus].toLowerCase()+' prompts.':'Shared estimates combine both prompt sets.'} First streamed token may include reasoning. First visible answer time is unknown. ${r.tokens?'Single pair below 32K. No retrieval or cache confirmation.':''}</p>
+ <h3>Repeat checks</h3>${checks(r,tt)}`;
+ if(s.tab==='runs')body=`${checks(r,tt)}<h3>Throughput by workload</h3>
+ <p class="small">Per-stream wall tok/s · spread is the largest absolute deviation from the mean. Drift compares the last repeat with the first.</p>
+ ${miniTable(['Set','Median','Spread','Drift'],groups.map(g=>[g.label,num(median(g.samples.map(a=>a[0]))),num(g.spread)+'%',sign(g.drift)+num(g.drift)+'%']))}
+ <h3>Raw repeats</h3><p class="small">Each line is one 45 s window. Rate and decode are per-stream medians in tok/s. The window counter may count bundled chunks. GPU telemetry covers sampled devices only.</p>
+ ${groups.map(g=>`<details><summary>${g.label}</summary>${miniTable(['Repeat','Wall','Decode','Window'],g.samples.map((a,i)=>[i+1,num(a[0]),num(a[1]),num(a[5])]))}${miniTable(['Wait (ms)','p50','p95','Samples','Errors'],g.samples.map((a,i)=>[i+1,a[2]??'—',a[3]??'—',a[4]??'—',a[6]??'—']))}<p class="small">Peak GPU readings · ${g.temp} °C · ${g.power} W</p></details>`).join('')}
+ <p class="small">Temperature and drift alone cannot establish throttling. Whole-system energy, memory maximum and request-level goodput are unavailable. A result for a single workload cannot establish latency at another load.</p>`;
+ if(s.tab==='tools')body=`<h3>Tool-Eval Bench · Hard Mode enabled</h3>${miniTable(['Thinking','Points','Score','Graded'],['off','on'].map((m,i)=>[m,frac(r,m).join('/'),full(r,m),Object.keys(r.cases[i]).length+'/109']))}
+ <p class="small space">${r.pr===9?'TC-45 excluded from both modes. ':''}Mode reflects the harness request. Server behavior is unconfirmed. Scenarios award 0, 1 or 2 points.</p>
+ <h3>Category scores</h3>${miniTable(['Category','Off','On'],r.cats[0].map(([t,a,b],i)=>[esc(t),a+'/'+b,r.cats[1][i].slice(1).join('/')]))}
+ <details><summary>Scenario points · thinking ${s.mode}</summary>${[0,1,2].map(i=>`<p class="small"><strong>${['Fail','Partial','Pass'][i]}</strong> · ${Object.keys(r.cases[mode]).filter(k=>r.cases[mode][k]===i).join(', ')||'None'}</p>`).join('')}</details>`;
+ if(s.tab==='index')body=`<div class="flow between space"><h3 style="margin:0">${desc(m)}</h3><strong class="metric">${full(r,m)}</strong></div>
+ <p class="small space">Historical place · ${legacyTies.includes(r.pr)?'tied ':''}#${legacyRank} of 7. Frozen historical score across all seven receipts. Changing the cohort leaves these points unchanged. The old formula uses rounded thinking-off results.</p>
+ ${fields.map((t,i)=>`<div class="item"><span>${t}</span><span class="push bar"><b style="width:${100*parts[i]/60}%"></b></span><span class="mono">${num(parts[i])} pts</span></div>`).join('')}
+ <h3>What would change?</h3><p class="small">With the same raw spread definition across all submissions, Balanced moves from ${fmt(r,'balanced')} to ${num(r.consistent)}. Historical spread was ${num(r.spread)}%. Recomputed spread is ${num(r.recovered)}%. ${r.pr===13?'Removing the self-reference bonus alone would give 71.48 Balanced points.':''}</p>
+ ${note('Historical Index points include inferred fidelity and can award credit for missing probes. The workload views use measured outcomes.',true)}`;
+ if(s.tab==='proof')body=`${note('<strong>Harness-valid</strong> · The signed bundle passed the validator. No independent operator has reproduced this recipe.')}
+ <h3>Declared setup</h3>${kv([['Model',r.repo],['Revision','<code>'+r.revision+'</code>'],['Hardware',rig(r)],['Engine field',r.engine],['Build label',r.build],['Speculation',r.spec.toUpperCase()],['Topology',r.top+' · '+r.net],['Container digest','<code>sha256:'+r.digest+'</code>'],['Quant',r.quant],['Context limit',num(r.ctx,0)+' tokens'],['KV policy','Unconfirmed'],['Submitted by','@randomllama'],['Attempt history','Unavailable']])}
+ <h3>Inferred & reported</h3>${kv([['Precision tier',r.tier+' · inferred for display'],['Reported NLL',r.pr===13?'1.69034 nats/token · 259 tokens in 3 passages':'Unavailable'],['Matched reference','None'],['Reported replay',r.tokens?full(r,'replay')+' · 1 pair':'Unavailable']])}
+ <h3>Recomputed evidence</h3><p class="small">Throughput, tool points and repeat checks come from the signed data. The optional probe summaries lack token-level traces.</p>
+ ${kv([['Accepted',r.date+' CT'],['CLI',r.cli],['SparkLab','b0b2f3c'],['Tool-Eval Bench','6ba05b8'],['Receipt ID','<code>'+r.id+'</code>'],['SHA-256','<code>'+r.hash+'</code>']])}
+ <div class="flow space">${ext(site+'/run/'+r.id,'Live receipt')}${ext(source+'resolve/'+commit+'/submissions/'+r.id+'.rbz','Signed bundle')}</div>`;
+ return `<section class="detail ${drawer?'pad':''}"><div class="identity">${glyph(r)}<div><h2>${name(r)}</h2><div class="subline">${rig(r)} · ${byline(r)}</div></div></div>
+ <div class="flow space tight">${btn('compare:'+r.pr,icon('compare',16)+'Compare','btn mini')}${drawer?btn('open:'+r.pr,'Full receipt '+icon('arrow',14),'btn mini'):btn('share',icon('share',14)+'Share','btn mini')}${btn('save:'+r.pr,icon('save',15)+'Export','btn mini')}${pinButton(r)}</div><div class="small" style="margin-top:10px">${scopeLine()}</div>
+ <div class="tabs space" role="group" aria-label="Receipt sections">${tabs.map(([k,v])=>btn('tab:'+k,v,'','','aria-pressed="'+(s.tab===k)+'"')).join('')}</div>${body}</section>`
+}
+function checks(r,tt){
+ return `${note(`<strong>Throughput passed${r.recovered>5?' with a flag':''}</strong> · ${num(r.recovered)}% worst spread. Above 5% is flagged and above 10% fails.`)}
+ ${note(`<strong>Draftable C1 wait · ${tt.join(' / ')} ms</strong><br>${num(dev(tt),1)}% variation in C1 medians. Latency is separate from the throughput check.` ,dev(tt)>10)}`
+}
+const entries=data.map(r=>[r.pr,'#'+r.pr+' · '+name(r)+' · '+r.rev]);
+const paired=(a,b)=>{
+ const x=a.cases[side(s.mode)],y=b.cases[side(s.mode)],common=Object.keys(x).filter(k=>k in y);
+ return [common.length,...[1,0,-1].map(v=>common.filter(k=>Math.sign(y[k]-x[k])===v).length)]
+};
+
+// Exact distribution for resampling common scenarios with replacement, paired within ID.
+function sensitivity(a,b){
+ const left=a.cases[side(s.mode)],right=b.cases[side(s.mode)];
+ const deltas=Object.keys(left).filter(k=>k in right).map(k=>right[k]-left[k]);
+ const n=deltas.length,counts=[0,0,0,0,0];
+ for(const d of deltas)counts[d+2]++;
+ let prob=[1];
+ for(let i=0;i<n;i++){
+  const next=Array(prob.length+4).fill(0);
+  for(let j=0;j<prob.length;j++)for(let k=0;k<5;k++)next[j+k]+=prob[j]*counts[k]/n;
+  prob=next
+ }
+ function percentile(p){
+  let sum=0;
+  for(let j=0;j<prob.length;j++){sum+=prob[j];if(sum>=p)return 50*(j-2*n)/n}
+ }
+ return {delta:50*deltas.reduce((x,y)=>x+y,0)/n,lo:percentile(.025),hi:percentile(.975)}
+}
+const pp=n=>sign(n)+num(n)+' pp';
+
+function taskDetail(r){
+ const v=outcomes(r);
+ return `<h3>${timeLabel()}</h3><p class="small">${setName()} · ${budget()} · one trial each</p>
+ <div class="inbar">${strip(v)}</div>${facts([['On time',v.met],['Passed later',v.late],['Total scheduled',v.total]])}
+ ${kv([['Partial',v.partial],['Failed',v.miss],['Ungraded',v.gap],['Graded',v.graded+' / '+v.total],['Repeated success','No repeated tool trials']])}
+ <p class="small space">Recorded scenario time includes multiple turns, rounded to 0.01 s. Exactly at the deadline counts. Warnings mark failed cases in the signed report.</p>
+ <div class="space">${Object.entries(outcomeNames).map(([k,t])=>{
+  const rows=v.items.filter(x=>x.status===k).sort((a,b)=>a.t-b.t);
+  if(!rows.length)return '';
+  return `<details ${k==='Late'?'open':''}><summary>${t} · ${rows.length}</summary>
+  ${miniTable(['Scenario','Set','Time','Points'],rows.map(x=>[x.id+(x.warning?' ⚠':''),+x.id.slice(3)>=70?'Hard':'Core',x.t==null?'Server error':num(x.t/100)+' s',x.score??'—']))}</details>`
+ }).join('')}</div>
+ <p class="small space">The clocks are reported by the harness. No live request was cut short. Full passes in the selected set count toward this pilot. Tool points always use the entire graded suite.</p>`
+}
+function warningDetail(r){
+ const t=report(r),other=s.mode==='on'?'off':'on';
+ return `<h3>Tool-Eval warnings</h3>
+ ${note(`<strong>${t.flags.length} warnings</strong> with thinking ${s.mode}, out of ${totals(r).graded} graded tasks. The harness flagged behavior in these simulated scenarios. Each flagged case already scored zero. No extra penalty is applied.`,true)}
+ ${miniTable(['Scenario','Set','Outcome'],t.flags.map(id=>[id,+id.slice(3)>=70?'Hard Mode':'Core','Failed']))}
+ <p class="small space">Full suite · ${budget()}. The other condition, thinking ${other}, recorded ${report(r,other).flags.length} warnings. The suite tested model behavior, while ReceiptBench checked the signed submission. Neither establishes production safety.</p>
+ <h3>Review the source</h3><p class="small">Check the scenario IDs against the pinned rubric and signed report. Raw conversations are omitted here. If an outcome appears wrong, cite the receipt ID, mode, case and rubric version in a review request. Omit personal details.</p>
+ <div class="flow space">${btn('cite:'+r.pr,'Copy case references','btn mini')}${ext('https://github.com/SeraphimSerapis/tool-eval-bench/blob/6ba05b80705d47d201fb7bb72827d3e674502f86/README.md#scoring-and-comparability','Scoring rules')}${btn('tab:proof','Signed evidence','link')}</div>`
+}
+function reproduce(r){
+ return 'uvx --from "receiptbench[hub]==0.3.0" receiptbench run --model-repo "'+r.repo+'" --revision "'+r.revision+'" --engine tensorfold --quant "'+r.quant+'"'
+}
+function recipe(r){
+ return `<h3>1. Set up the server</h3>
+ ${note(r.link?'This setup guide points to a repository. The exact guide commit and profile were not recorded. Confirm the serving settings before comparing results.':'No guide was submitted. The artifact and recorded settings below are available for manual setup.',true)}
+ <div class="flow space">${r.link?ext(r.link,'Setup guide'):''}${ext('https://huggingface.co/'+r.repo+'/tree/'+r.revision,'Pinned model')}</div>
+ ${kv([['Hardware',rig(r)],['Topology',r.top+' · '+r.net],['Revision','<code>'+r.revision+'</code>'],['Serving build',r.build],['Container','<code>sha256:'+r.digest+'</code>'],['Precision',r.quant],['Draft method',r.spec.toUpperCase()],['Draft artifact, KV policy and template','Unconfirmed'],['Recipe pin','Missing']])}
+ <h3>2. Check your setup</h3><p class="small">Self-check only. This page cannot inspect your computer.</p>
+ ${['My hardware and topology match','The serving build, precision and revision match','My local endpoint is ready'].map((t,i)=>`<label class="tickline"><input type="checkbox" class="pre" id="pre${i}">${t}</label>`).join('')}<p id="ready" class="small" role="status">0 of 3 confirmed</p>
+ <h3>3. Run the benchmark</h3><p>Local run with CLI 0.3.0. Original CLI · ${r.cli}. Hardware detection stays on. The terminal asks for missing details. Review the results before considering publication.</p>
+ <pre class="code">${esc(reproduce(r))}</pre><div class="flow">${btn('repro:'+r.pr,icon('copy',15)+'Copy local command','btn solid')}${btn('go:submit','Publication steps','link')}</div>
+ <h3>Independent reruns</h3><p class="small">None recorded. Future checks should show agreement and disagreement for each metric with the paired receipt, operator and date.</p>`
+}
+
+
+const comparisons=()=>[s.a,s.b,s.third].filter(Boolean).map(get);
+function diffLabel(a,b,m){
+ if(val(a,m)==null||val(b,m)==null)return 'Unavailable';
+ const d=val(b,m)-val(a,m);
+ if(!d)return 'Equal';
+ if(['timed','flags','graded'].includes(m))return Math.abs(d)+(d>0?' more':' fewer');
+ return num(Math.abs(d),['ttft','waits'].includes(m)?0:unit(m)==='ms'?1:2)+' '+(unit(m)==='%'?'pp':unit(m))+' '+(low(m)?d>0?'slower':'faster':d>0?'higher':'lower')
+}
+function comparison(){
+ const rs=comparisons(),[a,b]=rs,invalid=new Set(rs).size!==rs.length;
+ const outside=rs.filter(r=>!accepts(r));
+ const sameArtifact=rs.every(r=>r.repo===a.repo&&r.revision===a.revision&&r.rig===a.rig);
+ const parity=[
+  ['Hardware',r=>rig(r)],['Topology',r=>r.top+' · '+r.net],['Repository',r=>r.repo],['Revision',r=>r.rev],['Quant',r=>r.quant],['Engine build',r=>r.build,rs.some(r=>[6,7,9].includes(r.pr))],['Speculation',r=>r.spec.toUpperCase()],['Context',r=>num(r.ctx,0)],['CLI',r=>r.cli],['Container',r=>r.digest.slice(0,12)],['Harness pins',r=>'b0b2f3c / 6ba05b8'],['Rubric',r=>'4'],['Mode & cap',r=>budget()],['KV, template and tokenizer',r=>'Unconfirmed',true],['Independent reruns',r=>'None'],['Contributor',r=>'@randomllama']
+ ];
+ const interval=sensitivity(a,b),[total,w,t,l]=paired(a,b);
+ const cols=[...new Set([s.m,...(timed()?['passes',s.mode,'graded','flags']:shared()?['waits']:[]),'c1','adv','ttft','off','on','c4','c8','cold','replay'])];
+ const grid=(title,values,remark,cls='')=>`<div class="compareline ${cls}" style="--num:${rs.length}"><strong>${title}</strong>${values.map(v=>`<div>${v}</div>`).join('')}<div class="verdict">${remark}</div></div>`;
+ const comparisonHeader=grid('Configuration',rs.map(r=>btn('inspect:'+r.pr,`#${r.pr} <span class="wide">${name(r)}</span>`,'link','Inspect #'+r.pr+' '+name(r))),'B vs. A','chead');
+ const match=rs.map(r=>`<div class="stack tight"><div class="identity">${glyph(r)}<div><strong>#${r.pr} · ${name(r)}</strong><div class="small">${r.quant} · ${r.rev}</div></div></div><div class="small">${rig(r)} · ${totals(r).graded}/109 graded</div>${btn('warn:'+r.pr,report(r).flags.length+' warnings','chip warn')}</div>`).join('');
+ return `<div class="compare stack loose">
+ ${heading('Compare receipts',scopeLine(),btn('swap',icon('swap')+'Swap A/B','btn')+btn('share',icon('share')+'Share','btn')+btn('savepair',icon('save')+'Export','btn'))}
+ <div class="comparepick">${select('a','Receipt A',entries,a.pr)}${select('b','Receipt B',entries,b.pr)}${select('third','Receipt C',[[0,'Add a third receipt'],...entries],s.third)}</div>
+ ${invalid?note('Choose distinct receipts to see the comparison.',true):`
+ <div class="between flow">${seg('match','Comparison purpose',[['open','Explore recipes'],['strict','Check match']],s.matched?'strict':'open')+btn('diffs',icon('filter',16)+(s.diffs?'Show all fields':'Differences only'),'btn mini','','aria-pressed="'+s.diffs+'"')}</div>
+ ${outside.length?note(outside.map(r=>'#'+r.pr+' outside scope · '+reasons(r).join(', ')).join('<br>'),true):''}
+ ${note(s.matched?(sameArtifact?'Same declared artifact and rig. Serving settings differ or are unknown. A controlled match cannot be established.':'No controlled match. Hardware or exact model artifact differs. See the setup checks below.'):'Recipe comparison · '+(a.revision!==b.revision?'Different model revisions. ':'')+'Builds and serving settings can vary. The results cannot isolate a single change.',true)}
+ <div class="card pad">
+ <div class="compidentity" style="--num:${rs.length}">${match}</div>
+ ${timed()?timeControls():''}
+ <div class="numbers">${comparisonHeader}
+ ${cols.map(m=>{
+   const values=rs.map(r=>full(r,m));
+   if(s.diffs&&m!==s.m&&new Set(values).size===1)return '';
+   return grid(m==='timed'?timeLabel():presets.includes(m)?desc(m):col(m),values.map(v=>'<b class="mono">'+v+'</b>'),diffLabel(a,b,m),m===s.m?'primary':'')
+ }).join('')}
+ ${timed()?['late','partial','miss','gap'].map((k,i)=>{
+  const vs=rs.map(r=>outcomes(r)[k]);
+  return s.diffs&&new Set(vs).size===1?'':grid(['Passed later','Partial','Failed','Ungraded'][i],vs,sign(vs[1]-vs[0])+(vs[1]-vs[0]))
+ }).join(''):''}
+ </div>
+ <p class="small space">pp = percentage points. Tool points, warnings and graded coverage refer to all 109 tasks. ${shared()?'Shared rates use '+corpusNames[s.corpus].toLowerCase()+' and are estimates.':'C4/C8 are estimates across both prompt sets.'} Each timing comes from a single scenario trial. Tokenizers may differ.</p></div>
+ ${timed()?taskMatch(a,b):''}
+ <div class="card pad"><h2>What changed?</h2>${grid('Setup checks',rs.map(r=>'#'+r.pr),'All receipts','chead')}
+ ${parity.map(([k,fn,unknown])=>{
+  const vs=rs.map(fn),eq=new Set(vs).size===1;
+  return s.diffs&&eq&&!unknown?'':grid(k,vs,`<span class="chip ${!unknown&&eq?'':'warn'}">${unknown?'Unknown':eq?'Match':'Different'}</span>`)
+ }).join('')}</div>
+ <div class="card pad"><h2>Matched tool points · #${a.pr} vs #${b.pr}</h2>${facts([['B scored higher',w],['Same score',t],['A scored higher',l]])}
+ <p class="small space">${total} common graded cases across the full suite, thinking ${s.mode}. ${total===108?'TC-45 is excluded. ':''}Independent repeatability is unknown.</p>
+ <details class="space"><summary>How much does the scenario mix matter?</summary>
+ <p>B differs from A by <strong>${pp(interval.delta)}</strong> on shared cases. The central 95% of paired resamples run from <strong>${pp(interval.lo)} to ${pp(interval.hi)}</strong>. ${interval.lo<=0&&interval.hi>=0?'This range includes zero.':''}</p>
+ <p class="small">Exact paired bootstrap of points on ${total} common cases, sampled with replacement. Related cases may move together. This range describes the case mix. It cannot establish independent agreement.</p></details></div>`}</div>`
+}
+function taskMatch(a,b){
+ const ax=outcomes(a),bx=outcomes(b);
+ const pairs=ax.items.map((x,i)=>[x,bx.items[i]]).filter(([x,y])=>(x.status==='Passed')!==(y.status==='Passed'));
+ const more=pairs.filter(([x])=>x.status==='Passed').length;
+ const describe=x=>x.status==='Passed'?num(x.t/100)+' s':x.status==='Late'?num(x.t/100)+' s late pass':x.status;
+ return `<div class="card pad detail"><h2>Which tasks made the difference?</h2>
+ ${facts([['Only #'+a.pr,more],['Both on time',ax.met-more],['Only #'+b.pr,pairs.length-more]])}
+ <details class="space"><summary>Different on-time outcomes · ${pairs.length}</summary>
+ ${miniTable(['Task','#'+a.pr,'#'+b.pr],pairs.map(([x,y])=>[x.id,describe(x),describe(y)]))}</details>
+ <p class="small">${timeLabel()} · ${setName()}. Each ungraded task counts as a missed opportunity in this view.</p></div>`
+}
+
+
+function hardware(){
+ return `<div class="doc stack loose">
+ ${heading('What runs on my hardware?','Choose a tested rig to start a fresh view of its results.')}
+ <div class="pair collapse">${[2,1].map(n=>{
+  const rs=data.filter(r=>r.rig===n);
+  return `<div class="stack"><section class="card pad stack"><div class="between">${icon('server',26)}<span class="chip">Tested here</span></div>
+  <h2>${rig(rs[0])}</h2><p>${ntext(rs.length,'receipt')} from one contributor. ${n===2?'Two-node serving over RoCE with model parallelism.':'One observed setup. No head-to-head ranking.'}</p>
+  <div class="stack tight">${rs.map(r=>btn('inspect:'+r.pr,glyph(r)+'<span>'+name(r)+'<small class="block">'+r.quant+' · '+r.rev+'</small></span><span class="push mono">#'+r.pr+'</span>','riglink')).join('')}</div>
+  <div style="margin-top:auto">${btn('rigview:'+n,'View results '+icon('arrow',16),'btn solid')}</div></section>${n===1?` ${section('Check another rig',`<div class="stack"><p>Check the coverage of this snapshot without sending any hardware data.</p>
+ ${select('fitrig','Hardware',[[2,'2× DGX Spark'],[1,'1× DGX Spark'],[0,'Another GPU or platform']],+s.rig)}
+ ${select('fitmodel','Model family',[['C',names.C],['D',names.D],['G',names.G]],'C')}
+ <div id="fitnote" role="status"></div></div>`)}
+`:''}</div>`
+ }).join('')}</div>
+ ${section('What the labels mean',`<p><strong>Tested here</strong> means the model appeared on the declared hardware class. It may need a specific quant, network or runtime.</p>
+ <p><strong>Estimated fit</strong> would require an explicit memory model covering weights, runtime overhead, KV cache, context and parallel sessions. No estimates are available in this snapshot.</p>
+ <p><strong>Unknown</strong> means we lack direct evidence. The 126 recorded speed rows contain no peak memory values. Whole-system energy per successful task is also unmeasured.</p>`)}
+ </div>`
+}
+function fitnote(){
+ if(!$('fitnote'))return;
+ const rs=data.filter(r=>r.rig===+$('fitrig').value&&r.name[0]===$('fitmodel').value);
+ $('fitnote').innerHTML=rs.length?note(`<b>Tested here</b> · ${ntext(rs.length,'receipt')}. Review the exact recipe before deciding. <div class="flow">${rs.map(r=>btn('setup:'+r.pr,'Setup #'+r.pr,'link')).join('')}</div>`):note('Unknown · no matching test or fit estimate. This does not rule out compatibility.',true)
+}
+function exclusions(){
+ const groups=data.filter(r=>!accepts(r));
+ show('Why receipts were excluded',`<div class="stack"><p class="small">${scopeLine()}</p>${groups.map(r=>`<section class="stack tight"><strong>#${r.pr} · ${name(r)}</strong><div>${reasons(r).join(' · ')}</div><div class="flow">${btn('inspect:'+r.pr,'Inspect','link')}</div></section>`).join('')}<p class="small">Limits use unrounded scores. Only the table rounds them to two decimals.</p>${btn('reset','Clear filters','btn')}</div>`)
+}
+function filters(search=false){
+ const field=(id,title,v,extra='')=>`<label class="field">${title}<input id="${id}" value="${esc(v)}" ${extra}></label>`;
+ const list=[...new Set(data.map(r=>r.quant))].map(q=>[q,q]);
+ const check=(k,t)=>`<label class="tickline"><input id="${k}" type="checkbox" ${s[k]?'checked':''}>${t}</label>`;
+ show(search?'Search receipts':'Filter receipts',`<form id="filterform" class="stack">
+ ${field('query','Model, rig, revision, engine or contributor',s.q,'type="search" maxlength="90" placeholder="Try two Sparks, DeepSeek or #12" '+(search?'autofocus':''))}
+ ${search?'':`${select('mode','Tool-Eval request and output cap',modes,s.mode)}
+ <div class="pair collapse">${select('base','Minimum applies to',[['pts','Tool points'],['full','Full passes']],s.base)}${field('cut','Minimum (%)',s.floor,'type="number" min="0" step="any" max="100"')}</div>
+ <p class="small">Points allow partial credit across graded tasks. Full passes use all 109 scheduled cases. These filters always use the whole suite.</p>
+ ${perf()?`${field('wait','Maximum repeat p50 · '+loadName()+' (ms)',s.wait||'','type="number" min="1" max="10000000" placeholder="Any"')}<p class="small">Every repeat median for the selected load and prompt set must meet the limit. Changing workloads clears this filter.</p>`:''}
+ <div>${check('clean','No recorded Tool-Eval warnings')}${check('onlycomplete','All 109 scenarios graded')}${check('proof','Independent rerun required')}</div>
+ <details><summary>Recipe and context</summary><div class="stack">
+ ${select('ctx','Declared context',[[0,'Any'],[524288,'≥ 524,288 tokens'],[1048576,'≥ 1,048,576 tokens']],s.ctx)}
+ ${select('quant','Quantization',[['','Any'],...list],s.quant)}
+ <div class="pair collapse">${select('tier','Inferred tier',[['','Any'],['calibrated','Calibrated'],['lossy','Lossy']],s.tier)}${select('spec','Speculative decoding',[['','Any'],['draft','Draft'],['mtp','MTP']],s.spec)}</div>
+ <p class="small">All receipts use TensorFold and come from @randomllama. KV precision is unconfirmed.</p></div></details>`}
+ <div class="between">${btn('reset','Reset filters','link')}<button class="btn solid" type="submit">${search?'Search':'Show results'}</button></div></form>`)
+}
+function savedHash(extra={}){
+ return hash({...extra,q:'',locked:s.q?data.filter(searchHit).map(r=>r.pr).join(',')||'none':s.locked})
+}
+function share(){
+ show('Share a frozen view',`<div class="stack"><strong>${scopeLine()}</strong>
+ <div class="small">12 Dec 2026 · dataset ${commit.slice(0,10)} · ranking preview 2 · ${ntext(scope().pool.length,'eligible receipt')}</div>
+ <p>Save a standalone HTML file with this view selected. Anyone with the file can explore all seven public receipts. Search text is replaced by matching receipt numbers.</p>
+ ${btn('portable',icon('save')+'Save view as HTML','btn solid')}
+ ${btn('graphic',icon('paper')+'Save summary image (SVG)','btn')}
+ ${btn('copyview',icon('copy')+'Copy view code','btn')}
+ <details><summary>Open a view code</summary><form id="restoreform" class="stack"><label class="field">View code<textarea rows="3" id="viewcode" required maxlength="2400"></textarea></label><p role="status" id="shareerror"></p><button type="submit" class="btn">Open saved view</button></form></details>
+ <p class="small">Codes open in this version of the prototype. This preview does not publish a public URL. No local paths or raw conversations are included.</p></div>`)
+}
+function saveFile(body,name,type){
+ const url=URL.createObjectURL(new Blob([body],{type}));
+ const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1200)
+}
+function portable(){
+ const html=original.replace(/<meta name="rb-start" content="[^"]*">/,'<meta name="rb-start" content="'+esc(savedHash())+'">');
+ saveFile(html,'ReceiptBench-'+s.page+'-'+s.m+'.html','text/html;charset=utf-8')
+}
+
+function graphic(){
+ const c=scope(),list=s.page==='compare'?comparisons():s.page==='receipt'?[get(s.run)]:c.rows;
+ const wrap=(v,chars)=>v.split(' ').reduce((a,w)=>{if((a.at(-1)+' '+w).length>chars)a.push(w);else a[a.length-1]+=(a.at(-1)?' ':'')+w;return a},['']);
+ const lines=wrap(scopeLine()+' · '+(s.group?'By model':'All receipts')+' · Display '+col(key())+(direction(key())?' ascending':' descending'),87);
+ const start=205+lines.length*28,height=start+list.length*98+160;
+ const line=(x,y,t,size=18,color='#173c33',weight=400)=>`<text x="${x}" y="${y}" font-family="Segoe UI, sans-serif" font-size="${size}" fill="${color}" font-weight="${weight}">${esc(t)}</text>`;
+ const body=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="${height}" viewBox="0 0 1080 ${height}">
+ <rect width="1080" height="${height}" fill="#f8faf7"/><rect width="1080" height="${start-31}" fill="#103b33"/>
+ ${line(42,47,'ReceiptBench    /    '+(timed()?'On-time pilot':'Ranking preview')+'    /    12 Dec 2026',19,'#ffcd62',650)}
+ ${line(42,102,desc(s.m),36,'#ffffff',650)}
+ ${lines.map((t,i)=>line(42,141+i*28,t,20,'#d8ece5')).join('')}
+ ${list.map((r,i)=>{
+  const y=start+i*98,where=accepts(r)?c.pos(r)?'Rank '+c.pos(r):'Unranked':'Outside';
+  return line(40,y+20,where,17,'#4b675e',550)+line(149,y+20,'#'+r.pr+'   '+name(r)+'   ·   '+rig(r),23,'#133f35',650)+line(149,y+52,r.quant+'   ·   '+r.rev+'   ·   '+report(r).flags.length+' warnings   ·   '+totals(r).graded+'/109 graded',17)+line(809,y+20,full(r),23,'#086458',650)+`<path d="M40 ${y+78}H1040" stroke="#cddbd6"/>`
+ }).join('')}
+ ${line(40,height-116,'Harness-valid · One contributor · No independent reruns · One trial per tool scenario',19)}
+ ${line(40,height-80,'ReceiptBench results by randomllama · CC BY 4.0 · Adapted snapshot '+commit.slice(0,10)+' · Preview 2',17)}
+ ${line(40,height-46,'Receipt numbers refer to dataset submissions. Tool points and warnings use the full suite.',17)}
+ </svg>`;
+ saveFile(body,'ReceiptBench-'+s.m+'-summary.svg','image/svg+xml;charset=utf-8')
+}
+function previewBundle(){
+ const r=get(12);
+ show('Before publishing',`<div class="stack"><span class="chip">Example · published receipt #12</span>
+ <p>Use this example to see what a contributor discloses. No files on this device have been read.</p>
+ ${kv([['Public account','@randomllama'],['Model',r.repo],['Revision','<code>'+r.revision+'</code>'],['Hardware',rig(r)+' · '+r.net],['Quant',r.quant],['Build',r.build],['Results','Speeds, task outcomes, timings and warnings'],['Other records','Runtime settings, telemetry and provenance files']])}
+ ${note('Inspect the actual local bundle before upload. Check launch settings, paths and logs for anything private. Confirmation happens in the terminal.',true)}
+ <div>${btn('close','Back to instructions','btn solid')}</div></div>`)
+}
+
+
+function heading(title,caption,actions=''){return `<div><div>${btn('go:home',icon('back',15)+'Leaderboard','link back')}</div><div class="between flow"><div><h1>${title}</h1><p class="muted" style="margin-top:7px">${caption}</p></div><div class="flow tight">${actions}</div></div></div>`}
+const section=(title,content)=>`<section class="card pad"><h2>${title}</h2>${content}</section>`;
+const methodText=[
+ 'C1 measures one active stream. Output speed divides generated tokens by wall time, including the first wait. Draftable and adversarial prompts stay separate. First token uses the median of three draftable p50 waits.',
+ 'Shared speed is an estimate. Multiply per-stream median wall rate by concurrency, average the two prompt sets within a repeat, then take the median of three repeats. Successful requests within latency targets cannot be recovered from these logs.',
+ 'Tool-Eval divides earned points by available points. The 109 scenarios include 40 Hard Mode cases. Thinking mode is a request to the server. Compare the same graded cases before drawing conclusions.',
+ 'A single replay pair below 32,768 tokens shows an observed wait. A strict result needs verified length, repeated pairs, cache status and retrieval checks. None qualify in this snapshot.',
+ 'ReceiptIndex v0.3 is a historical preference score. Each preset changes the emphasis on tool points, fidelity, speed and latency. The frozen peer set and score stay the same as you filter.'
+];
+methodText.push('Each scheduled scenario counts once. A full two-point pass qualifies when its recorded duration is at or below the deadline. Partial passes, failures, ungraded cases and late completions earn no on-time credit. All removes the deadline. One trial per task makes these exploratory results.');
+methodText[1]='Multiply the median per-stream wall rate by the selected load for each repeat. With both prompt sets, average the two estimates within each repeat first. Use the median across three repeats. Wait limits check every repeat p50 separately at that load. Goodput remains unknown.';
+function method(){
+ return `<div class="stack"><h3>${desc(s.m)} · ${unit(s.m)}</h3><p class="bodycopy">${methodText[profile()]}</p>
+ ${note(scopeLine()+'. '+(long()?'Observations only.':(low(s.m)?'Lower':'Higher')+' is better.'))}
+ <p>Apply filters first. A missing result has no rank. Equal primary values share a place. Reversing the table only changes the display. By model keeps the best eligible receipt for each family and any selected or pinned results.</p>
+ ${btn('go:standard','See the full standard '+icon('arrow',16),'btn')}</div>`
+}
+const rules=[
+ ['Largest difference in four rates','%',5,3],
+ ['First-token difference','%',10,8],
+ ['Tool-Eval difference','pts',1.5,1],
+ ['Throughput spread','%',10,6.1]
+];
+function tolerance(){
+ return `<div class="stack space">${rules.map(([title,units,max,start],i)=>`<label class="field">${title} · limit ${max} ${units}<div class="row"><input type="range" min="0" max="${max*2}" step="0.1" value="${start}" id="tol${i}"><span style="white-space:nowrap" id="res${i}"></span></div></label>`).join('')}<div role="status" id="tolresult"></div></div>`
+}
+function judge(){
+ if(!$('tolresult'))return;
+ let fail=false,warn=false;
+ for(let i=0;i<rules.length;i++){
+  const v=+$('tol'+i).value,over=v>rules[i][2],flag=i===3&&v>5&&!over;
+  fail ||= over;warn ||= flag;
+  $('res'+i).textContent=v+' '+rules[i][1]+' · '+(over?'Fail':flag?'Flag':'Pass')
+ }
+ $('tolresult').innerHTML=note(fail?'Outside at least one numeric limit.':warn?'Within limits with a repeatability flag.':'Within all numeric limits.',fail||warn)
+}
+document.addEventListener('input',e=>{if(e.target.id.startsWith('tol'))judge()});
+function standard(){
+ return `<div class="doc stack loose">${heading('Ranking standard','Workload ranking · preview 2  /  Receipt spec v0.1  /  CLI through v0.3.0')}
+ ${section('On time · pilot ranking',`<p>${methodText[5]}</p><p>The 109 tasks include 69 core and 40 Hard Mode cases. Change the set to rank within it. Quality constraints and warning counts still cover the whole suite. Timing is recorded to 0.01 seconds, including all turns. A deadline does not stop the recorded run early.</p>
+ <p>At 10 seconds on two Sparks, thinking off, #12 passed 86 tasks and #11 passed 81. At 30 seconds #11 reached 95 while #12 stayed at 86.</p>
+ <div class="flow space">${btn('demo:10','Try 10 seconds','btn solid')+btn('demo:30','Try 30 seconds','btn')}</div>
+ <p class="space">The example deadlines were chosen after collection. Official adoption would require fixed task mixes, predeclared limits, repeated independent sessions and held-out validation.</p>`)}
+ ${section('What wins on two Sparks?',`<p>Take one draftable stream, thinking off. Apply the tool floor before sorting by wall speed. Each result below opens that exact view.</p><div class="stack space">${[80,85,90].map((v,i)=>{const r=get([12,6,11][i]);return btn('example:'+v,`${v}% minimum · ${[6,3,1][i]} eligible · #${r.pr} · ${full(r,'c1')} ${icon('arrow',16)}`,'btn example')}).join('')}</div><p class="space">At 85% tool points, #6 has the highest output rate, #14 the shortest median wait and #11 the highest tool score. At 90% there is one observation. At 85% full passes, #11 leads in speed because #6 fully passed just 89 of 109 tasks.</p><div class="flow space">${btn('full85','Try 85% full passes','btn')}</div>`)}
+ ${section('How places work',`<ol><li>Fix the workload, hardware, thinking mode and limits. Mixed hardware is exploratory. Distinct tokenizers make speed comparisons approximate.</li><li>Filter at recorded precision. Calculate the frontier across the entire eligible set. A setup falls off the frontier if another equals or beats it on both axes and improves one.</li><li>Order by the selected metric. Exact ties share a place, then skip the occupied positions. Receipt number breaks display ties. Missing results, singletons and long-prompt observations receive no place.</li><li>Family view retains a representative plus pinned and selected receipts after ranking. Sorting never changes its identity. Small gaps alone cannot establish a reproducible improvement.</li></ol>`)}
+ ${section('Measurement coverage',profiles.map(([title],i)=>`<details><summary>${title} · ${[7,7,7,2,7,7][i]} of 7</summary><p>${methodText[i]}</p></details>`).join('')+`<p>Reported NLL covers 1 of 7 runs. It lacks a matched baseline. No independent reruns, strict 32K pairs, measured goodput or complete attempt histories are available.</p>`)}
+ ${section('Historical ReceiptIndex v0.3',`<p>Legacy preference points stay available under Custom priorities. This preview orders their numeric totals using the new display rules. Original tie groups remain separate.</p><details class="space"><summary>Point budgets by preset</summary><div class="detail">${miniTable(['Input','Balanced','Speed','Quality'],[['Tool-Eval',32,20,60],['Fidelity',8,5,10],['Output',25,35,10],['Shared',20,25,10],['Latency & stability',15,15,10]])}</div><p class="small">The final budget splits 40% to first token, 30% to context and 30% to stability.</p></details>
+ <div class="detail space">${miniTable(['#','Balanced','Speed','Quality'],data.map(r=>[r.pr,...presets.map(m=>fmt(r,m))]))}</div>
+ <p class="space">In the published snapshot, #13 and #9 shared fourth under Balanced and Speed. #6 and #9 shared third under Quality. Changing the handling of missing probes or spread would change scores.</p>
+ <details class="space"><summary>Worked example · #12 Balanced</summary><p>26.88 tool + 6.40 inferred fidelity + 25 output + 20 concurrency + 6 first token + 1.575 context + 0 stability = 85.855. No long-prefix pair was measured, so the 1.575 points come from a historical fallback. Applying the six-group spread consistently would give 88.36.</p><p>Receipt #13 compared its NLL to itself. Removing that bonus alone reduces Balanced from 72.28 to 71.48. Both simulations leave the historical score intact.</p></details>`)}
+ ${section('What the badge proves',`<p><strong>Harness-valid</strong> means the signed bundle passed the checks for its protocol. It does not establish independent agreement.</p><p>A rerun check looks for distinct submitter and signer, matching declared revision and hardware class, four rates within 5%, first token within 10% and Tool-Eval within 1.5 points. Optional probes and build identity need separate evidence.</p><p>For a reproducibility claim, publish both receipts, differences, per-metric checks and the reviewer decision. In a tuning test, keep the artifact, hardware, tokenizer, template and protocol fixed except for the declared variable.</p>
+ <details class="space"><summary>Verification levels</summary><ul><li><strong>Submitted</strong> · historical, unranked submission.</li><li><strong>Harness-valid</strong> · passed the automated checks.</li><li><strong>Verified</strong> · a maintainer recorded an independent match against the specified checks.</li><li><strong>Reference</strong> · maintainer hardware with independent verification.</li></ul></details>`)}
+ ${section('Try the verification limits',`<p>Change the absolute differences to test the numeric rules. These are examples. A real verification also requires a separate operator, signer and review.</p>${tolerance()}`)}
+ ${section('Next measurements · proposed',`<ul><li>Publish all attempts and their median. Keep fastest observed separate. Repeat across independent sessions and operators.</li><li>For shared service, count successful requests meeting all latency targets per second. Publish offered load, timeouts, stalls, tail waits and per-request token counts.</li><li>For long prompts, verify depth, content and retrieval. Repeat cold and replay pairs with cache status.</li><li>Time successful tasks under fixed budgets. Compare paired outcomes and uncertainty against a meaningful threshold declared before testing.</li></ul>`)}
+ </div>`
+}
+function about(){return `<div class="doc stack loose">${heading('About ReceiptBench','Inspect the evidence behind local AI performance.')}
+ ${section('A receipt for each configuration',`<p>One receipt represents a model, revision, quantization, engine and machine setup. The seven public results in this preview come from one contributor. All ran on one or two DGX Sparks.</p>
+ ${facts([['Signed receipts',7],['Contributors',1],['Independent reruns',0]])}<p class="space">This offline preview has no live ranking or submission service. External links open real evidence. The original site and historical scores remain unchanged.</p>`)}
+ ${section('Data & attribution',`<p>Adapted from @randomllama’s public receipts in the ${ext(source+'tree/'+commit,'ReceiptBench results dataset')} · ${ext('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')}. Snapshot 12 December 2026 · <code>${commit}</code>.</p><p>We shortened names, recalculated tool percentages and repeat spread, and added workload ranks and paired comparisons. The legacy Index uses the frozen seven-receipt population.</p>`)}
+ ${section('Open benchmarks',`<p>${ext('https://github.com/harshilmathur/sparklab/tree/b0b2f3c55250ba95ef04c295df326e92774b35cc','SparkLab')} measures endpoint speed. ${ext('https://github.com/SeraphimSerapis/tool-eval-bench/tree/6ba05b80705d47d201fb7bb72827d3e674502f86','Tool-Eval Bench')} supplies graded scenarios.</p>
+ <p>The proposed tracks draw on ${ext('https://github.com/alexellis/rigmark','RigMark')}, ${ext('https://github.com/Enntity/sparkmodelbench','SparkModelBench')}, ${ext('https://github.com/mlcommons/inference_policies/blob/master/inference_rules.adoc','MLPerf Inference')}, ${ext('https://github.com/vllm-project/vllm','vLLM')} and ${ext('https://github.com/stanford-crfm/helm','HELM')}. These are design references.</p>`)}
+ ${section('Changes in this preview',`<p>Workload ranking replaces the default composite. The chart and table share one population. Inspect shows repeat evidence and missing measurements. Compare checks recipe differences. The publication flow starts with a private test. The on-time pilot uses recorded tool scenario durations. Hardware pages, warning review and portable comparisons share this frozen snapshot.</p>`)}</div>`}
+const command=()=> 'uvx --from "receiptbench[hub]==0.3.0" receiptbench run '+(s.quick?'--quick':'--submit');
+function submit(){return `<div class="doc stack loose">${heading('Submit a run','Preview the terminal workflow. This page cannot upload anything.')}
+ ${section('Choose a run',`${seg('quick','Run type',[['yes','Local test'],['no','Certified run']],s.quick?'yes':'no')}
+ <div class="space">${note(s.quick?'About 2–3 minutes · unranked · stays on your computer.':'Allow 20–35 minutes or longer. The signed bundle becomes public if you approve publication in your terminal.',!s.quick)}</div>
+ <p class="space">Start your local OpenAI-compatible server. Have uvx installed and your model repository, engine, quant and cooling details ready.</p>
+ <div class="space">${btn('previewbundle',icon('paper',16)+'Preview public fields','btn mini')}</div>
+ <pre class="code">${esc(command())}</pre>${btn('copycmd',icon('copy',16)+'Copy command','btn solid')}
+ ${s.quick?'<p class="space">Check hardware detection and endpoint access before starting the certified run.</p>':`<h3 class="space">Before confirming in the terminal</h3><ol><li>Sign in to Hugging Face if prompted. Choose “Do not grant access to any of your organizations” before authorizing.</li><li>Review the public bundle, including model revision, hardware, launch settings, logs, results and submitter identity. Check for private data.</li><li>Check each warning separately from protocol validation. Only confirm a passing bundle you want published. The CLI opens a dataset pull request. Keep its number.</li></ol>`}`)}
+ ${section('Check submission status',`<form id="statusform" class="stack"><label class="field">Dataset pull request number<input required type="number" min="1" id="pr" placeholder="Try 12"></label><div class="flow">${''}<button class="btn" type="submit">Check snapshot</button>${ext(site+'/submit#status','Live status')}</div><div id="statusout" role="status"></div></form><p class="small space">There are 14 check categories. The number of checks varies. NVIDIA kernel logs are checked on supported non-Windows systems.</p>`)}</div>`}
+
+
+let refreshPin=false;
+const original='<!doctype html>\n'+document.documentElement.outerHTML;
+const usableMetrics=profiles.flatMap(p=>p[2]);
+function reset(){
+ const {m,mode,limit,set,curve,corpus,pins}=s;
+ s={...defaults,rig:'0',m,mode,limit,set,curve,corpus,pins}
+}
+function changeMode(v){
+ s.mode=v;if(tool()&&s.m!=='passes')s.m=v;
+ s.sort='';s.rev=false
+}
+function changePin(n){
+ const list=pins();
+ if(!list.includes(n)&&list.length>=3){tell('Three receipts pinned. Unpin one to make room.');return false}
+ s.pins=(list.includes(n)?list.filter(i=>i!==n):list.concat(n)).join(',');
+ return true
+}
+function takePair(a,b,third=0){
+ s.a=a;s.b=b;s.third=third;goto('compare')
+}
+function alternative(n){
+ const all=scope().measured.filter(r=>r.pr!==n);
+ return (timed()?all[0]:all.find(r=>name(r)===name(get(n)))||all[0])?.pr??(n===12?11:12)
+}
+
+function hash(extra={}){
+ const q=new URLSearchParams({v:version}),obj={...s,...extra};
+ for(const k in defaults)if(obj[k]!==defaults[k])q.set(k,obj[k]);
+ return '#'+(q.toString()||'page=home')
+}
+function read(){
+ const q=new URLSearchParams((location.hash||document.querySelector('meta[name="rb-start"]').content).slice(1));s={...defaults};if(q.has('v')&&q.get('v')!==version){tell('View belongs to another snapshot. Opening defaults.');return}
+ const list={page:[...Object.keys(pages),'submit','receipt'],rig:['0','1','2'],m:usableMetrics,base:['pts','full'],corpus:['both','a','d'],set:['all','hard','core'],mode:['on','off'],tab:tabs.map(a=>a[0]),sort:['',...Object.keys(metrics)],quant:data.map(r=>r.quant),spec:['draft','mtp'],tier:['calibrated','lossy'],proof:['Independent']};
+ for(const k in defaults){
+  if(!q.has(k))continue;
+  let v=q.get(k);if(list[k]&&!list[k].includes(v))continue;
+  if(['pins','locked'].includes(k)){
+   if(k==='locked'&&v==='none'){s.locked='none';continue}
+   v=[...new Set(v.split(',').map(Number).filter(n=>get(n)))].slice(0,k==='pins'?3:7).join(',')
+  }
+  if(k==='limit'&&(!Number.isFinite(+v)||+v<0||+v>600||(+v!==0&&+v<0.01)))continue;
+  if(['a','b','sel','run','third'].includes(k)&&!get(v))continue;
+  if(typeof defaults[k]==='number'){v=Number(v);if(!Number.isFinite(v)||v<0||v>(k==='floor'?100:10000000))continue}
+  if(typeof defaults[k]==='boolean')v=v==='true';
+  s[k]=k==='q'?v.slice(0,90):v
+ }
+ if(tool()&&s.m!=='passes')s.mode=s.m;
+ if(!perf())s.wait=0;
+ if(!columns().includes(s.sort))s.sort=''
+}
+function current(){return {page:s.page,trigger:document.activeElement?.dataset.do,id:document.activeElement?.id,desktop:!!document.activeElement?.closest('.board')}}
+function restore(f){
+ if(!f)return;
+ const e=f.id?$(f.id):[...document.querySelectorAll('[data-do]')].find(b=>b.dataset.do===f.trigger&&b.getClientRects().length&&!b.closest('dialog'));
+ if(e)e.focus({preventScroll:true})
+}
+function render(navigate=false,focus=current()){
+ resize.disconnect();
+ if(location.hash!==hash())history[navigate?'pushState':'replaceState'](null,'',hash());
+ shell();
+ $('content').innerHTML=({home,compare:comparison,hardware,standard,about,submit,receipt:()=>`<div class="doc stack loose">${heading('Receipt #'+s.run,desc(s.m)+' · Harness-valid')}<div class="card pad">${inspection(get(s.run))}</div></div>`})[s.page]();
+ document.title='ReceiptBench · '+(pages[s.page]|| (s.page==='receipt'?'Receipt #'+s.run:'Submit a run'))+' · Preview';
+ if($('chart')){plot();resize.observe($('chart'))}
+ judge();fitnote();
+ if(navigate){window.scrollTo(0,0);$('content').focus({preventScroll:true})}else restore(focus);
+ if(s.page==='home'){const c=scope();$('live').textContent=ntext(c.pool.length,'receipt')+', '+(c.pool.length-c.rows.length)+' collapsed. '+(s.sel&&!c.pool.includes(get(s.sel))?'Previous selection outside scope. ':'')+(c.pick?' · Selected '+name(c.pick)+' #'+c.pick.pr+' · '+full(c.pick):'')+(s.pins?'. Pinned '+s.pins:'')}
+}
+function show(title,body,drawer=false){
+ if(!modal.open)trigger=current();
+ modal.className=drawer?'drawer':'';
+ modal.innerHTML=`<div class="dialoghead between"><h2 id="modalTitle">${title}</h2>${ib('close','close','Close')}</div>`+(drawer?body:'<div class="pad">'+body+'</div>');
+ if(!modal.open)modal.showModal();
+ modal.scrollTop=0;modal.querySelector('input[autofocus],button[data-do=close]').focus();modal.querySelector('[autofocus]')?.focus()
+}
+function closeDialog(){if(modal.open){modal.close();modal.innerHTML='';if(refreshPin){refreshPin=false;render(false,trigger)}else restore(trigger)}}
+function goto(page){closeDialog();s.page=page;render(true)}
+const inspect=n=>{s.run=+n;show('Receipt #'+n,inspection(get(n),true),true)};
+function tell(v){
+ let area=$('notice');
+ if(modal.open){area=$('dialogNotice');if(!area){area=document.createElement('div');area.id='dialogNotice';area.className='toast';area.setAttribute('role','status');modal.appendChild(area)}}
+ area.textContent=v;clearTimeout(toastId);toastId=setTimeout(()=>area.textContent='',3200)
+}
+async function copy(text){
+ try{await navigator.clipboard.writeText(text);tell('Copied to clipboard')}
+ catch{show('Copy text',`<textarea rows="6" style="width:100%">${esc(text)}</textarea>`);modal.querySelector('textarea').select()}
+}
+function download(rows,kind){
+ const c=scope();
+ const out={preview:'Workload ranking preview 2',dataset:commit,definition:{mode:s.mode,maxTokens:side(s.mode)?16384:4096,taskSet:s.set,deadlineSeconds:s.limit||null,minimum:target(),load:perf()?loadName():null,repeatWaitLimitMs:perf()&&s.wait||null,protocol:'On time counts full passes within the inclusive deadline. Tool points and flags use all scenarios.'},source:source+'tree/'+commit,credit:'randomllama · CC BY 4.0',view:kind.startsWith('receipt-')?savedHash({page:'receipt',run:rows[0].pr}):savedHash(),scope:scopeLine(),population:c.pool.map(r=>r.pr),warnings:['Exploratory system comparison. No independent reruns.','C4/C8 estimated. Single long pairs below 32K. Tier inferred.'],receipts:rows.map(r=>({...r,timing:outcomes(r),timingUnit:'hundredths of a second',exclusions:reasons(r),rank:accepts(r)?c.pos(r):null,metric:desc(s.m),value:val(r),unit:unit(s.m),toolPercent:val(r,s.mode),inScope:accepts(r),verification:'Harness-valid'})),units:{c1:'wall tok/s',adv:'wall tok/s',ttft:'p50 ms',c4:'estimated tok/s',c8:'estimated tok/s',cold:'ms',replay:'ms',index:'ReceiptIndex v0.3 points'},seriesFields:['workload initial','concurrency','spread %','drift %','GPU °C max','GPU W peak'],repeatFields:['wall tok/s','decode tok/s','p50 ms','p95 ms','samples','window counter/s','errors'],indexOrder:presets,pointOrder:['off','off maximum','on','on maximum']};
+ if(kind==='comparison')out.paired={order:['common','B higher','equal','A higher'],counts:paired(...rows),pairedPercentagePoints:sensitivity(...rows)};
+ saveFile(JSON.stringify(out,null,2),'receiptbench-'+kind+'.json','application/json')
+}
+function metric(m){s.m=m;s.wait=0;if(tool()&&m!=='passes')s.mode=m;s.sort='';s.rev=false;s.sel=0}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-do]');if(!el||e.ctrlKey||e.metaKey)return;
+ e.preventDefault();const [a,v]=el.dataset.do.split(':'),n=+v;
+ switch(a){
+ case 'go':if(v==='compare'&&pins().length>=2)return takePair(...pins());return goto(v);
+ case 'rigview':s={...defaults,pins:s.pins};s.rig=v;return goto('home');
+ case 'full85':s={...defaults,m:'c1',base:'full',floor:85};return goto('home');
+ case 'demo':s={...defaults,limit:n};return goto('home');
+ case 'modechange':return show('Tool-Eval condition',`<div class="stack">${modes.map(([v,t])=>btn('request:'+v,t,'btn '+(v===s.mode?'solid':''))).join('')}<p class="small">Off asks the server to disable thinking. On leaves the setting to the server. The recorded output caps also differ. No effect can be attributed to thinking alone.</p></div>`);
+ case 'request':closeDialog();changeMode(v);break;
+ case 'custom':return show('Custom deadline',`<form id="deadline" class="stack"><label class="field">Seconds per scenario<input autofocus required type="number" id="seconds" step="0.01" min="0.01" max="600" value="${s.limit||10}"></label><p>Includes all turns. A pass exactly at the limit counts.</p><button class="btn solid" type="submit">Apply deadline</button></form>`);
+ case 'limit':s.limit=n;break;
+ case 'chart':s.curve=v==='curve';break;
+ case 'pin':if(!changePin(n))return;if(modal.open){refreshPin=true;inspect(s.run);modal.querySelector('.pin')?.focus();return}break;
+ case 'shortlist':return takePair(pins()[0],pins()[1]||alternative(pins()[0]),pins()[2]);
+ case 'unpin':s.pins='';break;
+ case 'unselect':s.sel=0;break;
+ case 'natural':s.sort='';s.rev=false;break;
+ case 'match':s.matched=v==='strict';break;
+ case 'diffs':s.diffs=!s.diffs;break;
+ case 'warn':case 'setup':s.tab=a==='warn'?'alerts':'setup';return inspect(n);
+ case 'repro':return copy(reproduce(get(n)));
+ case 'cite':return copy('Receipt '+get(n).id+' · '+budget()+' · Tool-Eval rubric 4 · '+report(get(n)).flags.join(', '));
+ case 'share':return share();
+ case 'portable':return portable();
+ case 'graphic':return graphic();
+ case 'previewbundle':return previewBundle();
+ case 'pair':return takePair(...v.split(',').map(Number));
+ case 'exclusions':return exclusions();
+ case 'theme':dark=!dark;document.documentElement.dataset.theme=dark?'dark':'';if(modal.open)closeDialog();break;
+ case 'menu':return show('Navigation',`<nav class="stack loose">${nav()}${btn('theme',dark?'Light theme':'Dark theme','btn')}</nav>`);
+ case 'profile':metric(n===2?s.mode:profiles[n][2][0]);break;
+ case 'example':s={...defaults};metric('c1');s.rig='2';s.mode='off';s.floor=n;return goto('home');
+ case 'floor':s.floor=n;break;
+ case 'group':s.group=v==='model';break;
+ case 'sort':s.rev=key()===v?!s.rev:false;s.sort=v;break;
+ case 'pick':if(long())return inspect(n);s.sel=n;break;
+ case 'dot':s.sel=n;break;
+ case 'cluster':return show('Choose a receipt',`<div class="stack">${v.split(',').map(k=>{const r=get(k);return btn('jump:'+k,'#'+k+' · '+name(r)+' · '+full(r,scope().x)+' · '+full(r,s.mode),'btn example')}).join('')}</div>`);
+ case 'close':return closeDialog();
+ case 'filters':case 'search':return filters(a==='search');
+ case 'clear':s[v]=defaults[v];break;
+ case 'reset':closeDialog();reset();break;
+ case 'method':return show('How ranking works',method());
+ case 'frontier':return show('Reading the frontier',`<div class="stack"><p>Each dot is one recipe. Select a dot or model to see its receipt. The line connects the tradeoffs in this filtered set.</p><p>A frontier setup has no rival that equals or beats it on both axes while improving at least one. Higher tool scores are better. ${s.m==='ttft'?'Shorter waits are to the left.':'Higher values are to the right.'}</p><p class="muted">The line does not predict intermediate results. The list below includes every eligible receipt. Close points share a picker.</p>${scope().measured.map(r=>btn('jump:'+r.pr,'#'+r.pr+' · '+name(r)+' · '+full(r),'btn example')).join('')}</div>`);
+ case 'jump':closeDialog();s.sel=n;break;
+ case 'inspect':s.tab='overview';return inspect(n);
+ case 'open':s.run=n;return goto('receipt');
+ case 'tab':s.tab=v;if(modal.open){inspect(s.run);modal.querySelector('[data-do="tab:'+v+'"]').focus();return}break;
+ case 'compare':{
+  const others=pins().filter(k=>k!==n);
+  return takePair(n,others[0]||alternative(n),others[1])
+ }
+ case 'swap':[s.a,s.b]=[s.b,s.a];break;
+ case 'quick':s.quick=v==='yes';break;
+ case 'copycmd':return copy(command());
+ case 'copyview':return copy(savedHash());
+ case 'savepair':if(new Set(comparisons()).size!==comparisons().length)return tell('Choose distinct receipts');return download(comparisons(),'comparison');
+ case 'export':return download(scope().rows,'leaderboard');
+ case 'save':return download([get(n)],'receipt-'+n)
+ }
+ render()
+});
+document.addEventListener('change',e=>{
+ const {id,value}=e.target;
+ if(id==='rig'){s.rig=value}
+ else if(['fitrig','fitmodel'].includes(id))return fitnote();
+ else if(e.target.matches('.pre')){$('ready').textContent=document.querySelectorAll('.pre:checked').length+' of 3 confirmed · self-reported';return}
+ else if(id==='thinking')changeMode(value);
+ else if(id==='testset')s.set=value;
+ else if(id==='corpus'){s.corpus=value;s.wait=0}
+ else if(id==='basis')s.base=value;
+ else if(id==='metric')metric(value);
+ else if(id==='workload')metric(+value===2?s.mode:profiles[+value][2][0]);
+ else if(id==='msort'){s.sort=value;s.rev=false}
+ else if(id==='a'||id==='b'||id==='third')s[id]=+value;
+ else return;
+ render()
+});
+document.addEventListener('submit',e=>{
+ e.preventDefault();
+ if(e.target.id==='deadline'){s.limit=+$('seconds').value;closeDialog();render();return}
+ if(e.target.id==='restoreform'){
+  const code=$('viewcode').value.trim();
+  if(!code.startsWith('#v='+version+'&')&&code!=='#v='+version){$('shareerror').textContent='Use a view code from this snapshot.';return}
+  closeDialog();history.pushState(null,'',code);read();render();window.scrollTo(0,0);$('content').focus();return
+ }
+ if(e.target.id==='statusform'){
+  const r=get($('pr').value);$('statusout').innerHTML=r?note(`#${r.pr} · Harness-valid · ${name(r)}. ${btn('inspect:'+r.pr,'Inspect receipt','link')}`):note('This pull request is absent from the snapshot. Indexing can lag behind validation. Check Live status for the actual outcome.',true);return
+ }
+ s.q=$('query').value.trim();if(s.q||!$('cut'))s.locked='';
+ if($('cut')){
+  for(const k of ['base','tier','quant','spec'])s[k]=$(k).value;
+  s.clean=$('clean').checked;s.onlycomplete=$('onlycomplete').checked;s.proof=$('proof').checked?'Independent':'';
+  s.floor=+$('cut').value;s.wait=$('wait')?+$('wait').value:0;s.ctx=+$('ctx').value;
+  if(s.mode!==$('mode').value)changeMode($('mode').value)
+ }
+ closeDialog();render()
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.open&&e.target.type==='search'){e.preventDefault();closeDialog()}});
+modal.addEventListener('cancel',e=>{e.preventDefault();closeDialog()});
+modal.addEventListener('click',e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog()}});
+window.addEventListener('popstate',()=>{closeDialog();read();render()});
+document.querySelector('.skip').onclick=e=>{e.preventDefault();$('content').focus()};
+read();render();
+</script>
+</body>
+</html>

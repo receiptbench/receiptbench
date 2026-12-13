@@ -32,7 +32,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import bundle, hub, metrics, rows
+from . import bundle, evidence, hub, metrics, rows
 from .fixture import is_fixture
 from .util import sha256_bytes
 from .validate import validate_members
@@ -309,6 +309,9 @@ def _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree,
                         csv_rows.extend(metrics.parse_csv(v.decode("utf-8-sig")))
                     except Exception:
                         pass
+            detail = evidence.project(members, csv_rows)
+            if detail:
+                row["evidence"] = detail
             if csv_rows:
                 try:
                     cb = json.loads(members["provenance/clocks_before.json"]) if "provenance/clocks_before.json" in members else None

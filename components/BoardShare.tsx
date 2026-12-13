@@ -1,0 +1,172 @@
+"use client";
+import {
+  deadline,
+  display,
+  label,
+  modeName,
+  name,
+  outcomes,
+  profile,
+  query,
+  ref,
+  rig,
+  setName,
+  totals,
+  waitScope,
+  waits,
+  type View,
+} from "@/lib/board";
+import type { Run } from "@/lib/types";
+import { CopyButton } from "./CopyButton";
+import { Mark, Pop } from "./BoardControls";
+
+function download(data: string, ext: "json" | "svg") {
+  const a = document.createElement("a");
+  a.download = "receiptbench." + ext;
+  a.href = URL.createObjectURL(new Blob([data], { type: ext === "svg" ? "image/svg+xml" : "application/json" }));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+const xml = (v: string) =>
+  v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+type Props = {
+  s: View;
+  runs: Run[];
+  score: (r: Run) => number | null;
+  rank: (r: Run) => number | null;
+  dataset: string;
+  path?: string;
+};
+function Export({ s, runs, score, rank, dataset, path }: Props) {
+  // Search text is private. Share matching IDs instead of the original text.
+  const locked = !!s.q;
+  const view = { ...s, q: "", ids: locked ? runs.map((r) => r.run_id).join(",") : s.ids };
+  const url = window.location.origin + (path ?? "/?" + query(view));
+  const blocked = locked && (!runs.length || view.ids.length > 4000);
+  const title = [
+    label(s),
+    s.m === "timed"
+      ? "Pilot · " + setName[s.set] + " · " + deadline(s)
+      : profile(s) === "shared"
+        ? waitScope(s)
+        : "",
+    modeName(s),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const data = runs.map((r) => {
+    const t = outcomes(r, s),
+      all = totals(r, s);
+    return {
+      source: "https://receiptbench.dev/run/" + r.run_id,
+      id: r.run_id,
+      receipt: ref(r),
+      sha256: r.bundle_sha256,
+      submitter: r.submitter,
+      hardware: rig(r),
+      model: r.model_repo,
+      revision: r.model_revision,
+      quant: r.quant,
+      repeatWaitsMs: profile(s) === "shared" || profile(s) === "solo" ? waits(r, s) : undefined,
+      rank: rank(r),
+      value: score(r),
+      result: display(score(r), s),
+      warnings: all?.warnings ?? null,
+      toolPointsPct: all?.points ?? null,
+      tasks: t && {
+        met: t.met,
+        late: t.late,
+        total: t.total,
+        graded: t.graded,
+        partial: t.partial,
+        failed: t.failed,
+      },
+    };
+  });
+  function svg() {
+    const lines = runs
+      .map((r, i) => {
+        const url = "https://receiptbench.dev/run/" + r.run_id;
+        const row = [
+          "Receipt " + ref(r),
+          name(r).slice(0, 40),
+          rig(r).slice(0, 32),
+          display(score(r), s),
+          (totals(r, s)?.warnings ?? "?") + " warnings",
+        ].join(" · ");
+        return `<a href="${xml(url)}"><text x="25" y="${109 + i * 80}">${xml(row)}</text><text x="25" y="${130 + i * 80}" font-size="14">@${xml(r.submitter)}</text><text x="25" y="${149 + i * 80}" font-size="12">${xml(url)}</text></a>`;
+      })
+      .join("");
+    download(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="23" fill="#91b1ff">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · receiptbench.dev/standard</text></g></svg>`,
+      "svg",
+    );
+  }
+  return (
+    <>
+      <p>{title}</p>
+      <p className="rb-small">
+        Links use the current public listings. Download JSON to keep the values shown here.{" "}
+        {locked && "The link uses matching IDs and omits your search text."}
+      </p>
+      {blocked ? (
+        <p role="alert">Clear the search or narrow it to a smaller selection to share.</p>
+      ) : (
+        <>
+          <input
+            className="rb-input"
+            aria-label="Share URL"
+            value={url}
+            readOnly
+            onFocus={(e) => e.target.select()}
+          />
+          <CopyButton label="Copy link" text={url} />
+        </>
+      )}
+      <div className="rb-row">
+        <button
+          className="rb-btn"
+          onClick={() =>
+            download(
+              JSON.stringify(
+                {
+                  title,
+                  dataset,
+                  license: "https://creativecommons.org/licenses/by/4.0/",
+                  method: "https://receiptbench.dev/standard",
+                  view,
+                  derivedResults: data,
+                },
+                null,
+                2,
+              ),
+              "json",
+            )
+          }
+        >
+          <Mark k="save" />
+          JSON
+        </button>
+        <button className="rb-btn" onClick={svg}>
+          <Mark k="save" />
+          SVG image
+        </button>
+      </div>
+    </>
+  );
+}
+export function Share(props: Props) {
+  return (
+    <Pop
+      title="Share or export"
+      button={
+        <>
+          <Mark k="share" />
+          <span className="rb-hide-small">Share</span>
+        </>
+      }
+    >
+      <Export {...props} />
+    </Pop>
+  );
+}
