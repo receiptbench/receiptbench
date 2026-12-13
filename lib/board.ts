@@ -6,12 +6,12 @@ import { overallScore } from "./ranking.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
+  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
   timed: ["On time", "timer", ["timed"]],
   solo: ["One user", "user", ["c1", "adv", "ttft"]],
   shared: ["Shared server", "server", ["c4", "c8"]],
   tools: ["Tool use", "tool", ["points", "passes"]],
   long: ["Long prompts", "paper", ["replay", "cold", "strict"]],
-  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
 } as const;
 export const labels = {
   timed: "Tasks completed on time",
