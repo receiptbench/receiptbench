@@ -320,9 +320,9 @@ export function Methods() {
           hardware is exploratory.
         </p>
         <p>
-          Choose a model family to hide other families. Best per model shows one top run for each model
-          based on its repository name. Pins stay available for comparison. Grouping and sorting preserve
-          each run’s rank among all matching receipts. Check revisions before treating setups as equivalent.
+          All runs shows a single list. By model keeps every matching run and groups recipes under each
+          model name. Use the model family filter to show only one family. Ranks stay the same across
+          both views. Check revisions before treating setups as equivalent.
         </p>
         <details>
           <summary>One user, shared server and tool use</summary>

@@ -609,9 +609,9 @@ test("rank is independent of table order, selection and model grouping", () => {
   assert.equal(board([a,d],defaults).rank(a),null);
   assert.equal(board([a,b],{...defaults,m:"cold"}).rank(a),null);
   const grouped = board(runs,{...defaults,group:true,reverse:true,pins:b.run_id,sel:d.run_id});
-  assert.deepEqual(grouped.rows,[a]);
+  assert.deepEqual(grouped.rows,[c,a,b,d]);
   assert.deepEqual(grouped.pins,[b]);
-  assert.equal(grouped.pick,a);
+  assert.equal(grouped.pick,d);
   assert.deepEqual(grouped.all,[a,b,c,d]);
   const pinned=board(runs,{...defaults,pins:"test-2,test-2,test-1",q:"#3"});
   assert.deepEqual(pinned.pins,[b,a]);
@@ -631,36 +631,59 @@ test("chart and table share ordering, grouped rows and stable tied ranks", () =>
   assert.deepEqual(result.chartRows, [b, c, a]);
   assert.deepEqual(result.rows.map(result.rank), [2, 2, 1, null]);
   const grouped = board(runs, { ...s, group: true, sel: c.run_id });
-  assert.deepEqual(grouped.chartRows, [a]);
+  assert.deepEqual(grouped.chartRows, [b, c, a]);
   assert.equal(grouped.rank(c), 2);
-  assert.equal(grouped.pick, a);
+  assert.equal(grouped.pick, c);
   assert.equal(board([a], s).rank(a), null);
   for (const sort of ["points", "warnings", "name"]) {
     assert.equal(board([d, a], { ...s, sort }).rows.at(-1), d);
   }
 });
 
-test("best per model hides selected and pinned duplicates while keeping the same model in focus", () => {
+test("By model is optional and keeps every setup, selection and pin in its model section", () => {
   const top = { ...timedRun(1), model_repo: "org/GLM-5.3-Flash" };
   const best = { ...timedRun(2), model_repo: "org/DeepSeek-V4.1-Flash-FP8" };
   const other = { ...timedRun(3, 12), model_repo: "org/DeepSeek-V4.1-Flash-EXL3" };
   const missing = { ...timedRun(4), model_repo: "org/Qwen4-35B", evidence: undefined };
   const runs = [other, missing, best, top];
-  const s = { ...defaults, group: true, sort: "name", sel: other.run_id, pins: other.run_id };
+  const s = { ...defaults, group: true, sel: other.run_id, pins: other.run_id };
+  assert.equal(parseView(new URLSearchParams(), runs).group, false);
+  assert.equal(parseView(new URLSearchParams("view=models"), runs).group, true);
+  assert.equal(parseView(new URLSearchParams("view=models&group=0"), runs).group, false);
+  assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);
   const result = board(runs, s);
-  assert.deepEqual(result.visibleMeasured, [top, best]);
-  assert.deepEqual(result.rows, [best, top, missing]);
-  assert.deepEqual(result.chartRows, [best, top]);
-  assert.equal(result.pick, best);
+  assert.deepEqual(result.sections.map(g => g.items), [[top], [best, other], [missing]]);
+  assert.deepEqual(result.rows, [top, best, other, missing]);
+  assert.deepEqual(result.chartRows, [top, best, other]);
+  assert.equal(result.pick, other);
   assert.equal(result.hasSelection, true);
   assert.deepEqual(result.pins, [other]);
   const filtered = board(runs, { ...s, model: "DeepSeek" });
-  assert.deepEqual(filtered.rows, [best]);
-  assert.deepEqual(filtered.visibleMeasured, [best]);
-  assert.equal(filtered.pick, best);
+  assert.deepEqual(filtered.rows, [best, other]);
+  assert.deepEqual(filtered.sections.map(g => g.items), [[best, other]]);
+  assert.equal(filtered.pick, other);
+  assert.deepEqual(board(runs, { ...s, sort: "name" }).rows, [best, other, top, missing]);
   assert.equal(board(runs, { ...s, group: false }).pick, other);
   assert.equal(board(runs, { ...s, model: "Unknown" }).pick, undefined);
   assert.equal(board(runs, { ...s, model: "GLM" }).hasSelection, false);
+});
+
+test("model sections collect interleaved recipes without merging different versions or renumbering ranks", () => {
+  const a = { ...timedRun(1), model_repo: "org/DeepSeek-V4.1-Flash-FP8" };
+  const b = { ...timedRun(2), model_repo: "org/GLM-5.3-Flash" };
+  const c = { ...timedRun(3, 12), model_repo: "org/DeepSeek-V4.1-Flash-1017-EXL3" };
+  const d = { ...timedRun(4), model_repo: "org/DeepSeek-R1" };
+  const runs = [c, b, a, d];
+  const flat = board(runs, defaults);
+  assert.deepEqual(flat.rows, [a, b, d, c]);
+  const grouped = board(runs, { ...defaults, group: true });
+  assert.deepEqual(grouped.sections.map(g => g.items), [[a,c], [b], [d]]);
+  assert.deepEqual(grouped.chartRows, [a,c,b,d]);
+  assert.deepEqual(grouped.rows.map(grouped.rank), [1,4,1,1]);
+  assert.deepEqual(grouped.measured, flat.measured);
+  const family = board(runs, { ...defaults, group: true, model: "DeepSeek", reverse: true });
+  assert.deepEqual(family.sections.map(g => g.items), [[c,a], [d]]);
+  assert.equal(family.pick, a);
 });
 
 test("missing or corrupt pilot evidence cannot imply a score or a clean warning report", () => {
@@ -793,8 +816,9 @@ test("identify the Blackfrost derivative in results while retaining its own fami
       assert.deepEqual(reasons(r,{...defaults, q}), []);
     }
     assert.equal(modelFamilyKey(r.model_repo), "cyber-frost-35b");
-    const other = {...r,model_repo:"other/Cyber-Frost-35B-FP8"};
+    const other = {...timedRun(2),model_repo:"other/Cyber-Frost-35B-FP8"};
     assert.equal(name(other), "Cyber-Frost 35B");
+    assert.deepEqual(board([r,other],{...defaults,group:true}).sections.map(g=>g.title),[name(r),name(other)]);
     assert.deepEqual(board([r,other],{...defaults,model:"Qwen"}).pool,[r]);
     assert.deepEqual(reasons(other,{...defaults,q:"Qwen"}),["Search mismatch"]);
   }

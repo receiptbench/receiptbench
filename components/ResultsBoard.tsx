@@ -45,9 +45,12 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
   const col = (k: View["sort"], n: string) => {
     const asc = (k === "name" || k === "warnings" || (k === "rank" && low(s))) !== s.reverse;
     return (
-      <th scope="col" aria-sort={s.sort !== k ? "none" : asc ? "ascending" : "descending"}>
+      <th scope="col" aria-sort={s.sort !== k ? "none" : s.group ? "other" : asc ? "ascending" : "descending"}>
         <button onClick={() => change({ sort: k, reverse: k === s.sort ? !s.reverse : false })}>
           {n} <span aria-hidden="true">{s.sort === k ? (asc ? "↑" : "↓") : "↕"}</span>
+          {s.group && s.sort === k && (
+            <span className="sr-only">, {asc ? "ascending" : "descending"} within each model</span>
+          )}
         </button>
       </th>
     );
@@ -59,13 +62,13 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
           title="Group results"
           options={[
             ["all", "All runs"],
-            ["model", "Best per model"],
+            ["model", "By model"],
           ]}
           value={s.group ? "model" : "all"}
           onChange={(k) => change({ group: k === "model" })}
         />
         <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />
-        {s.group && <small>Ranks include all matching runs.</small>}
+        {s.group && <small>{count(c.sections.length, "model")} · Sorted within each model.</small>}
         {(s.reverse || s.sort !== "rank") && (
           <span className="rb-small">
             Sorting changes the order in both views. Ranks stay the same.{" "}
@@ -95,7 +98,7 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
         <table className="rb-table rb-receipts">
           <thead>
             <tr>
-              <th>Rank</th>
+              <th>{s.group ? "Overall rank" : "Rank"}</th>
               {col("name", "Model & recipe")}
               <th>Hardware</th>
               {col("rank", scoreHeading(s))}
@@ -104,90 +107,106 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
               <th>Actions</th>
             </tr>
           </thead>
-          <tbody>
-            {c.rows.map((r) => {
-              const t = totals(r, s),
-                pinned = c.pins.includes(r);
-              return (
-                <tr key={r.run_id} data-selected={r === c.pick} data-run={r.run_id}>
-                  <td>
-                    <span className="rb-compact">Rank </span>
-                    {c.rank(r) ?? "—"}
-                  </td>
-                  <td>
-                    <button
-                      className="rb-row rb-model-select"
-                      title={name(r)}
-                      aria-pressed={r === c.pick}
-                      aria-label={name(r) + " · Receipt " + ref(r)}
-                      onClick={() => change({ sel: r.run_id })}
-                    >
-                      {r === c.pick ? <Mark k="tick" /> : <Glyph r={r} />}
-                      <span>{isCyberFrost(r) ? "Qwen4 35B" : name(r)}</span>
-                    </button>
-                    <small>
-                      {r.example && "Example · "}
-                      Receipt {ref(r)} · {isCyberFrost(r) && "Cyber-Frost · "}
-                      {r.quant} · {r.model_revision.slice(0, 9)}
-                    </small>
-                  </td>
-                  <td>
-                    {rig(r)}
-                    <small>{engine(r)}</small>
-                  </td>
-                  <td>
-                    <span className="rb-compact">{scoreHeading(s)} </span>
-                    <strong className="rb-result-number">{display(c.score(r), s)}</strong>
-                  </td>
-                  <td>
-                    <span className="rb-compact">{s.m === "points" ? "Points earned " : "Tool points "}</span>
-                    {t ? (
-                      <>
-                        {s.m === "points" ? t.earned + " / " + 2 * t.graded : t.points.toFixed(2) + "%"}
-                        <small>{s.m !== "points" && t.earned + "/" + 2 * t.graded + " · "}{t.graded} graded</small>
-                      </>
-                    ) : (
-                      "Unknown"
-                    )}
-                  </td>
-                  <td>
-                    <span className="rb-compact">Warnings </span>
-                    <Link href={detail(r, s) + "#warnings"} className="rb-link">
-                      {t?.warnings ?? "Unknown"}
-                      <span className="sr-only"> Tool-Eval warnings for {ref(r)}</span>
-                    </Link>
-                  </td>
-                  <td>
-                    <div className="rb-row">
-                      <Link className="rb-btn" href={detail(r, s)}>
-                        Inspect
-                      </Link>
-                      <button
-                        className="rb-icon"
-                        aria-label={"Pin " + ref(r)}
-                        aria-pressed={pinned}
-                        disabled={!pinned && c.pins.length >= 3}
-                        onClick={() =>
-                          change({
-                            pins: (pinned ? c.pins.filter((x) => x !== r) : c.pins.concat(r))
-                              .map((x) => x.run_id)
-                              .join(","),
-                          })
-                        }
-                      >
-                        <Mark k="pin" />
-                      </button>
+          {c.sections.map(({ key, title, items }) => (
+            <tbody key={key} aria-label={title || undefined}>
+              {s.group && (
+                <tr>
+                  <th scope="rowgroup" colSpan={7} className="col-span-full">
+                    <div className="flex flex-wrap items-center gap-2 whitespace-normal [overflow-wrap:anywhere]">
+                      <span role="heading" aria-level={3} className="text-base font-semibold">{title}</span>
+                      <span className="rb-small">{count(items.length, "run")}</span>
                     </div>
-                  </td>
+                  </th>
                 </tr>
-              );
-            })}
-          </tbody>
+              )}
+              {items.map((r) => {
+                const t = totals(r, s),
+                  pinned = c.pins.includes(r);
+                return (
+                  <tr key={r.run_id} data-selected={r === c.pick} data-run={r.run_id}>
+                    <td>
+                      <span className="rb-compact">Rank </span>
+                      {c.rank(r) ?? "—"}
+                    </td>
+                    <td>
+                      <button
+                        className={"rb-row rb-model-select" + (s.group ? " min-w-0! text-left" : "")}
+                        title={s.group ? name(r) + " · " + r.quant : name(r)}
+                        aria-pressed={r === c.pick}
+                        aria-label={name(r) + (s.group ? " · " + r.quant : "") + " · Receipt " + ref(r)}
+                        onClick={() => change({ sel: r.run_id })}
+                      >
+                        {r === c.pick ? <Mark k="tick" /> : <Glyph r={r} />}
+                        {s.group ? (
+                          <span className="whitespace-normal! [overflow-wrap:anywhere]">{r.quant}</span>
+                        ) : (
+                          <span>{isCyberFrost(r) ? "Qwen4 35B" : name(r)}</span>
+                        )}
+                      </button>
+                      <small>
+                        {r.example && "Example · "}
+                        Receipt {ref(r)} · {!s.group && isCyberFrost(r) && "Cyber-Frost · "}
+                        {s.group ? "@" + r.submitter : r.quant} · {r.model_revision.slice(0, 9)}
+                      </small>
+                    </td>
+                    <td>
+                      {rig(r)}
+                      <small>{engine(r)}</small>
+                    </td>
+                    <td>
+                      <span className="rb-compact">{scoreHeading(s)} </span>
+                      <strong className="rb-result-number">{display(c.score(r), s)}</strong>
+                    </td>
+                    <td>
+                      <span className="rb-compact">{s.m === "points" ? "Points earned " : "Tool points "}</span>
+                      {t ? (
+                        <>
+                          {s.m === "points" ? t.earned + " / " + 2 * t.graded : t.points.toFixed(2) + "%"}
+                          <small>{s.m !== "points" && t.earned + "/" + 2 * t.graded + " · "}{t.graded} graded</small>
+                        </>
+                      ) : (
+                        "Unknown"
+                      )}
+                    </td>
+                    <td>
+                      <span className="rb-compact">Warnings </span>
+                      <Link href={detail(r, s) + "#warnings"} className="rb-link">
+                        {t?.warnings ?? "Unknown"}
+                        <span className="sr-only"> Tool-Eval warnings for {ref(r)}</span>
+                      </Link>
+                    </td>
+                    <td>
+                      <div className="rb-row">
+                        <Link className="rb-btn" href={detail(r, s)}>
+                          Inspect
+                        </Link>
+                        <button
+                          className="rb-icon"
+                          aria-label={"Pin " + ref(r)}
+                          aria-pressed={pinned}
+                          disabled={!pinned && c.pins.length >= 3}
+                          onClick={() =>
+                            change({
+                              pins: (pinned ? c.pins.filter((x) => x !== r) : c.pins.concat(r))
+                                .map((x) => x.run_id)
+                                .join(","),
+                            })
+                          }
+                        >
+                          <Mark k="pin" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
       </div>
       <small>
-        Tool points and warnings cover all 109 tasks for the selected mode. Unavailable measurements stay
-        last.
+        Tool points and warnings cover all 109 tasks for the selected mode. Unavailable measurements
+        appear last{s.group && " within each model"}.
       </small>
     </div>
   );
@@ -309,8 +328,13 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         </div>
       </div>
       <Workload {...props} />
-      {filters.length > 0 && (
+      {(s.group || filters.length > 0) && (
         <div className="rb-row rb-chips">
+          {s.group && (
+            <button className="rb-chip" aria-label="Remove grouping by model" onClick={() => change({ group: false })}>
+              Grouped by model <Mark k="close" size={14} />
+            </button>
+          )}
           {filters.map((x) => (
             <button
               key={x.k}
@@ -380,7 +404,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         </p>
       )}
       <div role="status" className="sr-only">
-        {count(pool.length, "matching receipt")}. {s.group && c.rows.length + " shown. "}{label(s)}.{" "}
+        {count(pool.length, "matching receipt")}. {s.group && "Grouped by model. "}{label(s)}.{" "}
         {pick && ref(pick) + " selected · " + display(c.score(pick), s)} {count(pins.length, "pin")}.
       </div>
       {!!measured.length ? (
@@ -428,13 +452,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
                 disabled={!measured.length}
                 onClick={() => change({ table: !s.table })}
               >
-                <Mark k={show ? "down" : "right"} /> Detailed receipts <span>{c.rows.length}{s.group && " of " + pool.length}</span>
+                <Mark k={show ? "down" : "right"} /> Detailed receipts <span>{c.rows.length}</span>
               </button>
               {reason}
               {!!unmeasured && <small>{unmeasured} unmeasured</small>}
-              {s.group && !show && (
-                <button className="rb-link" onClick={() => change({ group: false })}>Show all runs</button>
-              )}
             </div>
             <Link
               className="rb-link"

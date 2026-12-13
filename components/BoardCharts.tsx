@@ -223,9 +223,9 @@ function Curve({ s, c, change }: Chart) {
 }
 
 function Tasks({ s, c, change }: Chart) {
-  const [a, b] = c.visibleMeasured;
+  const [a, b] = c.measured;
   const overall = (r: Run) => outcomes(r, { ...s, limit: 0 })!.met;
-  const best = a && c.visibleMeasured.reduce((x, y) => (overall(y) > overall(x) ? y : x), a);
+  const best = a && c.measured.reduce((x, y) => (overall(y) > overall(x) ? y : x), a);
   const other = best === a ? b : best;
   const tie = b && c.score(a) === c.score(b);
   return (
@@ -290,9 +290,7 @@ function Tasks({ s, c, change }: Chart) {
       )}
       <figcaption className="rb-small">
         {!b ? (
-          c.measured.length > 1
-            ? "One model has timing data. Select All runs to compare receipts."
-            : "One observation. No head-to-head ranking."
+          "One observation. No head-to-head ranking."
         ) : (
           <>
             <strong>
