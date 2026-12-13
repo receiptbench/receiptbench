@@ -296,7 +296,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="break-words text-[28px] font-bold tracking-tight lg:text-[40px]">{name(run)} · {ref(run)}</h1>
+            <h1 className="text-balance break-words text-[28px] font-bold tracking-tight lg:text-[40px]">{name(run)} · {ref(run)}</h1>
             {base ? (
               <span
                 className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
@@ -320,7 +320,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 </span>
               </>
             ) : null}{" "}
-            · Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
+            · Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link wrap-anywhere font-mono">{run.model_repo}</a>}{" "}
             at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine, sw.engine_version)} · {run.quant} · {day(run.submitted_at)}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
@@ -329,11 +329,12 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:justify-end">
+        <div className="rb-run-actions sm:justify-self-start lg:col-span-5 lg:justify-self-end">
           {run.recipe_url ? (
-            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm" title={run.recipe_url}>
+            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary" title={run.recipe_url}
+              aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
               <Icon name="folder-git-2" size={16} />
-              Recipe: {recipeLabel(run.recipe_url)}
+              Setup guide
             </a>
           ) : null}
           {bundleUrl ? (
@@ -345,7 +346,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <CopyButton text={mdText} label="Copy Markdown" primary={!run.recipe_url} />
           )}
           {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
-          {commandOk ? <CopyButton text={reproduce} label="Copy local command" /> : null}
+          {commandOk ? <CopyButton text={reproduce} label="Copy command" /> : null}
         </div>
       </header>
 
