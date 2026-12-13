@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   compareHref,
@@ -210,6 +210,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const duplicate = new Set(rs).size !== rs.length;
   const missing = ids.some((id, i) => id && !selections[i]);
   const ready = !!selections[0] && !!selections[1] && !duplicate && !missing;
+  const headers = useRef<HTMLTableSectionElement>(null);
+  const changedSlot = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    // The second choice replaces the initial picker. Its original trigger no longer exists.
+    if (changedSlot.current === null) return;
+    headers.current?.querySelectorAll<HTMLButtonElement>(".rb-change-run")[changedSlot.current]?.focus();
+    changedSlot.current = null;
+  }, [params]);
   const match = ready ? paired(a, b, s) : null;
   const score = (r: Run) => value(r, s, runs);
   const perf = profile(s) === "shared" || profile(s) === "solo";
@@ -225,6 +233,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const variant = runVariants(runs);
   const changeRun = (id: string) => {
     if (slot === null) return;
+    changedSlot.current = slot;
     update(ids.map((current, i) => (i === slot ? id : current === id ? ids[slot] : current)));
   };
   const identify = (r: Run) => column(rs.indexOf(r)) + " · " + name(r);
@@ -738,7 +747,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             </div>
             <div className="rb-card rb-matrix">
               <table aria-label="Run comparison" role="table" data-runs={rs.length}>
-                <thead role="rowgroup">
+                <thead role="rowgroup" ref={headers}>
                   <tr role="row">
                     <th role="columnheader" scope="col">
                       Key results

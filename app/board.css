@@ -897,6 +897,15 @@ button.rb-link {
   padding: 6px;
   margin: -6px;
 }
+@media (max-height: 450px) {
+  /* Let the dialog scroll as one surface when a keyboard leaves little vertical space. */
+  .rb-run-picker > .rb-pad {
+    max-height: none;
+  }
+  .rb-choices {
+    overflow: visible;
+  }
+}
 .rb-choice,
 .rb-pick-slot {
   display: flex;
