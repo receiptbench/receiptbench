@@ -1,34 +1,3 @@
-:root {
-  --rb-accent: #71d7bb;
-  --rb-soft: #16392f;
-  --rb-track: #414d4a;
-  --rb-caution: #ffcf69;
-  --rb-paper: #163d34;
-}
-:root[data-theme="light"],
-:root[data-theme="white"] {
-  --rb-accent: #006658;
-  --rb-soft: #e0f5ee;
-  --rb-track: #d9e1dc;
-  --rb-caution: #784600;
-  --rb-paper: #fff3d5;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    --rb-accent: #006658;
-    --rb-soft: #e0f5ee;
-    --rb-track: #d9e1dc;
-    --rb-caution: #784600;
-    --rb-paper: #fff3d5;
-  }
-}
-:root[data-theme="white"] {
-  --gold: #815209;
-}
-:root[data-theme="dark"],
-:root[data-theme="oled"] {
-  --muted: #aab6bd;
-}
 body .wrap {
   max-width: 1260px;
   padding-inline: clamp(16px, 4vw, 48px);
@@ -48,14 +17,17 @@ body .site-header .header-row {
   background: none;
 }
 .site-header [aria-current="page"] span {
-  background: #efaa23;
+  background: var(--rb-accent);
   bottom: -0.8rem;
   height: 3px;
 }
 .site-header a.bg-amber {
-  background: #ffce64;
-  color: #192824;
-  border: 1px solid #e5ac41;
+  background: transparent;
+  color: var(--rb-accent);
+  border: 1px solid currentColor;
+}
+.site-header a.bg-amber:hover {
+  background: var(--rb-soft);
 }
 body .logo-word {
   font-size: 21px;
@@ -232,9 +204,9 @@ body:has(.rb-dialog[open]) {
   color: var(--muted);
 }
 .rb-btn.primary {
-  background: #ffce64;
-  color: #142822;
-  border-color: #efb642;
+  background: var(--rb-accent);
+  color: var(--panel);
+  border-color: var(--rb-accent);
 }
 .rb-btn:not(:disabled):hover,
 .rb-icon:hover,
@@ -310,9 +282,8 @@ button.rb-link {
   padding: 4px 6px;
 }
 .rb-switch button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--bg);
-  box-shadow: 0 1px 4px #0f251926;
+  background: var(--rb-accent);
+  color: var(--panel);
 }
 .rb-switch button[aria-pressed="false"]:hover {
   background: var(--panel);
@@ -331,8 +302,9 @@ button.rb-link {
 .rb-tag {
   padding: 4px 8px;
   font-size: 12px;
-  background: var(--rb-paper);
-  color: var(--rb-caution);
+  background: var(--panel2);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .rb-hero {
   display: grid;
@@ -367,7 +339,8 @@ button.rb-link {
 }
 .rb-bar[aria-pressed="true"],
 .rb-measure[data-active="true"],
-.rb-key[aria-pressed="true"] {
+.rb-key[aria-pressed="true"],
+.rb-table tr[data-selected="true"] {
   background: var(--rb-soft);
 }
 .rb-bar:hover,
@@ -386,7 +359,7 @@ button.rb-link {
 }
 .rb-bar strong {
   text-align: right;
-  color: var(--rb-accent);
+  color: var(--ink);
   font-size: 17px;
   white-space: nowrap;
   font-family: var(--font-mono);
@@ -401,19 +374,12 @@ button.rb-link {
   height: 25px;
   border-radius: 7px;
   flex-shrink: 0;
-  color: #136746;
-  background: #e6f4ed;
-}
-.rb-glyph.snow {
-  background: #e1f3ff;
-  color: #126aa8;
-}
-.rb-glyph.wave {
-  background: #ebefff;
-  color: #3449bf;
+  color: var(--muted);
+  background: var(--panel2);
 }
 .rb-track {
   display: flex;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 80%, var(--panel));
   overflow: hidden;
   background: var(--rb-track);
   height: 13px;
@@ -421,7 +387,7 @@ button.rb-link {
 }
 .rb-track i:first-child,
 .rb-legend i {
-  background: var(--rb-accent);
+  background: var(--rb-pass);
 }
 .rb-legend {
   gap: 18px;
@@ -444,7 +410,9 @@ button.rb-link {
 }
 .rb-track i:nth-child(2),
 .rb-legend .late {
-  background: repeating-linear-gradient(125deg, #ffe5ac 0 3px, #ad6c00 3px 5px);
+  background: repeating-linear-gradient(
+    125deg, var(--rb-caution) 0 3px, color-mix(in srgb, var(--rb-caution) 20%, var(--panel)) 3px 5px
+  );
 }
 .rb-hero figcaption {
   margin-top: auto;
@@ -458,8 +426,10 @@ button.rb-link {
   margin-top: 2px;
 }
 .rb-ticket {
-  background: linear-gradient(137deg, #103a31, #1e4a3e 65%, #0b342e);
-  color: #cee5db;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  color: var(--muted);
   padding: 20px 22px 26px;
   border-radius: 16px 16px 0 0;
   justify-content: space-between;
@@ -477,23 +447,27 @@ button.rb-link {
     linear-gradient(-45deg, var(--bg) 49%, transparent 50%) 0 0/18px 18px;
 }
 .rb-kicker {
+  color: var(--rb-accent);
+  background: var(--rb-soft);
+  padding: 4px 8px;
+  border-radius: 4px;
   text-transform: uppercase;
   font: 600 12px var(--font-mono);
   letter-spacing: 0.025em;
 }
 .rb-ticket h2 {
-  color: white;
+  color: var(--ink);
   font-size: 24px;
   margin-bottom: 3px;
 }
 .rb-total {
-  border-bottom: 1px dashed #ffffff45;
+  border-bottom: 1px dashed var(--line-strong);
   padding: 6px 0 14px;
 }
 .rb-total .rb-row {
   align-items: baseline;
   gap: 3px;
-  color: #ffce64;
+  color: var(--ink);
 }
 .rb-total strong {
   font-size: 37px;
@@ -516,15 +490,18 @@ button.rb-link {
 }
 .rb-columns b {
   display: block;
-  color: white;
+  color: var(--ink);
   font-size: 20px;
 }
 .rb-columns > div + div {
   padding-left: 16px;
-  border-left: 1px solid #ffffff36;
+  border-left: 1px solid var(--line-strong);
+}
+.rb-ticket a:not(.rb-btn, .rb-alert) {
+  color: var(--rb-accent);
 }
 .rb-alert {
-  color: #ffda86;
+  color: var(--rb-caution);
   font-weight: 600;
   gap: 5px;
 }
@@ -539,8 +516,8 @@ button.rb-link {
 }
 .rb-ticketacts button.rb-btn:not(:hover) {
   background: transparent;
-  color: white;
-  border-color: #9cc1b2;
+  color: var(--ink);
+  border-color: var(--line-strong);
 }
 .rb-more {
   font-size: 20px;
@@ -582,11 +559,10 @@ button.rb-link {
   margin-top: 4px;
 }
 .rb-table td strong {
-  color: var(--rb-accent);
+  color: var(--ink);
 }
-.rb-table tr[data-selected="true"] {
-  background: var(--rb-paper);
-  box-shadow: inset 3px 0 #edaa2c;
+.rb-table tr[data-selected="true"] .rb-model-select {
+  color: var(--rb-accent);
 }
 .rb-table .rb-row {
   flex-wrap: nowrap;
@@ -636,9 +612,9 @@ button.rb-link {
   border-color: currentColor;
 }
 .rb-scatter button[aria-pressed="true"] {
-  background: #ffce64;
-  color: #162a27;
-  border-color: #9c6100;
+  background: var(--rb-accent);
+  color: var(--panel);
+  border-color: var(--rb-accent);
   z-index: 1;
 }
 .rb-scatter button:focus-visible,
@@ -1152,7 +1128,7 @@ button.rb-link {
   color: var(--rb-caution);
 }
 .rb-comparison-key > span:first-child svg {
-  color: var(--rb-accent);
+  color: var(--rb-pass);
 }
 .rb-matrix {
   overflow: clip;
@@ -1224,8 +1200,8 @@ button.rb-link {
 }
 .rb-matrix [data-leading="true"],
 .rb-table [data-outcome="Passed"] {
-  background: var(--rb-soft);
-  color: var(--rb-accent);
+  background: color-mix(in srgb, var(--rb-pass) 9%, var(--panel));
+  color: var(--rb-pass);
 }
 .rb-matrix [data-leading="true"] small {
   color: inherit;

@@ -88,7 +88,7 @@ function Export({ s, runs, score, rank, dataset, path }: Props) {
       .map((r, i) => {
         const url = "https://receiptbench.dev/run/" + r.run_id;
         const row = [
-          ref(r),
+          "Receipt " + ref(r),
           name(r).slice(0, 40),
           rig(r).slice(0, 32),
           display(score(r), s),
@@ -98,7 +98,7 @@ function Export({ s, runs, score, rank, dataset, path }: Props) {
       })
       .join("");
     download(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#133e34"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="23" fill="#ffd16b">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · receiptbench.dev/standard</text></g></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="23" fill="#91b1ff">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · receiptbench.dev/standard</text></g></svg>`,
       "svg",
     );
   }

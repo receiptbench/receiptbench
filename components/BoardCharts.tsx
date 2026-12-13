@@ -351,7 +351,7 @@ function Frontier({ s, c, change }: Chart) {
             <span>{Math.max(...xs).toFixed(1)}</span>
           </div>
           <p className="rb-small">
-            Best tradeoffs · {edge.map((p) => ref(p.r)).join(", ")}. Selected in gold.{" "}
+            Best tradeoffs · {edge.map((p) => ref(p.r)).join(", ")}. Selected in blue.{" "}
             {points.length < c.measured.length ? "Some receipts lack exact tool results." : ""}
           </p>
         </>
