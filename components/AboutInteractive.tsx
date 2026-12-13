@@ -140,7 +140,7 @@ export function PrivacyInspector() {
             Privacy &amp; network audit
           </h3>
           <p className="text-sm text-muted">
-            Inspect exactly what <code className="font-mono text-ink">redact.py</code> strips before your bundle is signed.
+            These examples illustrate selected redactions. Raw Tool-Eval reports may include hostnames, local addresses, paths and prompts. Large files can be truncated in the preview. Review the full archive before consenting to a public upload.
           </p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:inline-flex sm:w-auto" role="tablist" aria-label="Privacy views">
@@ -188,7 +188,7 @@ export function PrivacyInspector() {
             <div className="rounded-lg border border-line bg-bg p-3.5">
               <p className="mb-1.5 flex items-center gap-1.5 font-mono text-xs font-semibold text-muted">
                 <Icon name="terminal" size={13} />
-                On your machine (never uploaded)
+                Example before redaction
               </p>
               <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-muted">
                 <code>{sample.raw}</code>
@@ -197,7 +197,7 @@ export function PrivacyInspector() {
             <div className="rounded-lg border border-gold/40 bg-bg p-3.5">
               <p className="mb-1.5 flex items-center gap-1.5 font-mono text-xs font-semibold text-good">
                 <Icon name="shield-check" size={13} />
-                Written to signed .rbz bundle
+                Example after redaction
               </p>
               <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-ink">
                 <code>{sample.scrubbed}</code>

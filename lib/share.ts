@@ -19,10 +19,11 @@ export function postText(run: Run) {
   const line = [
     `${modelName(run)} (${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class)}`,
     `C1 ${v(m.c1_draftable_toks, 0, " tok/s")}`,
-    `C4 ${v(m.c4_agg_toks, 0, " tok/s")}`,
+    `Estimated C4 ${v(m.c4_agg_toks, 0, " tok/s")}`,
     `TTFT ${v(m.ttft_ms_p50, 0, " ms")}`,
     `Tool-Eval ${v(m.quality_score, 1)}`,
     LEVELS[run.cert_level].label,
+    "@"+run.submitter+" · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
     run.example ? "example data" : "",
   ].filter(Boolean).join(" · ");
   return line + "\n" + runUrl(run);
@@ -36,18 +37,19 @@ export function markdownReceipt(run: Run) {
   const fidText = FIDELITY_META[fid.tier].label;
   const extraBits = [
     `Fidelity: ${fidText}`,
-    typeof m.prefill_32k_toks === "number" ? `32K Prefill: ${v(m.prefill_32k_toks, 0, " tok/s")}` : "",
+    typeof m.prefill_32k_toks === "number" ? `Long prompt Prefill: ${v(m.prefill_32k_toks, 0, " tok/s")}` : "",
     typeof m.replay_32k_ttft_ms === "number"
-      ? `32K Replay: ${v(m.replay_32k_ttft_ms, 0, " ms")}${typeof m.replay_32k_speedup_x === "number" ? ` (${v(m.replay_32k_speedup_x, 1, "x")})` : ""}`
+      ? `Long prompt Replay: ${v(m.replay_32k_ttft_ms, 0, " ms")}${typeof m.replay_32k_speedup_x === "number" ? ` (${v(m.replay_32k_speedup_x, 1, "x")})` : ""}`
       : "",
   ].filter(Boolean).join(" · ");
   return [
     `### ReceiptBench — ${modelName(run)} (${eng})`,
     "",
-    "| Hardware | Engine / Quant | C1 tok/s | C4 tok/s | TTFT ms | Tool-Eval | Cert |",
+    "| Hardware | Engine / Quant | C1 tok/s | Est. C4 tok/s | TTFT ms | Tool-Eval | Cert |",
     "| --- | --- | ---: | ---: | ---: | ---: | --- |",
     `| ${hw} | ${eng} | ${v(m.c1_draftable_toks, 1)} | ${v(m.c4_agg_toks, 1)} | ${v(m.ttft_ms_p50, 0)} | ${v(m.quality_score, 1)} | ${LEVELS[run.cert_level].label} |`,
     "",
+    `Results by @${run.submitter} · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)`,
     `Model: \`${run.model_repo}@${shortSha(run.model_revision, 12)}\` · ${extraBits} · Receipt: ${runUrl(run)}`,
   ].join("\n");
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useViewNavigation } from "./ViewNavigation";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
@@ -11,6 +12,7 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const rawPath = usePathname();
+  const viewHref=useViewNavigation();
   const pathname = !rawPath || rawPath === "/index" || rawPath === "/index/" ? "/" : rawPath;
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
   }, [open]);
 
   return (
-    <div className="md:hidden">
+    <div className="lg:hidden">
       <button ref={btn} type="button" aria-expanded={open} aria-controls="mobile-menu" aria-label="Menu" onClick={() => setOpen(!open)} className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] text-ink hover:bg-panel2">
         <Icon name={open ? "x" : "menu"} size={22} />
       </button>
@@ -43,7 +45,7 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
           <ul className="mx-auto max-w-[1360px] px-4 py-2">
             {items.map((n) => (
               <li key={n.href}>
-                <Link href={n.href} aria-current={(n.href === "/" ? pathname === "/" || pathname.startsWith("/run/") : pathname === n.href || pathname.startsWith(n.href + "/")) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink hover:bg-panel2 aria-[current=page]:text-gold">
+                <Link href={viewHref(n.href)} aria-current={(n.href === "/" ? pathname === "/" || pathname.startsWith("/run/") : pathname === n.href || pathname.startsWith(n.href + "/")) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink hover:bg-panel2 aria-[current=page]:text-gold">
                   {n.label}
                 </Link>
               </li>

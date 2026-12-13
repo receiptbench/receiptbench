@@ -1,8 +1,11 @@
 import { EXAMPLE_RUNS } from "./examples";
 import { checkRow } from "./rowcheck";
 import { effectiveLevel } from "./levels";
-import { datasetId, datasetUrl } from "./site";
+import { datasetId, datasetUrl, DEFAULT_DATASET } from "./site";
 import type { Run, Submission } from "./types";
+import archive from "./archive-evidence.json";
+import { readEvidence } from "./evidence";
+import { inferFidelityTier } from "./fidelity";
 
 /** Hub base URL. Tests may point it at a local fake, and never in production. */
 const HF = (() => {
@@ -41,7 +44,15 @@ async function getDatasetRuns(): Promise<Run[]> {
         const { cooling: _cooling, ...hardware } = rest.hardware as Run["hardware"] & { cooling?: string };
         void _notes;
         void _cooling;
-        rows.push({ ...rest, hardware, example: false, cert_level: effectiveLevel(row) });
+        // The original index lacks timing fields. Match validated historical projections
+        // by both ID and bundle digest, only after the live listing passes visibility checks.
+        const entry = datasetId() === DEFAULT_DATASET && typeof row.bundle_sha256 === "string"
+          ? (archive as Record<string, { id: string; data: unknown }>)[row.bundle_sha256] : undefined;
+        const evidence = readEvidence(row, entry?.id === row.run_id ? entry.data : row.evidence);
+        const { engine, engine_version, stack_hash, spec_decoding, launch_args } = row.software;
+        const software = { engine, engine_version, stack_hash, spec_decoding };
+        const inferred_fidelity = inferFidelityTier(row.quant, launch_args);
+        rows.push({ ...rest, evidence, hardware, software, inferred_fidelity, example: false, cert_level: effectiveLevel(row) });
       }
     } catch {}
   }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Attribution } from "@/components/Methods";
 import { PrivacyInspector } from "@/components/AboutInteractive";
 import { Icon, type IconName } from "@/components/Icon";
 import { SITE } from "@/lib/site";
@@ -22,12 +23,12 @@ const CLI_CAPABILITIES: { icon: IconName; title: string; text: string }[] = [
   {
     icon: "file-signature",
     title: "Writes one signed receipt",
-    text: "Runs both benchmarks against your server, removes identifying details from captured logs and settings, and packs the evidence into a signed .rbz archive.",
+    text: "Runs both benchmarks against your server, redacts selected settings and logs, and packs the evidence into a signed .rbz archive.",
   },
   {
     icon: "upload-cloud",
     title: "Lets you review before uploading",
-    text: "You can submit a new benchmark or an existing receipt. Either way, the CLI previews the bundle and asks for approval before opening a Hugging Face pull request.",
+    text: "You can submit a new benchmark or an existing receipt. Either way, the CLI shows a limited preview and asks for approval before opening a Hugging Face pull request.",
   },
 ];
 
@@ -88,6 +89,7 @@ export default function About() {
           </div>
         </aside>
       </header>
+      <Attribution />
 
       <section aria-labelledby="cli" className="space-y-4">
         <div>

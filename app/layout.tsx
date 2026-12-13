@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
+import { Suspense } from "react";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
@@ -14,6 +15,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { examplesEnabled } from "@/lib/data";
 import { SITE } from "@/lib/site";
 import "./globals.css";
+import "./board.css";
 
 const geist = Geist({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist", display: "swap" });
 const geistMono = Geist_Mono({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist-mono", display: "swap" });
@@ -69,8 +71,9 @@ const THEME_SCRIPT = 'try{var t=localStorage.getItem("rb-theme");if(t==="dark"||
 
 const NAV = [
   { href: "/", label: "Leaderboard" },
+  { href: "/hardware", label: "Hardware" },
+  { href: "/compare", label: "Compare" },
   { href: "/standard", label: "Standard" },
-  { href: "/credits", label: "Credits" },
   { href: "/about", label: "About" },
 ];
 
@@ -95,11 +98,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/" data-logo className="inline-flex min-h-11 shrink-0 items-center" aria-label={SITE.name + " home"}>
               <Logo />
             </Link>
-            <NavLinks items={NAV} />
+            <Suspense fallback={null}><NavLinks items={NAV} /></Suspense>
             <div className="flex items-center gap-1">
               <HeaderSubmit />
               <span className="header-theme contents"><ThemeToggle /></span>
-              <MobileMenu items={NAV} />
+              <Suspense fallback={null}><MobileMenu items={NAV} /></Suspense>
             </div>
           </div>
         </header>
@@ -113,7 +116,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Image src="/favicon.svg" alt="" width={20} height={20} unoptimized className="h-5 w-5" />
                 {SITE.name}
               </span>
-              <span><Icon name="scale" />CC-BY-4.0 results</span>
+              <Link className="prose-link" href="/credits">Credits &amp; licenses</Link>
+              <span><Icon name="scale" />CC BY 4.0 results</span>
               <span>Apache-2.0 code</span>
             </div>
             <div className="footer-group">

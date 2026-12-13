@@ -1,0 +1,284 @@
+"use client";
+import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import {
+  compareHref,
+  deadline,
+  display,
+  name,
+  outcomes,
+  parseView,
+  query,
+  ref,
+  totals,
+  type View,
+} from "@/lib/board";
+import { loadKeys } from "@/lib/evidence";
+import { spreadPct } from "@/lib/format";
+import type { Run } from "@/lib/types";
+import { Timing, Select } from "./BoardControls";
+import { Track } from "./BoardCharts";
+import { parseTilt, type IndexBreakdown, type RankTilt } from "@/lib/ranking";
+import { IndexDetails } from "./IndexBreakdown";
+
+type HistoricalScore = {
+  breakdown: IndexBreakdown | null;
+  rankAll?: { rank: number; tied: boolean };
+  rankRig?: { rank: number; tied: boolean };
+  count: number;
+};
+
+export function ReceiptHistory({ run, hardware, onFrontier, scores }: {
+  run: Run;
+  hardware: string;
+  onFrontier: boolean;
+  scores: Record<RankTilt, HistoricalScore>;
+}) {
+  const view = useSearchParams();
+  const selected = view.get("m") ?? view.get("tilt");
+  const tilt = parseTilt(selected);
+  const preset = tilt[0].toUpperCase() + tilt.slice(1);
+  const { breakdown, rankAll, rankRig, count } = scores[tilt];
+  return (
+    <details className="card" open={selected === tilt}>
+      <summary className="cursor-pointer font-semibold">Historical ReceiptIndex v0.3 · {preset}</summary>
+      <p className="my-3 text-sm text-muted">
+        {rankAll ? (
+          <>
+            {rankAll.tied ? "Tied at " : ""}#{rankAll.rank} of {count}
+            {breakdown ? " by historical ReceiptIndex (" + preset + ")" : " by C1 speed"}
+            {rankRig && <> · {rankRig.tied ? "Tied at " : ""}#{rankRig.rank} on {hardware}</>}
+          </>
+        ) : "Historical rank unavailable."}
+        {onFrontier && " · On the historical frontier for C1 speed vs. published tool grade."}
+      </p>
+      {breakdown && (
+        <section aria-labelledby="index-breakdown">
+          <h2 id="index-breakdown" className="sr-only">ReceiptIndex breakdown</h2>
+          <IndexDetails run={run} b={breakdown} />
+        </section>
+      )}
+    </details>
+  );
+}
+
+export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
+  const [kind, setKind] = useState(rs.length > 1 ? "diff" : "warnings");
+  const sets = rs.map((r) => outcomes(r, s));
+  const first = sets[0];
+  if (!first || sets.some((x) => !x))
+    return <p>Some receipts lack task evidence for this mode. Case comparisons are unavailable.</p>;
+  const rows = first.items
+    .map((x, i) => ({ id: x.id, items: sets.map((t) => t!.items[i]) }))
+    .filter(({ items }) => {
+      switch (kind) {
+        case "diff":
+          return items.some((x) => x.status !== items[0].status || x.warning !== items[0].warning);
+        case "warnings":
+          return items.some((x) => x.warning);
+        case "late":
+          return items.some((x) => x.status === "Passed later");
+        case "missed":
+          return items.some((x) => x.score < 2);
+        default:
+          return true;
+      }
+    });
+  return (
+    <details>
+      <summary>Task evidence · {first.total} scheduled</summary>
+      <div className="rb-stack">
+        <div className="rb-row spread">
+          <Select
+            title="Show tasks"
+            value={kind}
+            onChange={setKind}
+            options={{
+              ...(rs.length > 1 ? { diff: "Different outcomes" } : {}),
+              warnings: "Warnings",
+              late: "Passed later",
+              missed: "No full pass",
+              all: "All selected tasks",
+            }}
+          />
+          <span role="status">{rows.length} matching</span>
+        </div>
+        {rows.length === 0 ? (
+          <p>No tasks match this selection.</p>
+        ) : (
+          <div
+            className="rb-scroll rb-card"
+            style={{ maxHeight: 390 }}
+            tabIndex={0}
+            role="region"
+            aria-label="Task outcomes"
+          >
+            <table className="rb-table cases">
+              <thead>
+                <tr>
+                  <th>Case</th>
+                  {rs.map((r) => (
+                    <th key={r.run_id}>
+                      {ref(r)} {name(r)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ id, items }) => (
+                  <tr key={id}>
+                    <th scope="row">{id}</th>
+                    {items.map((v, i) => (
+                      <td key={rs[i].run_id}>
+                        {v.status}
+                        {v.time ? " · " + (v.time / 100).toFixed(2) + " s" : ""}
+                        {v.warning && <strong> · Warning</strong>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="rb-small">
+          Times cover all turns in the task. Ungraded infrastructure failures stay in the scheduled count. Warning
+          IDs come from the harness. Prompts and transcripts stay out of this view.
+        </p>
+      </div>
+    </details>
+  );
+}
+
+export function SetupCheck() {
+  const [checked, setChecked] = useState([false, false, false]);
+  return (
+    <div className="rb rb-stack py-4">
+      <h3>Check your setup</h3>
+      <p className="rb-small">This checklist stays in your browser. It cannot inspect your computer.</p>
+      {[
+        "My hardware and topology match",
+        "My build, precision and model revision match",
+        "My local endpoint is ready",
+      ].map((n, i) => (
+        <label key={n}>
+          <input
+            type="checkbox"
+            checked={checked[i]}
+            onChange={(e) => setChecked(checked.map((v, j) => (i === j ? e.target.checked : v)))}
+          />{" "}
+          {n}
+        </label>
+      ))}
+      <p role="status">{checked.filter(Boolean).length} of 3 confirmed</p>
+    </div>
+  );
+}
+export function ReceiptCompare({ r }: { r: Run }) {
+  const params = useSearchParams();
+  const s = parseView(new URLSearchParams(params), [r]);
+  const p = new URLSearchParams(compareHref([r], s).split("?")[1]);
+  [...new Set(s.pins.split(","))]
+    .filter((id) => id && id !== r.run_id)
+    .slice(0, 2)
+    .forEach((id, i) => p.set(i ? "c" : "b", id));
+  return (
+    <Link className="btn-secondary" href={"/compare?" + p}>
+      Compare
+    </Link>
+  );
+}
+export function TaskEvidence({ r }: { r: Run }) {
+  const params = useSearchParams();
+  const s = parseView(new URLSearchParams(params), [r]);
+  const t = outcomes(r, s),
+    a = totals(r, s),
+    grid = r.evidence?.grid;
+  const change = (v: Partial<View>) =>
+    window.history.replaceState(null, "", "?" + query({ ...s, ...v }) + "#tasks");
+  return (
+    <section id="tasks" className="rb rb-stack rb-card rb-pad">
+      <div className="rb-row spread">
+        <h2>
+          {ref(r)} · Full passes by deadline{" "}
+          <Link className="rb-tag" href="/standard#on-time">
+            Pilot
+          </Link>
+        </h2>
+        <Link className="rb-link" href={"/?" + query({ ...s, sel: r.run_id })}>
+          Back to these results
+        </Link>
+      </div>
+      <Timing {...{ s, change }} />
+      {t && a ? (
+        <>
+          <div className="rb-row spread">
+            <h3>
+              {display(t.met, { ...s, m: "timed" })} · {deadline(s)}
+            </h3>
+            <span>
+              {t.late} passed later · {t.partial} partial · {t.failed} failed · {t.total - t.graded} ungraded
+            </span>
+          </div>
+          <Track {...{ s, r }} />
+          <p>
+            {t.warnings} warnings in this selection · {a.warnings} across 109 tasks.{" "}
+            {a.warnings > 0 ? "The Tool-Eval safety gate flagged this run. " : ""}Harness validation checks the
+            receipt. It cannot establish safe deployment.
+          </p>
+          <p className="rb-small">
+            Full suite · {a.earned}/{a.graded * 2} points ({a.points.toFixed(2)}%) · published grade{" "}
+            {r.metrics.tool_eval_hard_score?.[s.mode]}% · one trial per task. The token limit depends on the
+            requested mode. Actual reasoning behavior is unconfirmed.
+          </p>
+          <CaseList rs={[r]} s={s} />
+        </>
+      ) : (
+        <p>
+          Task timings and warning details are unavailable for this mode. The published grade remains visible in
+          the receipt.
+        </p>
+      )}
+      <details>
+        <summary>Throughput and first-token waits by load</summary>
+        {grid ? (
+          <div className="rb-stack">
+            <p>
+              Check each workload separately. Throughput spread above 5% gets flagged. The 10% limit applies to
+              throughput only.
+            </p>
+            {loadKeys.map((k) => {
+              const { speed, wait } = grid[k];
+              const load = Number(k.split("_")[1]);
+              const spread = 100 * spreadPct(speed)!;
+              return (
+                <div className="rb-note" key={k}>
+                  <div>
+                    <strong>
+                      {k.replace("_", " · C")} · {spread.toFixed(2)}% spread{" "}
+                      {spread > 10 ? "· over limit" : spread > 5 ? "· flagged" : ""}
+                    </strong>
+                    <p>
+                      {load > 1 ? "Estimated total" : "Wall speed"} · {speed.join(" / ")} tok/s
+                    </p>
+                    {load > 1 && <p>Per stream · {speed.map((n) => (n / load).toFixed(2)).join(" / ")} tok/s</p>}
+                    <p>First streamed token · repeat medians {wait.join(" / ")} ms</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p>Separate repeat measurements are unavailable.</p>
+        )}
+      </details>
+      <p className="rb-note">
+        Long prompt · {r.evidence?.prompt_tokens?.toLocaleString("en-US") ?? "unknown"} tokens.{" "}
+        {r.metrics.cold_32k_ttft_ms != null
+          ? "One first request and one replay. Cache hits are unconfirmed."
+          : "No measured pair."}
+      </p>
+    </section>
+  );
+}

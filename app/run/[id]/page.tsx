@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
+import { loadKeys } from "@/lib/evidence";
+import { TaskEvidence, ReceiptCompare, SetupCheck, ReceiptHistory } from "@/components/TaskEvidence";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
-import { IndexBreakdownCard } from "@/components/IndexBreakdown";
-import { ModelLabel } from "@/components/ModelLabel";
+import { name,ref } from "@/lib/board";
 import { RunCommand } from "@/components/RunCommand";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
@@ -16,9 +18,9 @@ import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
-import { engineLabel, hardwareLabel } from "@/lib/hardware";
+import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
-import { frontierIds, overallScore, rankOverallWithTies } from "@/lib/ranking";
+import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, rankWithTies, reference, repeatRange, type Better } from "@/lib/stats";
@@ -51,8 +53,8 @@ const HERO: { field: Field; label: string; unit: string; better: Better; digits:
   { field: "c1_adversarial_toks", label: "C1 adversarial", unit: "tok/s", better: "desc", digits: 1 },
   { field: "c4_agg_toks", label: "C4 aggregate", unit: "tok/s", better: "desc", digits: 1 },
   { field: "c8_agg_toks", label: "C8 aggregate", unit: "tok/s", better: "desc", digits: 1 },
-  { field: "prefill_32k_toks", label: "Cold 32K prefill", unit: "tok/s", better: "desc", digits: 0 },
-  { field: "replay_32k_ttft_ms", label: "32K prefix replay", unit: "ms", better: "asc", digits: 0 },
+  { field: "prefill_32k_toks", label: "Long prompt prefill", unit: "tok/s", better: "desc", digits: 0 },
+  { field: "replay_32k_ttft_ms", label: "Long prompt replay", unit: "ms", better: "asc", digits: 0 },
   { field: "ttft_ms_p50", label: "TTFT p50", unit: "ms", better: "asc", digits: 0 },
   { field: "quality_score", label: "Tool-Eval Hard", unit: "/100", better: "desc", digits: 1 },
 ];
@@ -91,10 +93,10 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
           </span>
         ) : null}
         {t.field === "prefill_32k_toks" && typeof run.metrics.cold_32k_ttft_ms === "number" ? (
-          <span className="font-mono text-xs text-muted">Cold TTFT {num(run.metrics.cold_32k_ttft_ms, 0)} ms</span>
+          <span className="font-mono text-xs text-muted">First wait {num(run.metrics.cold_32k_ttft_ms, 0)} ms</span>
         ) : null}
         {t.field === "replay_32k_ttft_ms" && typeof run.metrics.replay_32k_speedup_x === "number" ? (
-          <span className="font-mono text-xs text-muted">{num(run.metrics.replay_32k_speedup_x, 1)}x vs cold</span>
+          <span className="font-mono text-xs text-muted">{num(run.metrics.replay_32k_speedup_x, 1)}x vs first</span>
         ) : null}
         {value !== null ? (
           <Delta d={d} label={ref.label} />
@@ -136,24 +138,29 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
   const ranked = isRanked(run.cert_level);
 
-  const hasOverall = overallScore(run, "balanced", pool) !== null;
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
-  const overallPool = hasOverall
-    ? pool
-        .filter((r) => overallScore(r, "balanced", pool) !== null)
-        .sort((a, b) => overallScore(b, "balanced", pool)! - overallScore(a, "balanced", pool)!)
-    : pool
-        .filter((r) => typeof r.metrics.c1_draftable_toks === "number")
-        .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
-  const rig = overallPool.filter((r) => r.hardware.hardware_class === hw.hardware_class);
-  const rankOf = (rows: Run[]) => {
-    const idx = rows.findIndex((r) => r.run_id === run.run_id);
-    if (idx < 0) return undefined;
-    return hasOverall ? rankOverallWithTies(rows, "balanced", pool)[idx] : rankWithTies(rows, "c1_draftable_toks")[idx];
+  // Keep the receipt statically renderable so unknown runs get a real 404.
+  // Send only three summaries to the preset switcher, never the entire pool.
+  const scoreForPreset = (tilt: RankTilt) => {
+    const breakdown = indexBreakdown(run, tilt, pool);
+    const hasOverall = breakdown !== null;
+    const overallPool = hasOverall
+      ? pool
+          .filter((r) => overallScore(r, tilt, pool) !== null)
+          .sort((a, b) => overallScore(b, tilt, pool)! - overallScore(a, tilt, pool)!)
+      : pool
+          .filter((r) => typeof r.metrics.c1_draftable_toks === "number")
+          .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
+    const rig = overallPool.filter((r) => r.hardware.hardware_class === hw.hardware_class);
+    const rankOf = (rows: Run[]) => {
+      const idx = rows.findIndex((r) => r.run_id === run.run_id);
+      if (idx < 0) return undefined;
+      return hasOverall ? rankOverallWithTies(rows, tilt, pool)[idx] : rankWithTies(rows, "c1_draftable_toks")[idx];
+    };
+    const rankAll = overallPool.length > 1 ? rankOf(overallPool) : undefined;
+    const rankRig = rig.length > 1 ? rankOf(rig) : undefined;
+    return { breakdown, rankAll, rankRig, count: overallPool.length };
   };
-  const rankAll = rankOf(overallPool);
-  const rankRig = rankOf(rig);
-  const rankBasis = hasOverall ? "overall (Balanced)" : "overall by C1";
 
   const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
   const independentPasses = (run.verifications ?? []).filter(
@@ -168,7 +175,6 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
     "  --engine " + shellQuote(reproduceEngine),
     "  --quant " + shellQuote(run.quant),
-    "  --hardware-class " + shellQuote(hw.hardware_class),
   ].join(" ");
 
   const receiptJson = JSON.stringify(
@@ -196,6 +202,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         spec_decoding: sw.spec_decoding ?? null,
       },
       metrics: run.metrics,
+      evidence: run.evidence ?? null,
       repeat_values: run.repeat_values ?? null,
       thermal: run.thermal ?? null,
       verifications: run.verifications ?? [],
@@ -209,12 +216,15 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const mdText = markdownReceipt(run);
   const oneLinePost = postText(run);
 
-  const repeats = [
+  const grid=run.evidence?.grid;
+  const repeats = grid ? loadKeys.map(key=>({
+    name:key.replace("draftable_", "D").replace("adversarial_", "A"),
+    values:grid[key].speed,unit:"tok/s",
+  })) : [
     { name: "C1 draft", values: run.repeat_values?.c1_draftable_toks ?? [], unit: "tok/s" },
     { name: "C1 adv", values: run.repeat_values?.c1_adversarial_toks ?? [], unit: "tok/s" },
     { name: "C4 agg", values: run.repeat_values?.c4_agg_toks ?? [], unit: "tok/s" },
     { name: "C8 agg", values: run.repeat_values?.c8_agg_toks ?? [], unit: "tok/s" },
-    { name: "TTFT", values: run.repeat_values?.ttft_ms_p50 ?? [], unit: "ms" },
   ];
 
   const history: { who: string; when: string; what: string; icon: IconName; tone: string }[] = [
@@ -237,7 +247,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       : null;
   const nllDisplay = deltaNll
     ? deltaNll.isRef
-      ? `${deltaNll.nll.toFixed(4)} (family ref)`
+      ? `${deltaNll.nll.toFixed(4)} (self-reference)`
       : `${deltaNll.nll.toFixed(4)} (Δ ${deltaNll.delta >= 0 ? "+" : ""}${deltaNll.delta.toFixed(4)})`
     : null;
   const replay32kDisplay =
@@ -252,9 +262,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
     ["Fidelity tier", `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`, ""],
     ["Teacher-forced NLL (v1)", nllDisplay, deltaNll ? "nats" : ""],
-    ["32K Prefill (cold)", num(m.prefill_32k_toks, 0), "tok/s"],
-    ["32K Cold TTFT", num(m.cold_32k_ttft_ms, 0), "ms"],
-    ["32K Prefix-Cache Replay", replay32kDisplay, ""],
+    ["Long prompt prefill", num(m.prefill_32k_toks, 0), "tok/s"],
+    ["Long prompt first wait", num(m.cold_32k_ttft_ms, 0), "ms"],
+    ["Long prompt replay", replay32kDisplay, ""],
     ["Draftable / adversarial ratio", draftRatio, "x"],
     ["Repeats", num(m.repeats), ""],
     ["Request errors", num(m.error_count), ""],
@@ -273,7 +283,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Wall power idle (self-reported)", typeof hw.wall_watts_idle === "number" ? `${hw.wall_watts_idle} W` : undefined],
     ["Start state (self-reported)", hw.start_state ?? undefined],
     ["Stack hash", sw.stack_hash ? "sha256:" + shortSha(sw.stack_hash, 12) : undefined],
-    ["Launch args", sw.launch_args?.join(" ")],
+    ["Setup", "See the linked recipe for server settings"],
     ["Draft model", run.draft_model_repo ? run.draft_model_repo + "@" + shortSha(run.draft_model_revision) : undefined],
     ["CLI version", run.cli_version],
     ["Spec version", run.spec_version],
@@ -283,13 +293,13 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   return (
     <article className="space-y-6 md:space-y-8">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>{modelName(run)} on {hardwareLabel(hw.hardware_class)}</span>
+        <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>Receipt {ref(run)}</span>
       </nav>
 
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]"><ModelLabel repo={run.model_repo} stacked /></h1>
+            <h1 className="break-all text-[28px] font-bold tracking-tight lg:text-[40px]">{name(run)} · {ref(run)}</h1>
             {base ? (
               <span
                 className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
@@ -315,32 +325,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             ) : null}{" "}
             · Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link break-all font-mono">{run.model_repo}</a>}{" "}
             at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine, sw.engine_version)} · {run.quant} · {day(run.submitted_at)}
-            {run.recipe_url ? (
-              <> · Recipe: <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="prose-link font-mono font-medium text-gold">{recipeLabel(run.recipe_url)}</a></>
-            ) : null}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
-            {ranked && rankAll ? (
-              <>
-                <span className={"rank-tile" + (rankAll.rank <= 3 ? " rank-tile-" + rankAll.rank : " rank-tile-plain")} aria-hidden="true">{rankAll.tied ? "=" : "#"}{rankAll.rank}</span>
-                <span>
-                  <span className="sr-only">{rankAll.tied ? "Tied for rank" : "Rank"} {rankAll.rank} </span>
-                  of {overallPool.length} {rankBasis}
-                  {rankRig ? <> · {rankRig.tied ? "Tied at #" : "#"}{rankRig.rank} on {hardwareLabel(hw.hardware_class)}</> : null}
-                </span>
-              </>
-            ) : (
-              <span className="inline-flex items-center gap-2 text-muted"><Icon name="upload" />{ranked ? "Rank unavailable" : "Legacy unranked receipt"}</span>
-            )}
-            {onFrontier ? (
-              <span
-                className="frontier-tag"
-                title="Speed vs. Tool-Eval Pareto frontier: no ranked run beats this on both C1 speed and Tool-Eval"
-              >
-                <Icon name="star" size={11} filled />
-                Frontier
-              </span>
-            ) : null}
             <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
@@ -361,15 +347,21 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           ) : (
             <CopyButton text={mdText} label="Copy Markdown" primary={!run.recipe_url} />
           )}
-          <Link href={"/compare?a=" + encodeURIComponent(run.run_id)} className="btn-secondary min-w-[120px]"><Icon name="columns-3" />Compare</Link>
-          {commandOk ? <CopyButton text={reproduce} label="Copy reproduce" /> : null}
+          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
+          {commandOk ? <CopyButton text={reproduce} label="Copy local command" /> : null}
         </div>
       </header>
 
-      <section aria-labelledby="index-breakdown">
-        <h2 id="index-breakdown" className="sr-only">ReceiptIndex breakdown</h2>
-        <IndexBreakdownCard run={run} tilt="balanced" pool={pool} />
-      </section>
+      {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} /></Suspense>}
+
+      <Suspense fallback={<p>Loading historical scores…</p>}>
+        <ReceiptHistory
+          run={run}
+          hardware={hardwareLabel(hw.hardware_class)}
+          onFrontier={onFrontier}
+          scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }}
+        />
+      </Suspense>
 
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
@@ -386,6 +378,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <Tip label="Repeat spread" text="Each dot is one repeat, shown as percent off the average. Shaded band is ±5% tight; the standard accepts up to 10% spread." />
           </h2>
           <div className="mt-3">
+            <p className="mb-3 text-sm text-muted">{grid?"D and A show draftable and adversarial throughput at 1, 4 and 8 streams.":"Summary series only. Shared averages can hide variation within a workload."} See task evidence for first-token waits.</p>
             <VarianceChart series={repeats} thermal={run.thermal} />
           </div>
         </section>
@@ -399,7 +392,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed by the bot from signed SparkLab telemetry and before/after GPU snapshots. Informational only; does not change certification or ranking."
+                  text="Reconstructed by the bot from signed SparkLab telemetry and before/after GPU snapshots. Thermal slowdown halves the historical stability points. The on-time pilot uses task results alone."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -431,7 +424,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" role="region" aria-label="Thermal measurements" tabIndex={0}>
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Per-workload heat soak, temperature progression, drift, and repeat spread</caption>
               <thead>
@@ -509,7 +502,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </section>
         <section aria-labelledby="more" className="card lg:col-span-7">
           <h2 id="more" className="text-xl font-semibold">More metrics</h2>
-          <table className="mt-3 w-full">
+          <table className="mt-3 w-full rb-facts">
             <caption className="sr-only">More metrics for this run</caption>
             <tbody>
               {extra.map(([k, v, u]) => (
@@ -555,15 +548,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         bundleUrl={bundleUrl}
       />
 
-      <details className="disclosure card w-full">
-        <summary className="text-xl font-semibold"><Icon name="terminal" size={20} />Reproduce this run</summary>
+      <section id="setup" className="card w-full">
+        <h2 className="text-xl font-semibold">Setup guide · local run</h2>
+        <p className="mt-2">Start the model server separately. This command runs the benchmark locally. A matching model revision alone cannot reproduce the engine build, drivers or network.</p>
         <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Leave Engine URL blank to auto-detect your local server. The CLI asks about cooling and, on a multi-box rig, the cable if it cannot detect them.</p>
+        <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
+        <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
+        <p className="mt-2 text-sm">{run.recipe_url?<><a className="prose-link" href={run.recipe_url}>Contributor recipe</a> · Check the revision and profile. Recipe links can change.</>:"No public guide was submitted."} Confirm the cache precision, draft model and template separately.</p>
+        <SetupCheck />
         <RunCommand
           submit={false}
           initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
-          extra={["--hardware-class " + shellQuote(hw.hardware_class)]}
         />
-      </details>
+      </section>
     </article>
   );
 }

@@ -51,6 +51,11 @@ export function checkRow(x: unknown): boolean {
   if (!isObj(x)) return false;
   const example = x.example === true;
   if (!validRunId(x.run_id, example)) return false;
+  if (x.pr !== undefined && (typeof x.pr !== "number" || !Number.isSafeInteger(x.pr) || x.pr < 1)) return false;
+  if (x.bundle_sha256 !== undefined && (typeof x.bundle_sha256 !== "string" || !SHA64_RE.test(x.bundle_sha256))) return false;
+  if (x.bundle_path != null && x.bundle_path !== "submissions/" + x.run_id + ".rbz") return false;
+  if (!isAscii(x.accepted_at, 50) || !isAscii(x.spec_version, 40) || !isAscii(x.harness_version, 40)) return false;
+  if (x.harnesses != null && (!isObj(x.harnesses) || !Object.values(x.harnesses).every(h => isObj(h) && typeof h.head === "string" && SHA40_RE.test(h.head)))) return false;
   if (typeof x.submitter !== "string" || !SUBMITTER.test(x.submitter)) return false;
   if (typeof x.submitted_at !== "string" || !ISO.test(x.submitted_at) || Number.isNaN(Date.parse(x.submitted_at))) return false;
   if (typeof x.model_repo !== "string" || !REPO_RE.test(x.model_repo)) return false;
@@ -79,6 +84,7 @@ export function checkRow(x: unknown): boolean {
   const sw = x.software;
   if (!isObj(sw) || typeof sw.engine !== "string" || !ENGINES.includes(sw.engine)) return false;
   if (!isAscii(sw.engine_version, 100) || !isAscii(sw.spec_decoding, 20)) return false;
+  if (!isAscii(sw.stack_hash, 200)) return false;
   if (!isStrList(sw.launch_args, 64, 300)) return false;
   const m = x.metrics;
   if (!isObj(m)) return false;
@@ -97,11 +103,15 @@ export function checkRow(x: unknown): boolean {
     "repeats",
     "error_count",
   ]) {
-    if (!isNum(m[k])) return false;
+    const upper = ({quality_score:100,fidelity_nll:50,replay_32k_speedup_x:1e6,repeats:1000,error_count:1e6} as Record<string,number>)[k] ?? 1e7;
+    const v=m[k];
+    if (!isNum(v) || (typeof v === "number" && (v<0 || v>upper))) return false;
   }
   if (m.tool_eval_hard_score !== undefined && m.tool_eval_hard_score !== null) {
     if (!isObj(m.tool_eval_hard_score)) return false;
-    if (!isNum(m.tool_eval_hard_score.think) || !isNum(m.tool_eval_hard_score.no_think)) return false;
+    for (const v of [m.tool_eval_hard_score.think,m.tool_eval_hard_score.no_think]) {
+      if (!isNum(v) || (typeof v==="number" && (v<0 || v>100))) return false;
+    }
   }
   if (x.raw_sha256 !== undefined && x.raw_sha256 !== null) {
     if (!isObj(x.raw_sha256)) return false;
@@ -114,7 +124,7 @@ export function checkRow(x: unknown): boolean {
   if (x.repeat_values !== undefined && x.repeat_values !== null) {
     if (!isObj(x.repeat_values)) return false;
     for (const v of Object.values(x.repeat_values)) {
-      if (!Array.isArray(v) || v.length > 50 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return false;
+      if (!Array.isArray(v) || v.length > 50 || !v.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1e7)) return false;
     }
   }
   if (x.thermal !== undefined && x.thermal !== null) {

@@ -1,6 +1,9 @@
 // Attacker-input and ranking tests for the site. Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
+import { board, defaults, outcomes, paired, parseView, query, reasons, totals, value } from "../lib/board.ts";
+import { loadKeys, readEvidence } from "../lib/evidence.ts";
+import { HARNESSES } from "../lib/harnesses.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
 import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
@@ -550,4 +553,104 @@ test("v0.3 & #39: checkRow accepts valid fidelity, 32K replay, env, and thermal 
   const badThermal = good();
   badThermal.thermal = { has_gpu_telemetry: true, scope: "evil_scope" };
   assert.equal(checkRow(badThermal), false);
+});
+
+function timedRun(n, seconds = 10) {
+  const r = good();
+  r.pr = n;
+  r.run_id = "test-" + n;
+  r.cert_level = "valid";
+  r.harnesses = Object.fromEntries(HARNESSES.map(h => [h.name, { head: h.commit }]));
+  r.metrics.tool_eval_hard_score = { no_think: 99 };
+  const points = Array(109).fill(2);
+  const centiseconds = Array(109).fill(Math.round(seconds * 100));
+  // One partial, one failed and one excluded task, including both sides of TC-69/70.
+  points.splice(67, 3, 1, 0, -1);
+  centiseconds[69] = 0;
+  const raw = { version: 1, no_think: { points, centiseconds, warnings: [69], raw_log: "untrusted" } };
+  r.evidence = readEvidence(r, raw);
+  return r;
+}
+
+test("pilot uses inclusive centiseconds, separate sets, full passes and scheduled denominators", () => {
+  const r = timedRun(1);
+  const t = outcomes(r, defaults);
+  assert.deepEqual([t.total, t.met, t.graded, t.earned, t.warnings], [109,106,108,213,1]);
+  assert.equal(t.points, 213 / 216 * 100);
+  assert.equal(outcomes(r,{...defaults,set:"hard"}).met,39);
+  assert.equal(outcomes(r,{...defaults,set:"core"}).met,67);
+  assert.equal(outcomes(r,{...defaults,limit:9.99}).late,106);
+  assert.equal(outcomes(r,{...defaults,limit:0}).met,106);
+  assert.equal(outcomes(r,{...defaults,mode:"think"}),null);
+  assert.equal(totals(r,{...defaults,set:"core"}).total,109);
+  assert.equal(reasons(r,{...defaults,complete:true}).length,1);
+  assert.equal(reasons(r,{...defaults,clean:true}).length,1);
+  assert.equal(reasons(r,{...defaults,floor:98.6}).length,0);
+  assert.equal(reasons(r,{...defaults,floor:98.62}).length,1);
+  assert.equal(reasons(r,{...defaults,floor:98.6,base:"passes"}).length,1);
+});
+
+test("rank is independent of table order, selection and model grouping", () => {
+  const a=timedRun(1), b=timedRun(2), c=timedRun(3,10.01), d=timedRun(4);
+  delete d.evidence;
+  const matched=paired(a,c,defaults);
+  assert.equal(matched.both,0);
+  assert.equal(matched.onlyA,106);
+  assert.equal(matched.n,108);
+  assert.deepEqual([matched.lo,matched.hi],[0,0]);
+  const runs=[d,c,b,a];
+  const result=board(runs,{...defaults,reverse:true});
+  assert.deepEqual([a,b,c,d].map(result.rank),[1,1,3,null]);
+  assert.deepEqual(result.rows.map(r=>r.pr),[3,1,2,4]);
+  assert.equal(board([a,d],defaults).rank(a),null);
+  assert.equal(board([a,b],{...defaults,m:"cold"}).rank(a),null);
+  assert.deepEqual(board(runs,{...defaults,group:true,reverse:true,pins:b.run_id,sel:d.run_id}).rows.map(r=>r.pr),[1,2,4]);
+  const pinned=board(runs,{...defaults,pins:"test-2,test-2,test-1",q:"#3"});
+  assert.deepEqual(pinned.pins,[b,a]);
+  assert.deepEqual(pinned.pool,[c]);
+});
+
+test("missing or corrupt pilot evidence cannot imply a score or a clean warning report", () => {
+  const r=timedRun(1);
+  assert.equal(r.evidence.no_think.raw_log,undefined);
+  for (const edit of [
+    t=>{t.points[0]=3;}, t=>{t.centiseconds[1]=0;}, t=>{t.points.pop();},
+    t=>{t.centiseconds[2]=Infinity;}, t=>{t.warnings=[69,69];}, t=>{t.warnings=[0];},
+    t=>{t.points.fill(0);},
+  ]) {
+    const raw=structuredClone(r.evidence);
+    edit(raw.no_think);
+    assert.equal(readEvidence(r,raw).no_think,undefined);
+  }
+  for(const patch of [{hidden:true},{example:true},{cert_level:"submitted"},{harnesses:{}}]) {
+    assert.equal(readEvidence({...r,...patch},r.evidence),undefined);
+  }
+  for(const pr of [-1,{},0,1.2]) assert.equal(checkRow({...r,pr}),false);
+  assert.equal(checkRow({...r,metrics:{ttft_ms_p50:-1}}),false);
+  assert.equal(checkRow({...r,repeat_values:{ttft_ms_p50:[-1]}}),false);
+});
+
+test("wait limits are specific to concurrency, prompt set and every repeat median", () => {
+  const r=timedRun(1);
+  const grid=Object.fromEntries(loadKeys.map(k=>[k,{speed:[100,100,100],wait:[44,44,44]}]));
+  grid.adversarial_8.wait[0]=101;
+  grid.adversarial_8.speed=[60,70,80];
+  r.repeat_values={c1_draftable_toks:[100,100,100],c1_adversarial_toks:[100,100,100],ttft_ms_p50:[44,44,44],c4_agg_toks:[100,100,100],c8_agg_toks:[80,85,90]};
+  r.evidence=readEvidence(r,{...r.evidence,grid});
+  const s={...defaults,m:"c8",wait:100};
+  assert.equal(reasons(r,s).length,1);
+  assert.equal(reasons(r,{...s,corpus:"draftable"}).length,0);
+  assert.equal(reasons(r,{...s,m:"c4"}).length,0);
+  assert.equal(value(r,{...s,corpus:"adversarial"},[r]),70);
+  grid.draftable_1.wait.fill(0);
+  assert.equal(readEvidence(r,{...r.evidence,grid}).grid,undefined);
+});
+
+test("shared URLs round-trip active limits and preserve TensorFold aliases", () => {
+  const s={...defaults,limit:5.25,set:"hard",mode:"think",pins:"test-1,test-2",sel:"test-2",sort:"warnings",reverse:true,table:true,hw:"spark-2x"};
+  assert.deepEqual(parseView(new URLSearchParams(query(s)),[]),s);
+  assert.equal(parseView(new URLSearchParams("m=constructor&limit=-5"),[]).m,"timed");
+  const r=timedRun(1);
+  r.software={engine:"other",engine_version:"TensorFold 1.3.0"};
+  assert.deepEqual(reasons(r,{...defaults,engine:"tensorfold"}),[]);
 });

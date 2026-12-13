@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useViewNavigation } from "./ViewNavigation";
 import { usePathname } from "next/navigation";
 
 function normalizePath(p: string | null) {
@@ -9,6 +10,7 @@ function normalizePath(p: string | null) {
 }
 
 export function NavLinks({ items }: { items: { href: string; label: string }[] }) {
+  const viewHref=useViewNavigation();
   const pathname = normalizePath(usePathname());
 
   function isActive(href: string) {
@@ -17,14 +19,14 @@ export function NavLinks({ items }: { items: { href: string; label: string }[] }
   }
 
   return (
-    <nav aria-label="Main" className="hidden md:block">
+    <nav aria-label="Main" className="hidden lg:block">
       <ul className="flex items-center gap-x-1">
         {items.map((n) => {
           const active = isActive(n.href);
           return (
             <li key={n.href}>
               <Link
-                href={n.href}
+                href={viewHref(n.href)}
                 aria-current={active ? "page" : undefined}
                 className={
                   active

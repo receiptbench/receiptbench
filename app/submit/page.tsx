@@ -17,7 +17,7 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
       <header>
         <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">Submit a run</h1>
         <p className="mt-2 text-lg text-muted">
-          One command detects your local server, runs both pinned harnesses, signs one bundle, and opens your PR. <Link href="/standard" className="prose-link">Read the standard (spec v0.1)</Link>
+          Run a local check first or submit a full benchmark. The CLI previews the upload and asks for approval. Large files may be truncated in the preview. Review the full archive, including raw reports and local identifiers, before approving. <Link href="/standard" className="prose-link">Read the standard (spec v0.1)</Link>
         </p>
         <a href="#status" className="prose-link mt-3 inline-block text-sm">Track an existing submission</a>
       </header>
@@ -27,13 +27,13 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
           <span className="font-semibold text-muted">Requires:</span>
           <span className="req-pill">uv</span>
           <span className="req-pill">git</span>
-          <span className="req-pill">Hugging Face account</span>
+          <span className="req-pill">Hugging Face account to publish</span>
           <span className="req-pill">OpenAI-compatible API</span>
         </div>
         <p className="flex items-start gap-2 font-medium text-good">
           <Icon name="shield-check" size={16} className="mt-0.5 shrink-0" />
           <span>
-            Fast preflight checks auth, <code className="font-mono">/v1/models</code> &amp; 1-token chat before benchmarking
+            Certified preflight checks sign-in, <code className="font-mono">/v1/models</code> &amp; 1-token chat before benchmarking
           </span>
         </p>
       </div>
@@ -43,9 +43,9 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
       <section aria-labelledby="checks" className="space-y-3">
         <h2 id="checks" className="flex items-center gap-2 text-xl font-semibold"><Icon name="shield-check" size={20} className="text-gold" />The bot checks</h2>
         <p className="text-muted">The bot is scheduled twice an hour. When all checks pass, it publishes your receipt as Harness-valid, posts the link on your PR, and closes it. The leaderboard refreshes as it picks up the new receipt.</p>
-        <p className="text-sm text-muted">If a check fails, open the PR to see the checklist and what to fix.</p>
+        <p className="text-sm text-muted">The number of checks depends on the hardware and optional measurements. If a check fails, open the pull request for details.</p>
         <details className="disclosure">
-          <summary>Show all {CHECKS.length} checks</summary>
+          <summary>Show {CHECKS.length} check categories</summary>
           <div className="mt-4 grid gap-6 lg:grid-cols-3">
             {CHECK_GROUPS.map((group) => {
               const items = CHECKS.filter((c) => c.group === group);

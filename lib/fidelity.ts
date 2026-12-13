@@ -79,7 +79,7 @@ export function inferFidelityTier(quant: string, launchArgs?: string[]): Fidelit
   return "calibrated";
 }
 
-export function resolveFidelity(run: Pick<Run, "fidelity_tier" | "quant" | "software">): {
+export function resolveFidelity(run: Pick<Run, "fidelity_tier" | "inferred_fidelity" | "quant" | "software">): {
   tier: FidelityTier;
   inferred: boolean;
 } {
@@ -87,7 +87,7 @@ export function resolveFidelity(run: Pick<Run, "fidelity_tier" | "quant" | "soft
     return { tier: run.fidelity_tier, inferred: false };
   }
   return {
-    tier: inferFidelityTier(run.quant, run.software?.launch_args),
+    tier: run.inferred_fidelity ?? inferFidelityTier(run.quant, run.software?.launch_args),
     inferred: true,
   };
 }

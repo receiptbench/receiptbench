@@ -20,9 +20,9 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const stats: [string, string][] = run
     ? [
         ["C1 tok/s", val(run.metrics.c1_draftable_toks)],
-        ["C4 tok/s", val(run.metrics.c4_agg_toks)],
+        ["Est. C4 tok/s", val(run.metrics.c4_agg_toks)],
         ["TTFT ms", val(run.metrics.ttft_ms_p50)],
-        ["Quality (self-reported)", val(run.metrics.quality_score, 1)],
+        ["Tool grade · off", val(run.metrics.quality_score, 1)],
       ]
     : [];
   return new ImageResponse(
@@ -51,7 +51,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         ) : (
           <div style={{ fontSize: 56, marginTop: 80 }}>Run not found</div>
         )}
-        <div style={{ marginTop: "auto", fontSize: 26, color: "#a6adb8" }}>receiptbench.dev</div>
+        <div style={{ marginTop: "auto", fontSize: 26, color: "#a6adb8" }}>{run ? "receiptbench.dev · @"+run.submitter+" · CC BY 4.0" : "receiptbench.dev"}</div>
       </div>
     ),
     size,
