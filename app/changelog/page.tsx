@@ -10,6 +10,27 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "dual-spark-public-receipts",
+    version: "Site",
+    date: "2026-12-12",
+    title: "Dual Spark calculator now follows public receipts",
+    scopes: ["site"],
+    items: [
+      {
+        scope: "site",
+        text: "Replaced the fixed three-run comparison with ranked DeepSeek V4.1 Flash receipts from two DGX Sparks. Target percentages use the most recently accepted run with a positive C8 result, even when an older result is faster.",
+      },
+      {
+        scope: "site",
+        text: "The calculator checks on load and every five minutes while visible. It shows the source, acceptance times and repeat ranges. If the check fails, comparisons disappear until the next successful check. Saved scenarios keep their inputs and use the current comparison when opened online.",
+      },
+      {
+        scope: "site",
+        text: "Linked the calculator from the Standard’s C4 and C8 explanation. The round model, benchmark measurements and ranking rules are unchanged.",
+      },
+    ],
+  },
+  {
     id: "v0-3-1-index-fidelity-32k",
     version: "Site · Standard",
     date: "2026-12-12",
