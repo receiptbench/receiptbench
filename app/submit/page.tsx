@@ -16,8 +16,8 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
     <div className="space-y-10">
       <header>
         <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">Submit a run</h1>
-        <p className="mt-2 text-lg text-muted">
-          Run a local check first or submit a full benchmark. The CLI previews the upload and asks for approval. Large files may be truncated in the preview. Review the full archive, including raw reports and local identifiers, before approving. <Link href="/standard" className="prose-link">Read the standard (spec v0.1)</Link>
+        <p className="mt-2 max-w-prose text-lg text-muted">
+          Run a local check first or submit a full benchmark. The CLI previews the upload and asks for approval. Large files may be truncated in the preview. Review the full archive, including raw reports and local identifiers, before approving. <Link href="/standard" className="prose-link inline-block">Read the standard (spec v0.1)</Link>
         </p>
         <a href="#status" className="prose-link mt-3 inline-block text-sm">Track an existing submission</a>
       </header>

@@ -27,7 +27,7 @@ export function RunProofTabs({
           <Icon name="file-signature" size={20} className="text-gold" />
           Signed proof &amp; share
         </h2>
-        <div className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto" role="group" aria-label="Proof and share views">
+        <div className="grid w-full grid-flow-col sm:inline-flex sm:w-auto" role="group" aria-label="Proof and share views">
           <button
             type="button"
             aria-pressed={tab === "json"}
@@ -75,7 +75,7 @@ export function RunProofTabs({
             <div>
               <a href={bundleUrl} className="btn-secondary text-sm">
                 <Icon name="download" size={16} />
-                Download signed .rbz bundle
+                Download signed .rbz
               </a>
             </div>
           ) : (

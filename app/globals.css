@@ -605,6 +605,9 @@ kbd,
     border-radius: 0;
   }
   .quickpick + .quickpick { border-left: 0; }
+  @media (max-width: 400px) {
+    .card .quickpick { padding-inline: 4px; }
+  }
   .quickpick:first-child { border-radius: 10px 0 0 10px; }
   .quickpick:last-child { border-radius: 0 10px 10px 0; }
   .quickpick[aria-pressed="true"],
@@ -740,8 +743,8 @@ kbd,
 :root[data-theme="white"] { --good: #1e6b43; --bad: #b02f25; --good-tint: #e5f1e9; --bad-tint: #fbe5e2; --receipt: #ffffff; }
 :root[data-theme="oled"] { --good: #6fcf97; --bad: #f08a7e; --good-tint: #0f1f16; --bad-tint: #24110f; --receipt: #0e1012; }
 
-/* Container: 1360 max, 24px sides, 16px under 640 */
-.wrap { width: 100%; max-width: 1360px; margin-inline: auto; padding-inline: 24px; }
+/* Shared width for the header, page content and footer. */
+.wrap { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: 24px; }
 @media (max-width: 639px) { .wrap { padding-inline: 16px; } }
 
 /* Header: 56 mobile, 64 desktop; only sticky from 768 */
@@ -1037,15 +1040,14 @@ kbd,
 
   .cmd { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow-x: hidden; }
 
-  /* Footer: one 64px nowrap row from 1024, 3 centred rows under 768 */
+  /* Wrap whole groups first so individual links stay together. */
   .site-footer { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding-block: 16px; font-size: 14px; }
   .footer-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; }
   .footer-group > * { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
   @media (min-width: 768px) {
-    .site-footer { flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; text-align: left; }
-  }
-  @media (min-width: 1024px) {
-    .site-footer { min-height: 64px; flex-wrap: nowrap; padding-block: 0; }
+    .site-footer { min-height: 64px; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 10px 16px; padding-block: 14px; font-size: 13px; }
+    .footer-group { gap: 8px 12px; }
+    .footer-group > * { gap: 4px; }
   }
 }
 @layer components {
