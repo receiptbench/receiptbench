@@ -149,8 +149,9 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
                   </td>
                   <td>
                     <span className="rb-compact">Warnings </span>
-                    <Link href={detail(r, s) + "#tasks"} className="rb-link">
+                    <Link href={detail(r, s) + "#warnings"} className="rb-link">
                       {t?.warnings ?? "Unknown"}
+                      <span className="sr-only"> Tool-Eval warnings for {ref(r)}</span>
                     </Link>
                   </td>
                   <td>

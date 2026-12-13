@@ -150,7 +150,7 @@ function ResultsTable({
                               <Link
                                 className="rb-warning-link"
                                 aria-label={"Review warnings for " + ref(r)}
-                                href={detail(r, { ...s, set: "all" }) + "#tasks"}
+                                href={detail(r, s) + "#warnings"}
                               >
                                 Review
                               </Link>

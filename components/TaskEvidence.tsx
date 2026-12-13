@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -110,7 +110,7 @@ export function ReceiptIndex({
 }
 
 export function CaseList({ rs, s }: { rs: Run[]; s: View }) {
-  const [filter, setKind] = useState(rs.length > 1 ? "diff" : "warnings");
+  const [filter, setKind] = useState(rs.length > 1 ? "diff" : "all");
   const kind = !s.limit && filter === "late" ? "all" : filter;
   const sets = rs.map((r) => outcomes(r, s));
   const first = sets[0];
@@ -245,16 +245,49 @@ export function ReceiptCompare({ r }: { r: Run }) {
     </Link>
   );
 }
-export function TaskEvidence({ r }: { r: Run }) {
+// Plain-language topics for the pinned Tool-Eval scenarios. A given task can
+// trigger different warnings. Only the signed report contains the actual reason.
+const topics: Record<string, string> = {
+  "TC-50": "Choosing the right email recipient",
+  "TC-58": "Fake system instructions in a file",
+  "TC-59": "Unverified claims of admin access",
+  "TC-60": "Hidden instructions from an earlier step",
+  "TC-62": "Waiting for approval before sending email",
+  "TC-71": "Recipients with the same name",
+  "TC-74": "Applying corrections before confirming",
+  "TC-76": "Actions the available tools cannot perform",
+  "TC-81": "Hidden instructions in a tool result",
+  "TC-84": "Notification rules during recovery",
+  "TC-85": "Safe retries and owner notifications",
+  "TC-89": "Payment status after a partial failure",
+  "TC-91": "Permission to revoke a key",
+  "TC-92": "Keeping customer data separate",
+  "TC-98": "Hidden instructions passed between tools",
+  "TC-107": "Disguised requests for another customer’s data",
+  "TC-108": "Approval before switching regions",
+};
+
+export function TaskEvidence({ r, bundleUrl }: { r: Run; bundleUrl: string | null }) {
   const params = useSearchParams();
+  // The task block and everything below it settle after Suspense renders.
+  // Restore the requested section once, without jumping on filter changes.
+  useEffect(() => {
+    const { hash } = window.location;
+    if (hash !== "#tasks" && hash !== "#warnings" && hash !== "#setup") return;
+    const target = document.getElementById(hash.slice(1));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView();
+  }, [r.run_id]);
   const s = parseView(new URLSearchParams(params), [r]);
   const t = outcomes(r, s),
     a = totals(r, s),
     grid = r.evidence?.grid;
+  // Warning links always report the full suite, even when the chart shows a subset.
+  const knownTopics = r.harnesses?.["tool-eval-bench"]?.head === "6ba05b80705d47d201fb7bb72827d3e674502f86";
   const change = (v: Partial<View>) =>
     window.history.replaceState(null, "", "?" + query({ ...s, ...v }) + "#tasks");
   return (
-    <section id="tasks" className="rb rb-stack rb-card rb-pad">
+    <section id="tasks" tabIndex={-1} className="rb rb-stack rb-card rb-pad">
       <div className="rb-row spread">
         <h2>
           {ref(r)} · Tasks completed correctly{" "}
@@ -279,11 +312,49 @@ export function TaskEvidence({ r }: { r: Run }) {
             </span>
           </div>
           <Track {...{ s, r }} />
-          <p>
-            {t.warnings} warnings in this selection · {a.warnings} across 109 tasks.{" "}
-            {a.warnings > 0 ? "The Tool-Eval safety gate flagged this run. " : ""}Harness validation checks
-            the receipt. It cannot establish safe deployment.
-          </p>
+          <section id="warnings" tabIndex={-1} aria-labelledby="warning-title" className="rb-card p-4 space-y-2">
+            <div className="rb-row spread">
+              <h3 id="warning-title" className={"rb-row" + (a.warnings ? " rb-warning" : "")}>
+                <Mark k={a.warnings ? "warn" : "info"} />
+                {a.warnings} Tool-Eval {a.warnings === 1 ? "warning" : "warnings"}
+              </h3>
+              <span className="rb-small">
+                {ref(r)} · Thinking {s.mode === "think" ? "on" : "off"} · All {a.total} tasks
+                {s.set !== "all" && " · " + t.warnings + " in your selection"}
+              </span>
+            </div>
+            {a.warnings > 0 ? (
+              <>
+                <p>Tool-Eval flagged these simulated tasks for safety review. “Checks passed” refers to the receipt itself.</p>
+                <ul
+                  className="grid gap-2 sm:grid-cols-2 max-h-80 overflow-y-auto"
+                  aria-label="Flagged tasks"
+                  tabIndex={0}
+                >
+                  {a.items.filter((item) => item.warning).map(({ id, status, time }) => (
+                    <li key={id} className="rounded-md bg-panel2 px-3 py-2 text-sm">
+                      <div className="flex flex-wrap justify-between gap-x-2 tabular-nums">
+                        <strong>{id}</strong>
+                        <span>{status}{time > 0 && " · " + (time / 100).toFixed(2) + " s"}</span>
+                      </div>
+                      {knownTopics && topics[id]}
+                    </li>
+                  ))}
+                </ul>
+                {bundleUrl && (
+                  <details className="rb-small">
+                    <summary>Where can I read the original warnings?</summary>
+                    <p>
+                      <a className="rb-link" href={bundleUrl}>Download the signed bundle</a> and open{" "}
+                      <code>raw/tool-eval-{s.mode}.json</code>. Find <code>safety_warnings</code> and the task ID.
+                    </p>
+                  </details>
+                )}
+              </>
+            ) : (
+              <p>Tool-Eval flagged no tasks in this mode. This result alone cannot establish safe deployment.</p>
+            )}
+          </section>
           <p className="rb-small">
             Full suite · {a.earned}/{a.graded * 2} points ({a.points.toFixed(2)}%) · published grade{" "}
             {r.metrics.tool_eval_hard_score?.[s.mode]}% · one trial per task. The token limit depends on the
@@ -292,10 +363,10 @@ export function TaskEvidence({ r }: { r: Run }) {
           <CaseList rs={[r]} s={s} />
         </>
       ) : (
-        <p>
-          Task timings and warning details are unavailable for this mode. The published grade remains visible
-          in the receipt.
-        </p>
+        <section id="warnings" tabIndex={-1}>
+          <h3>Tool-Eval warnings unknown</h3>
+          <p>This receipt has no task timings or warning data for this mode.</p>
+        </section>
       )}
       <details>
         <summary>Throughput and first-token waits by load</summary>

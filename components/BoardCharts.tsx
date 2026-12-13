@@ -506,13 +506,26 @@ export function Ticket({ s, c, change }: Chart) {
           </>
         )}
       </div>
-      <div className="rb-row spread">
-        <Link className="rb-alert" href={url + "#tasks"}>
+      <div className="rb-row spread underline-offset-4">
+        <Link className="rb-alert min-h-9 underline" href={url + "#warnings"}>
           <Mark k={warning ? "warn" : "info"} size={15} />
           {warning == null ? "Warnings unknown" : warning + " Tool-Eval warning" + (warning === 1 ? "" : "s")}
           {timed && s.set !== "all" ? " · all 109" : ""}
         </Link>
-        <Link href={url + "#setup"}>Setup guide ›</Link>
+        {r.recipe_url ? (
+          <a
+            className="inline-flex min-h-9 items-center gap-1 underline"
+            href={r.recipe_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={r.recipe_url}
+          >
+            Setup guide <span aria-hidden="true">↗</span>
+            <span className="sr-only"> from the contributor (opens in a new tab)</span>
+          </a>
+        ) : (
+          <Link className="inline-flex min-h-9 items-center underline" href={url + "#setup"}>Run locally ›</Link>
+        )}
       </div>
       <div className="rb-ticketacts">
         <Link className="rb-btn primary" href={url}>

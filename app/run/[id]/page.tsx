@@ -280,7 +280,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Wall power idle (self-reported)", typeof hw.wall_watts_idle === "number" ? `${hw.wall_watts_idle} W` : undefined],
     ["Start state (self-reported)", hw.start_state ?? undefined],
     ["Stack hash", sw.stack_hash ? "sha256:" + shortSha(sw.stack_hash, 12) : undefined],
-    ["Setup", "See the linked recipe for server settings"],
+    ["Setup", run.recipe_url ? "See the contributor’s setup guide" : "Server instructions not supplied"],
     ["Draft model", run.draft_model_repo ? run.draft_model_repo + "@" + shortSha(run.draft_model_revision) : undefined],
     ["CLI version", run.cli_version],
     ["Spec version", run.spec_version],
@@ -349,7 +349,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </div>
       </header>
 
-      {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} /></Suspense>}
+      {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} bundleUrl={bundleUrl} /></Suspense>}
 
       <Suspense fallback={<p>Loading ReceiptIndex…</p>}>
         <ReceiptIndex
@@ -546,13 +546,18 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         bundleUrl={bundleUrl}
       />
 
-      <section id="setup" className="card w-full">
-        <h2 className="text-xl font-semibold">Setup guide · local run</h2>
-        <p className="mt-2">Start the model server separately. This command runs the benchmark locally. A matching model revision alone cannot reproduce the engine build, drivers or network.</p>
-        <p className="mb-3 mt-2 text-sm text-muted">Same pinned model revision and harness. Leave Engine URL blank to auto-detect your local server. The CLI asks about cooling and, on a multi-box rig, the cable if it cannot detect them.</p>
+      <section id="setup" tabIndex={-1} className="card w-full">
+        <h2 className="text-xl font-semibold">Run {ref(run)} locally</h2>
+        <p className="mt-2">
+          {run.recipe_url ? (
+            <>Start the model server using the <a className="prose-link" href={run.recipe_url}>contributor’s setup guide</a>. Check the revision and profile against this receipt.</>
+          ) : (
+            <>The contributor didn’t share server instructions. Start a compatible model server before running this benchmark.</>
+          )}
+        </p>
+        <p className="mb-3 mt-2 text-sm text-muted">The command below tests your server locally. Leave Engine URL blank to detect it automatically. Check the engine build, cache precision, draft model and template separately.</p>
         <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
         <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
-        <p className="mt-2 text-sm">{run.recipe_url?<><a className="prose-link" href={run.recipe_url}>Contributor recipe</a> · Check the revision and profile. Recipe links can change.</>:"No public guide was submitted."} Confirm the cache precision, draft model and template separately.</p>
         <SetupCheck />
         <RunCommand
           submit={false}
