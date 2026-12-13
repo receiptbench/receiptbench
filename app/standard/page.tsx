@@ -305,6 +305,10 @@ export default function Standard() {
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
           C4 and C8 use an aggregate estimate based on the median per-stream throughput from API usage, multiplied by concurrency. The score averages the two workloads for each repeat and reports the median across repeats. Older receipts may use the harness’s window aggregate.
+          <p className="mt-2">
+            Try the <a className="prose-link" href="/dual-spark">Dual Spark calculator</a> to compare eight-stream targets
+            with the latest public C8 result for any listed model family on two DGX Sparks. Its example rounds have no effect on rankings.
+          </p>
         </div>
       </section>
 

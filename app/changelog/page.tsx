@@ -22,6 +22,48 @@ const ENTRIES: ChangelogEntry[] = [
     ],
   },
   {
+    id: "dual-spark-models",
+    version: "Site",
+    date: "2026-12-13",
+    title: "Compare dual Spark targets by model family",
+    scopes: ["site"],
+    items: [
+      {
+        scope: "site",
+        text: "The Dual Spark calculator adds a model family when its first ranked, listed receipt with a positive C8 result and an acceptance timestamp appears in the public index. It groups variants the same way as the leaderboard.",
+      },
+      {
+        scope: "site",
+        text: "Switching models keeps your target and inputs. The comparison uses the selected family’s latest eligible receipt to show the throughput gap and estimated time for the same number of tokens. The expert-round example keeps its own assumptions.",
+      },
+      {
+        scope: "site",
+        text: "Scenario links now include the model family. Earlier links still select DeepSeek V4.1 Flash. If the selected family loses its last qualifying receipt, the calculator clears the comparison until you choose another family or a new qualifying result arrives.",
+      },
+    ],
+  },
+  {
+    id: "dual-spark-public-receipts",
+    version: "Site",
+    date: "2026-12-12",
+    title: "Dual Spark calculator now follows public receipts",
+    scopes: ["site"],
+    items: [
+      {
+        scope: "site",
+        text: "Replaced the fixed three-run comparison with ranked DeepSeek V4.1 Flash receipts from two DGX Sparks. Target percentages use the most recently accepted run with a positive C8 result, even when an older result is faster.",
+      },
+      {
+        scope: "site",
+        text: "The calculator checks on load and every five minutes while visible. It shows the source, acceptance times and repeat ranges. If the check fails, comparisons disappear until the next successful check. Saved scenarios keep their inputs and use the current comparison when opened online.",
+      },
+      {
+        scope: "site",
+        text: "Linked the calculator from the Standard’s C4 and C8 explanation. The round model, benchmark measurements and ranking rules are unchanged.",
+      },
+    ],
+  },
+  {
     id: "v0-3-1-index-fidelity-32k",
     version: "Site · Standard",
     date: "2026-12-12",

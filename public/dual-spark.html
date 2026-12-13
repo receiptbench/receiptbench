@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>How fast can two DGX Sparks go? · ReceiptBench</title>
+<meta name="description" content="Choose a model with public dual DGX Spark receipts. Compare eight-stream throughput, set a target and explore the time available for each round.">
+<link rel="canonical" href="https://receiptbench.dev/dual-spark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cstyle%3E%3Aroot%7B--bg%3A%23F5F5F2%3B--gold%3A%238A6A2E%3B--paper%3A%230B0D10%7D%40media%20(prefers-color-scheme%3Adark)%7B%3Aroot%7B--bg%3A%230B0D10%3B--gold%3A%23D4B06A%3B--paper%3A%23F5F5F2%7D%7D%3C%2Fstyle%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20fill%3D%22var(--bg)%22%2F%3E%3Cpath%20fill%3D%22var(--paper)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2040.00H60V52.00L50.67%2056.00L41.33%2052.00L32.00%2056.00L22.67%2052.00L13.33%2056.00L4.00%2052.00H4ZM10.0%2042.64H10.0Q13%2042.64%2013%2045.64V46.36Q13%2049.36%2010.0%2049.36H10.0Q7%2049.36%207%2046.36V45.64Q7%2042.64%2010.0%2042.64ZM54.0%2042.64H54.0Q57%2042.64%2057%2045.64V46.36Q57%2049.36%2054.0%2049.36H54.0Q51%2049.36%2051%2046.36V45.64Q51%2042.64%2054.0%2042.64ZM19%2044.50H45V47.50H19Z%22%2F%3E%3Cpath%20fill%3D%22var(--gold)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2024.00H60V36.00H4ZM10.0%2026.64H10.0Q13%2026.64%2013%2029.64V30.36Q13%2033.36%2010.0%2033.36H10.0Q7%2033.36%207%2030.36V29.64Q7%2026.64%2010.0%2026.64ZM54.0%2026.64H54.0Q57%2026.64%2057%2029.64V30.36Q57%2033.36%2054.0%2033.36H54.0Q51%2033.36%2051%2030.36V29.64Q51%2026.64%2054.0%2026.64Z%22%2F%3E%3Cpath%20fill%3D%22var(--gold)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%208.00H60V20.00H4ZM10.0%2010.64H10.0Q13%2010.64%2013%2013.64V14.36Q13%2017.36%2010.0%2017.36H10.0Q7%2017.36%207%2014.36V13.64Q7%2010.64%2010.0%2010.64ZM54.0%2010.64H54.0Q57%2010.64%2057%2013.64V14.36Q57%2017.36%2054.0%2017.36H54.0Q51%2017.36%2051%2014.36V13.64Q51%2010.64%2054.0%2010.64Z%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ReceiptBench">
+<meta property="og:title" content="How fast can two DGX Sparks go?">
+<meta property="og:url" content="https://receiptbench.dev/dual-spark">
+<meta property="og:description" content="Compare eight-stream throughput targets with each model’s latest public receipt on two DGX Sparks.">
+<meta property="og:image" content="https://receiptbench.dev/favicon-512.png">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="How fast can two DGX Sparks go?">
+<meta name="twitter:description" content="Choose a model and compare your throughput target with public receipts on two DGX Sparks.">
+<meta name="twitter:image" content="https://receiptbench.dev/favicon-512.png">
+<style>
+:root{--paper:#f5f2ea;--ink:#191d22;--muted:#50575b;--rule:#cbd3c9;--teal:#006958;--hot:#ad4226;--navy:#121820;--lime:#ffbf43;--mono:'Cascadia Mono',Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.54 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+main,header,footer{max-width:1160px;width:94%;margin:auto}
+header,footer,.bar,.row,.pair,.stepbar,.tools,.buttons{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding:18px 0;border-bottom:1px solid var(--rule)}
+footer{border-top:1px solid var(--rule);border-bottom:none;color:var(--muted);margin-top:32px;font-size:13px}
+small,.small{font-size:14px;color:var(--muted)}
+.kicker{font:600 12px/1.5 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.mark{display:flex;align-items:center;gap:10px}
+a{color:var(--teal);text-underline-offset:3px}a:hover{color:var(--hot)}
+button,select{font:inherit;font-size:14px;font-weight:600;color:inherit;cursor:pointer;min-height:40px;border-radius:7px;background:#fff;border:1px solid #a4b6af;padding:8px 14px}
+button:not([aria-pressed=true]):hover:not(:disabled),select:hover{border-color:var(--teal);background:#eff9ee}
+button:disabled{opacity:.44;cursor:default}
+button.active,button[aria-pressed=true],button.active:hover:not(:disabled){color:white;background:var(--teal);border-color:var(--teal)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #e17635;outline-offset:3px}
+h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.12;letter-spacing:-.035em}
+h1{font-size:clamp(36px,5.6vw,66px);font-weight:650;margin:6px 0 12px}
+h2{font-size:clamp(25px,3.4vw,37px);font-weight:640}
+h3{font-size:22px}strong{font-weight:650}
+.intro{padding:32px 0 26px;display:flex;justify-content:space-between;align-items:end;gap:18px}
+.intro p{max-width:755px;font-size:18px;color:var(--muted)}
+#model{display:grid;grid-template-columns:minmax(300px, .82fr) minmax(0,1.18fr);border:1px solid #b9c5ba;border-radius:15px;overflow:hidden;background:#fff}
+.form{padding:24px 28px}.form .bar{margin-bottom:15px}
+.form h2{font-size:23px}.form label{font-weight:600;font-size:15px}
+.row output{font:600 16px var(--mono);color:var(--teal)}
+.group{margin-top:13px}
+input[type=range]{display:block;width:100%;margin:0;height:27px;accent-color:var(--teal);cursor:pointer}
+.soft{background:#edf3e9;color:#224d42;border-radius:7px;padding:11px 13px;margin-top:10px;line-height:1.44;font-size:14px}
+.panel{background:var(--navy);color:#f7fff4;padding:25px 30px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-width:0}
+.panel .kicker{color:#d9e0ea}.score{display:flex;gap:11px;align-items:baseline;line-height:1}
+#speed{font-size:clamp(54px,7vw,84px);font-weight:600;letter-spacing:-.06em;color:var(--lime)}.unit{font-size:18px}
+#answer{font-size:16px;color:white}.readout{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px 0;border-top:1px solid #384351;border-bottom:1px solid #384351}
+.readout b{font:600 clamp(16px,2vw,22px) var(--mono);display:block}.readout span{font-size:13px;color:#bfcad8}
+#chart{width:100%;display:block;max-height:232px;overflow:visible}
+.figure{margin:0}.figure figcaption{font-size:13px;color:#cdd7e4}
+details{border-top:1px solid var(--rule);padding:14px 0}
+summary{cursor:pointer;font-size:16px;font-weight:650}
+details p,details li{font-size:15px;max-width:92ch;margin-top:10px}
+code{font: .92em var(--mono);overflow-wrap:anywhere}
+.formula{display:block;padding:12px 15px;background:#e7eee7;font-size:14px;margin:12px 0;border-radius:4px;line-height:1.7}
+#math{border-top:0;margin:0 6px}
+#proof{margin-top:14px;padding-top:24px;border-top:2px solid var(--ink);scroll-margin-top:10px}
+#proof > p{color:var(--muted);margin:0 0 14px;max-width:90ch}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-bottom:12px;text-align:left;background:white;font-size:15px}
+th,td{padding:11px 14px;border-bottom:1px solid var(--rule);vertical-align:top}
+.mark{color:var(--ink);text-decoration:none;font-size:22px;font-weight:700;letter-spacing:-.045em}
+.mark svg{height:36px;width:36px}
+.tools{font-size:15px;gap:20px}a{text-decoration-thickness:1px}
+.intro .kicker,#proof .kicker{color:#805819}
+.intro p{max-width:830px}.intro h1{font-size:clamp(36px,5.3vw,64px)}
+#proof h2{margin:7px 0 14px}
+#model{scroll-margin-top:12px}
+.form .bar{gap:6px;margin-bottom:10px}
+.form{min-width:0}
+.form h2{font-weight:680}
+.presets{display:flex;gap:6px;flex-wrap:wrap}
+.presets button{font-size:13px;padding:6px 9px;min-height:36px}
+.presets button[aria-pressed=true]{background:#e9f3e9;color:#005143;border-color:#006958}
+#copy{background:#ffbe40;color:#15181b;border-color:#d49a2d;white-space:nowrap}
+#copy:hover{background:#ffcd71}
+#fallback{font:14px var(--mono);width:100%;padding:9px}
+th{font-weight:600;color:white;background:#18242f}
+td:first-child{font-weight:600}td:not(:first-child){font-family:var(--mono);white-space:nowrap}
+td,th{text-align:right}td:first-child,th:first-child{text-align:left}
+td a{font:600 14px 'Segoe UI',Arial,sans-serif}
+tbody tr:first-child td{background:#eef4ec}
+#proof .credits{margin:18px 0;color:var(--muted)}
+#proof details{padding-left:2px}
+#proof details a{overflow-wrap:anywhere}
+#shareResult:empty{display:none}
+#shareResult{font-size:14px;padding-top:8px}
+[hidden]{display:none!important}
+#mobileScore{display:none}
+@media(max-width:900px){
+ #model{grid-template-columns:1fr}.form,.panel{padding:20px}
+ .intro{padding:23px 0 20px}.intro p{font-size:16px}
+ .tools{gap:14px}.tools>a:first-child{display:none}
+ #mobileScore{display:block;color:var(--teal);font-weight:650;margin:12px 0 4px;font-size:15px}
+ footer{align-items:start;flex-direction:column}
+}
+@media(max-width:700px){
+ header{padding:13px 0}.mark{font-size:19px;gap:5px}.mark svg{width:28px;height:28px}
+ .tools{font-size:14px;gap:10px}.form,.panel{padding:16px}
+ .form label{font-size:14px}.row output{font-size:15px}.row{gap:5px}
+ .readout b{font-size:15px}.readout span{font-size:12px}
+ .unit{font-size:15px}.score{flex-wrap:wrap;gap:5px 10px}
+ .scroll table,.scroll tbody,.scroll td{display:block}
+ .scroll table{background:none}
+ .scroll tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:9px;margin-bottom:12px;overflow:hidden;background:white}
+ .scroll td{border:0;padding:9px 12px;text-align:left}
+ .scroll thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .scroll td:first-child{grid-column:1/-1;border-bottom:1px solid var(--rule)}
+ .scroll td:not(:first-child):before{display:block;content:attr(data-label);font:13px 'Segoe UI',Arial,sans-serif;color:var(--muted)}
+ .scroll td:nth-child(5){font-weight:bold;color:var(--teal)}
+}
+@media(max-width:430px){
+ .tools>a{display:none}.intro h1{font-size:36px}
+ .form .bar h2{font-size:20px}button{padding:8px 10px}
+ .readout{gap:3px}.readout b{font-size:14px}
+ .presets button{padding:6px 7px;font-size:12px}
+}
+@media print{
+ body,body *{print-color-adjust:exact}main,header,footer{width:100%}
+ button,input,.tools,.presets,#shareResult,#mobileScore{display:none!important}
+ .intro{padding:12px 0}.intro h1{font-size:30px}.intro p{font-size:15px}
+ #model{grid-template-columns:.9fr 1.1fr;break-inside:avoid}.form,.panel{padding:14px}
+ .readout b{font-size:14px}#speed{font-size:42px}.group{margin-top:9px}
+ .form label,.form output,.form p,.panel p{font-size:12px!important}
+ #proof{break-before:page}details{break-inside:avoid}
+}
+.intro{padding:24px 0 18px}
+.intro p{max-width:900px}
+.targets{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:18px;align-items:end;margin-bottom:12px}
+.targets label{font-weight:650}
+#family{display:block;width:100%;height:46px;margin-top:6px;font-size:16px;text-overflow:ellipsis}
+.targetLabel{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.targetLabel h2{font-size:17px;letter-spacing:-.015em}
+#comparison{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#e4eee5;color:#315447;border-radius:8px;padding:14px 0;margin:0 0 18px;font-size:14px}
+#comparison div{padding:0 18px;border-left:1px solid #c1d5c8}
+#comparison div:first-child{border:none}
+#comparison strong{display:block;color:var(--teal);font:600 clamp(18px,1.7vw,22px)/1.4 var(--mono);overflow-wrap:anywhere}
+#proofModel{overflow-wrap:anywhere}
+.goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.goals button{display:flex;gap:4px;justify-content:space-between;align-items:baseline;color:var(--teal);padding:10px 14px}
+.goals button[aria-pressed=true]{color:white}
+.goals b{font:600 20px var(--mono)}
+.goals small,.goals span{font-size:13px;color:inherit}
+.goals small{font-family:'Segoe UI',Arial,sans-serif;font-weight:400}
+.toggle{display:flex;margin:12px 0 0}
+.toggle button{flex:1;padding:5px;min-height:34px;font-size:13px;border-radius:6px 0 0 6px}
+.toggle button+button{border-radius:0 6px 6px 0;border-left:none}
+.form .group{margin-top:8px}
+.timing{border-top:1px solid var(--rule);margin-top:10px}
+.hint,.panelNote{font-size:13px;line-height:1.45;color:var(--muted);margin-top:8px}
+.panelNote{padding:12px 0 0;color:#c5d1dc;border-top:1px solid #384351}
+.panel .score{margin:10px 0}
+.stack{display:flex;overflow:hidden;height:10px;background:#384351;border-radius:6px;margin:18px 0 8px}
+#memoryBar,.legend span:first-child:before{background:var(--lime)}
+#syncBar,.legend span:nth-child(2):before{background:#8ddedb}
+#otherBar,.legend span:last-child:before{background:#b9acf6}
+.legend{display:flex;flex-wrap:wrap;gap:5px 18px;font-size:13px;color:#d9e0ea}
+.legend span:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.legend b{color:#fff;font-weight:600}
+#math h3{margin-top:20px;font-size:19px}
+#math summary{padding:6px 0}
+#math:target summary{color:var(--teal)}
+td span{display:block;color:var(--muted);font:13px/1.45 'Segoe UI',Arial,sans-serif;margin-top:2px}
+td:nth-child(5){font-weight:700;color:var(--teal)}
+td,th{padding:11px 10px}
+td:first-child{overflow-wrap:anywhere}
+@media(min-width:701px){td:first-child{max-width:290px}}
+#proof .status{font:13px/1.5 var(--mono);color:var(--teal)}
+#proof .status[data-error]{color:var(--hot)}
+#proof .scroll[hidden]+p{display:none}
+@media(max-width:1080px){
+ .goals button{padding:9px 10px}
+ .goals b{font-size:17px}
+ .goals span{font-size:12px}
+}
+@media(max-width:900px){
+ .targets{grid-template-columns:minmax(0,1fr);gap:12px}
+ #comparison div{padding:0 10px}
+ #comparison{font-size:13px}
+ .legend{gap:5px 13px}
+ .form{padding-bottom:14px}
+}
+@media(max-width:700px){
+ .goals{gap:5px}
+ .goals button{display:grid;grid-template-columns:1fr;justify-items:center;padding:7px 2px;gap:0}
+ .goals b{font-size:17px}.goals small{font-size:12px}
+ .goals span{font-size:13px}
+ .legend{font-size:12px;gap:4px 10px}
+ .intro{padding-top:16px;padding-bottom:14px}
+ .targetLabel{display:block}
+ .targetLabel h2{margin-bottom:4px}
+ #comparison{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px;padding:12px 0}
+ #comparison div:nth-child(3){border:none}
+ .form .group{margin-top:10px}
+ .score .unit{font-size:14px}
+ .scroll td span{font-size:12px}
+ .scroll td:first-child span:first-of-type::before{content:'Accepted '}
+ .form .presets button{flex:auto}
+}
+@media(max-width:360px){
+ .intro .kicker{font-size:11px;letter-spacing:.04em}
+ .goals b{font-size:15px}.mark{font-size:16px}#copy{font-size:12px}
+ .form,.panel{padding:12px}.form .row label{font-size:13px}
+ .readout b{font-size:12px}.readout span{font-size:11px}
+}
+@media print{
+ .targets{display:none}.intro{padding:10px 0}.panel{gap:10px}
+ .toggle button[aria-pressed=true]{display:block!important}
+ .toggle button{border:0!important;color:var(--ink)!important;background:white!important}
+ #math{break-inside:auto}#proof{break-before:auto}
+ #proof h2,.targets h2{break-after:avoid}tr,table{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header>
+<a class="mark" href="https://receiptbench.dev/" aria-label="ReceiptBench home"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="transparent"/><path fill="#13181c" fill-rule="evenodd" d="M4 40.00H60V52.00L50.67 56.00L41.33 52.00L32.00 56.00L22.67 52.00L13.33 56.00L4.00 52.00H4ZM10.0 42.64H10.0Q13 42.64 13 45.64V46.36Q13 49.36 10.0 49.36H10.0Q7 49.36 7 46.36V45.64Q7 42.64 10.0 42.64ZM54.0 42.64H54.0Q57 42.64 57 45.64V46.36Q57 49.36 54.0 49.36H54.0Q51 49.36 51 46.36V45.64Q51 42.64 54.0 42.64ZM19 44.50H45V47.50H19Z"/><path fill="#956519" fill-rule="evenodd" d="M4 24.00H60V36.00H4ZM10.0 26.64H10.0Q13 26.64 13 29.64V30.36Q13 33.36 10.0 33.36H10.0Q7 33.36 7 30.36V29.64Q7 26.64 10.0 26.64ZM54.0 26.64H54.0Q57 26.64 57 29.64V30.36Q57 33.36 54.0 33.36H54.0Q51 33.36 51 30.36V29.64Q51 26.64 54.0 26.64Z"/><path fill="var(--gold)" fill-rule="evenodd" d="M4 8.00H60V20.00H4ZM10.0 10.64H10.0Q13 10.64 13 13.64V14.36Q13 17.36 10.0 17.36H10.0Q7 17.36 7 14.36V13.64Q7 10.64 10.0 10.64ZM54.0 10.64H54.0Q57 10.64 57 13.64V14.36Q57 17.36 54.0 17.36H54.0Q51 17.36 51 14.36V13.64Q51 10.64 54.0 10.64Z"/></svg>ReceiptBench</a>
+<nav class="tools" aria-label="Calculator"><a href="#math">The math</a><a href="#proof">Run receipts</a><button id="copy">Copy scenario link</button></nav>
+</header>
+<main>
+<section class="intro">
+<div><div class="kicker">Dual Spark calculator &nbsp; / &nbsp; 8&nbsp;streams</div>
+<h1>How fast can two DGX Sparks go?</h1>
+<p>Choose a model and compare your eight-stream target with its <a href="#proof">public receipts</a>. Then explore how expert reuse, draft acceptance and communication affect an example round.</p>
+<p id="shareResult" role="status"></p><input id="fallback" aria-label="Scenario link to copy" readonly hidden></div>
+</section>
+<section class="targets" aria-label="Throughput goals">
+<div>
+<label for="family">Model family</label>
+<select id="family" disabled><option value="">Public models require JavaScript</option></select>
+</div>
+<div>
+<div class="targetLabel"><h2>Choose a target</h2><p id="reference" class="small" role="status">Eight streams combined</p></div>
+<div class="goals">
+<button data-goal="230"><b>230 <small>tok/s</small></b><span></span></button>
+<button data-goal="280" aria-pressed="true"><b>280 <small>tok/s</small></b><span></span></button>
+<button data-goal="300"><b>300 <small>tok/s</small></b><span></span></button>
+</div>
+</div>
+</section>
+<div id="comparison" role="status" hidden>
+<div>Latest C8 result<strong id="latestRate"></strong></div>
+<div><span id="gapLabel"></span><strong id="targetGap"></strong></div>
+<div><span id="paceLabel"></span><strong id="pace"></strong></div>
+<div><span id="budgetLabel"></span><strong id="targetTime"></strong></div>
+</div>
+<noscript><p class="soft">Enable JavaScript to change the inputs. The illustrated round reads 56.62 GB of weights for 24 committed tokens. Its bandwidth ceiling is 231.4 tok/s across eight streams.</p></noscript>
+<section id="model" aria-label="Illustrative eight-stream throughput model">
+<div class="form">
+<div class="bar"><h2>Example round</h2><button id="reset">Reset</button></div>
+<div class="presets" aria-label="Example settings">
+<button id="base">Example</button><button id="reuse">25% fewer reads</button><button id="extra">8 more tokens</button>
+</div>
+<div class="group"><div class="row"><label for="goal">Target throughput</label><output id="goalOut" for="goal">280 tok/s</output></div><input type="range" min="1" max="500" step="1" value="280" id="goal"></div>
+<div class="toggle" role="group" aria-label="Round inputs"><button id="direct" aria-pressed="true">Direct inputs</button><button id="derive" aria-pressed="false">Drafts &amp; reuse</button></div>
+<div id="manual">
+<div class="group"><div class="row"><label for="union">Expert reads per layer</label><output id="unionOut" for="union">128</output></div><input type="range" min="20" max="300" step="1" value="128" id="union"></div>
+<div class="group"><div class="row"><label for="keep">Committed tokens per round</label><output id="keepOut" for="keep">24</output></div><input type="range" min="8" max="64" value="24" step=".25" id="keep"></div>
+</div>
+<div id="routing" hidden>
+<div class="group"><div class="row"><label for="draft">Draft tokens proposed</label><output id="draftOut" for="draft">24</output></div><input type="range" min="0" max="56" value="24" step="1" id="draft"></div>
+<div class="group"><div class="row"><label for="accepted">Draft tokens accepted</label><output id="acceptedOut" for="accepted">16</output></div><input type="range" min="0" max="24" value="16" step=".25" id="accepted"></div>
+<div class="group"><div class="row"><label for="occupancy">Token rows per active expert</label><output id="occupancyOut" for="occupancy">2</output></div><input type="range" min="1" max="32" value="2" step=".05" id="occupancy"></div>
+<p class="soft" id="computed"></p>
+<p class="hint">One base token per stream, eight expert assignments per verified row and one read per active expert. Counts are round averages across all streams. <a href="#math">See assumptions</a>.</p>
+</div>
+<div class="group"><div class="row"><label for="bits">Bits per weight fetched</label><output id="bitsOut" for="bits">2.50</output></div><input type="range" min="1.5" max="4" step=".05" value="2.5" id="bits"></div>
+<div class="group"><div class="row"><label for="share">Peak bandwidth used for reads</label><output id="shareOut" for="share">100%</output></div><input type="range" min="20" max="100" value="100" step="1" id="share"></div>
+<div class="timing">
+<p class="hint">Add only time that cannot overlap with work already counted.</p>
+<div class="group"><div class="row"><label for="sync">Communication &amp; sync</label><output id="syncOut" for="sync">0 ms</output></div><input type="range" min="0" max="120" value="0" step=".5" id="sync"></div>
+<div class="group"><div class="row"><label for="other">Other work per round</label><output id="otherOut" for="other">0 ms</output></div><input type="range" min="0" max="120" value="0" step=".5" id="other"></div>
+</div>
+<p id="mobileScore"></p>
+</div>
+<div class="panel">
+<div>
+<div class="kicker" id="estimateLabel">Example ceiling · Expert weights only</div>
+<div class="score"><strong id="speed">231.4</strong><span class="unit">tok/s &nbsp;·&nbsp; 8 streams total</span></div>
+<p id="answer" aria-live="polite">A 280 tok/s target allows 85.7 ms per round. Expert reads alone take 103.7 ms in this example.</p>
+</div>
+<div>
+<div class="readout">
+<div><b id="gb">56.62 GB</b><span>Weights / round</span></div>
+<div><b id="budget">85.7 ms</b><span>Target time</span></div>
+<div><b id="round">103.7 ms</b><span>Modeled time</span></div>
+</div>
+<div class="stack" aria-hidden="true"><div id="memoryBar"></div><div id="syncBar"></div><div id="otherBar"></div></div>
+<div class="legend"><span>Reads <b id="floor">103.7 ms</b></span><span>Sync <b id="syncTime">0 ms</b></span><span>Other <b id="otherTime">0 ms</b></span></div>
+</div>
+<figure class="figure">
+<svg id="chart" viewBox="0 0 490 193" role="img" aria-label="Modeled throughput by expert reads"></svg>
+<figcaption>Gold shows modeled throughput as reads change. The dashed line marks the target. All other inputs stay fixed.</figcaption>
+</figure>
+<p class="panelNote">This example uses the same expert sizes for every selection. Only the comparison above uses the selected model’s measured throughput.</p>
+</div>
+</section>
+<details id="math">
+<summary>What the hardware limit really means</summary>
+<h3>Comparing your target with a public result</h3>
+<p>For the same number of committed tokens, divide the count by the selected family’s latest C8 rate and multiply by 1,000 to estimate milliseconds at that pace. Repeat with the target rate for your time budget. These are steady-rate estimates. A receipt does not measure individual rounds or specify how many experts were read.</p>
+<h3>The illustrative expert model</h3>
+<p><a href="https://www.nvidia.com/en-us/products/workstations/dgx-spark/">NVIDIA rates each Spark at 273 GB/s</a> of memory bandwidth. The combined peak of <strong>546 GB/s</strong> assumes both machines read local memory in parallel and finish together. An uneven split leaves one machine waiting. The link between them has its own bandwidth and latency.</p>
+<p>That peak limits bytes per second. The number of useful tokens per byte depends on which experts the model needs, how often their weights are reused and how many draft tokens the target accepts.</p>
+<h3>From bytes to tokens</h3>
+<p>The example assumes 40 routed layers and three matrices of 5,120 × 2,304 weights per expert. In direct mode, one read means one full expert’s worth of weights fetched across the pair. Count repeated fetches, exclude cache hits and use the average bits fetched per weight. The layer count and matrix sizes stay fixed in this example. The sliders change traffic and precision.</p>
+<code class="formula">GB per round = 40 × reads per layer × 3 × 5,120 × 2,304 × bits ÷ (8 × 10⁹)<br>Read time (ms) = 1,000 × GB per round ÷ (546 × usable fraction)<br>Round time (ms) = read time + uncovered communication and sync + other uncovered work<br>Modeled tok/s = 1,000 × committed tokens per round ÷ round time (ms)</code>
+<p>Use only the additional time that extends a round. If a 10 ms transfer overlaps 7 ms of reads, enter 3 ms for communication. Other work can include attention, shared layers, draft generation, metadata and scheduling. With both added times at zero, the result is an optimistic expert-read ceiling.</p>
+<h3>How drafts and reuse change the result</h3>
+<p>In “Drafts &amp; reuse,” all eight streams advance one base token each. A single verification pass evaluates those eight rows plus every proposed draft row. Only accepted drafts add to output. Every row routes to eight distinct experts per layer in this example. Expert occupancy is the average number of token rows that use each active expert.</p>
+<code class="formula">Committed tokens = 8 + accepted drafts<br>Acceptance = accepted drafts ÷ proposed drafts (when proposals &gt; 0)<br>Expert reads per layer = (8 + proposed drafts) × 8 ÷ occupancy</code>
+<p>That last equation assumes one full fetch for each active expert. Switch to direct inputs if caching or repeated loads change physical traffic. For example, 24 proposals with 16 accepted give 24 committed tokens. At two rows per expert, 32 verified rows require 128 expert reads per layer. Raising occupancy can reduce reads. More proposals can increase reads even when none of the extra drafts survive.</p>
+<p>At 280 tok/s, 24 committed tokens allow 85.7 ms. The example’s 56.62 GB of weights take 103.7 ms at peak. At full bandwidth, a higher rate requires fewer bytes, more committed tokens or less uncovered work. Changes in precision can also change quality. For background, see <a href="https://arxiv.org/abs/2211.17192">Fast Inference from Transformers via Speculative Decoding</a>.</p>
+</details>
+<section id="proof" aria-labelledby="proofTitle">
+<div class="kicker" id="proofModel">Public receipts</div>
+<h2 id="proofTitle">What did two Sparks actually deliver?</h2>
+<p id="receiptStatus" class="status" role="status">Enable JavaScript and connect to ReceiptBench to check public runs.</p>
+<p id="receiptSummary" hidden></p>
+<div class="scroll" hidden>
+<table aria-labelledby="proofModel">
+<thead><tr><th scope="col">Receipt · Accepted (UTC)</th><th scope="col">C1 draftable</th><th scope="col">C1 adversarial</th><th scope="col">C4 total</th><th scope="col">C8 total</th><th scope="col">First token</th><th scope="col">Tool-Eval Hard</th></tr></thead>
+<tbody id="receipts"></tbody>
+</table>
+</div>
+<p class="small">Rates are in tok/s. C1 uses one stream. C4 and C8 are aggregate estimates. Under C8, the range shows the lowest and highest repeats when available. First token is the median wait. Tool-Eval Hard shows scores out of 100 with thinking on / off. A dash means the metric is missing.</p>
+<p>Target percentages use the most recently accepted qualifying receipt for the selected family, even if an older run was faster. A negative percentage means the target is below that receipt’s C8 result. <a href="https://receiptbench.dev/changelog#c-dual-spark-models">What changed?</a></p>
+<details><summary>Which receipts qualify and when do they update?</summary>
+<p>The dropdown comes from the <a href="https://huggingface.co/datasets/receiptbench/results/blob/main/runs.jsonl">public results index</a>. A model appears after its first listed, ranked run on two DGX Sparks with a positive C8 result and a validation timestamp. The calculator groups variants by model family using the leaderboard’s naming rules. The newest acceptance appears first within each family. Ties go in receipt ID order. Pending submissions, examples and unranked runs are excluded.</p>
+<p>The page checks on load, when you return to the tab and every five minutes while visible. The site can cache a successful check for one minute. If a check fails, the comparison clears until a check succeeds. Shared links save the selected family and your assumptions. The public baseline can change when you reopen a link.</p>
+<p>Each percentage is 100 × (target ÷ latest C8 − 1). DeepSeek V4.1 Flash keeps the original 230, 280 and 300 tok/s targets. Other families get suggested targets around 10%, 25% and 50% above their latest C8, rounded to whole tokens per second. Switching families keeps your target and other inputs. These scenarios have no effect on leaderboard scores.</p>
+</details>
+<details><summary>How should I compare these runs?</summary>
+<p>ReceiptBench estimates aggregate throughput by multiplying median per-stream throughput by concurrency. It averages the draftable and adversarial workloads within each repeat, then reports the median across repeats. Older receipts may use the harness’s window aggregate.</p>
+<p>Check the engine, quantization, fidelity, tool scores and repeat ranges before drawing conclusions. Small differences between medians alone cannot establish a speedup. Harness-valid means the automated checks passed. Independent verification is a separate step. Each receipt links to its full configuration and supporting data.</p>
+<p><a href="https://receiptbench.dev/standard#run">Read the ReceiptBench measurement and validation standard</a>.</p>
+</details>
+<p class="credits small">Results credited to the submitter on each row, summarized via ReceiptBench under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+</section>
+</main>
+<footer><a href="https://receiptbench.dev/">ReceiptBench leaderboard</a><span>The model works offline. Public comparisons require a connection.</span><a href="#model">Back to calculator ↑</a></footer>
+<script id="round-model">
+'use strict';
+const fields=['goal','union','bits','keep','share','sync','other','draft','accepted','occupancy'];
+const defaults=[280,128,2.5,24,100,0,0,24,16,2];
+const examples={base:[128,24],reuse:[96,24],extra:[128,32]};
+const streams=8;
+const originalFamily='deepseek-v4.1-flash';
+const originalTargets=[230,280,300];
+
+function targetChoices(family,c8){
+ if(!c8||family===originalFamily)return originalTargets;
+ // Whole-token suggestions are targets, never additional benchmark results.
+ const choices=[];
+ for(const ratio of [1.1,1.25,1.5]){
+  choices.push(Math.max((choices.at(-1)??0)+1,Math.round(c8*ratio)));
+ }
+ return choices;
+}
+
+function atPace(tokens,rate){
+ return 1000*tokens/rate;
+}
+
+function gap(target,c8){
+ const percent=Number(((target/c8-1)*100).toFixed(1));
+ return (percent>0?'+':'')+percent.toFixed(1)+'%';
+}
+
+// One verification round, using decimal GB and milliseconds throughout.
+function model(inputs,useRouting){
+ const [goal,reads,bits,kept,share,sync,other,draft,accepted,occupancy]=inputs;
+ const rows=streams+draft;
+ const active=useRouting?rows*8/occupancy:reads;
+ const committed=useRouting?streams+accepted:kept;
+ const perExpert=40*3*5120*2304*bits/8e9;
+ const gb=active*perExpert;
+ const readMs=1000*gb/(546*share/100);
+ const added=sync+other;
+ const roundMs=readMs+added;
+ const budget=atPace(committed,goal);
+ const speed=1000*committed/roundMs;
+ const readLimit=Math.max(0,(budget-added)*active/readMs);
+ return {goal,active,committed,gb,readMs,added,roundMs,budget,speed,readLimit};
+}
+
+</script>
+<script>
+'use strict';
+const el = id=>document.getElementById(id);
+let derived=false;
+let families=[];
+let selectedKey=null;
+let baseline=null;
+const values=()=>fields.map(id=>Number(el(id).value));
+const format=n=>String(Number(n.toFixed(2)));
+const ms=n=>n.toFixed(1)+' ms';
+const set=(id,value)=>el(id).textContent=value;
+function clampRouting(draft){
+ el('accepted').max=draft;
+ el('occupancy').max=streams+draft;
+}
+function apply(v,mode=false){
+ derived=mode;
+ el('goal').max=Math.max(Number(el('goal').max),v[0]);
+ clampRouting(v[7]);
+ fields.forEach((id,i)=>el(id).value=v[i]);
+ update();
+}
+function loadScenario(){
+ if(location.hash==='#math'){el('math').open=true;return}
+ // Support original links with five direct inputs as well as complete scenarios.
+ const match=location.hash.match(/^#calc=(\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){4,10})(?:&model=([a-z0-9._-]{1,96}))?$/);
+ if(!match||match[1].length>96)return;
+ const v=match[1].split(',').map(Number);
+ if(v.length===5)v.push(...defaults.slice(5),0);
+ if(v.length!==fields.length+1||![0,1].includes(v.at(-1)))return;
+ const valid=fields.every((id,i)=>{
+  const field=el(id);
+  // Restore a shared target even before the live model list sets the slider range.
+  const max=id==='goal'?20000000:id==='accepted'?v[7]:id==='occupancy'?streams+v[7]:Number(field.max);
+  const steps=(v[i]-Number(field.min))/Number(field.step);
+  return v[i]>=Number(field.min)&&v[i]<=max&&Math.abs(steps-Math.round(steps))<1e-6;
+ });
+ if(!valid)return;
+ selectedKey=match[2]||originalFamily;
+ apply(v,v.at(-1)===1);
+ if(families.length)renderSelection();
+}
+el('copy').onclick=async()=>{
+ if(selectedKey&&!baseline){
+  set('shareResult','Choose an available model before sharing this scenario.');
+  return;
+ }
+ const family=baseline?'&model='+selectedKey:'';
+ const url='https://receiptbench.dev/dual-spark#calc='+[...values(),Number(derived)].join(',')+family;
+ const field=el('fallback');
+ try{
+  await navigator.clipboard.writeText(url);
+  set('shareResult','Scenario link copied.');
+  field.hidden=true;
+ }catch{
+  field.hidden=false;field.value=url;field.focus();field.select();
+  set('shareResult','Copy the selected link to share these settings.');
+ }
+};
+function plot(result){
+ const {active:u,speed,goal:tgt,readLimit:limit,readMs,committed,added}=result;
+ const svg=el('chart'), ns='http://www.w3.org/2000/svg';
+ svg.replaceChildren();
+ function add(tag,attrs,content){
+  const node=document.createElementNS(ns,tag);
+  for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+  if(content!==undefined)node.textContent=content;
+  svg.append(node);
+ }
+ const left=54,right=469,top=15,base=148;
+ const scale=Math.ceil(Math.max(tgt,speed)*1.2/100)*100;
+ const end=Math.max(300,Math.ceil(u/60)*60);
+ const x=n=>left+(right-left)*n/end,y=n=>base-(base-top)*n/scale;
+ const line=(x1,y1,x2,y2,stroke,extra={})=>add('line',{x1,y1,x2,y2,stroke,...extra});
+ const tx=(a,b,v,anchor='middle',fill='#d4ddea')=>add('text',{x:a,y:b,fill,'text-anchor':anchor,'font-size':14,'font-family':'Consolas,monospace'},String(v));
+ for(let i=0;i<=2;i++){
+  const v=i*scale/2;
+  line(left,y(v),right,y(v),'#3b4856');tx(left-8,y(v)+4,v,'end');
+ }
+ for(let i=0;i<=6;i++){const tick=i*end/6;tx(x(tick),base+18,tick)}
+ tx((left+right)/2,188,'Expert reads per layer');
+ line(left,y(tgt),right,y(tgt),'#8ddedb',{'stroke-dasharray':'5 4','stroke-width':1.7});
+ if(limit>0&&limit<=end)line(x(limit),y(tgt),x(limit),base,'#8ddedb',{'stroke-dasharray':'3 4'});
+ const rate=n=>1000*committed/(n*readMs/u+added);
+ const first=Math.max(0,(1000*committed/scale-added)*u/readMs);
+ let path='M '+x(first)+' '+y(rate(first));
+ for(let n=Math.floor(first)+1;n<=end;n++)path+=' L '+x(n)+' '+y(rate(n));
+ add('path',{d:path,stroke:'#ffbf43',fill:'none','stroke-width':3,'stroke-linejoin':'round'});
+ line(x(u),y(speed),x(u),base,'#b4dac3',{'stroke-dasharray':'3 4'});
+ add('circle',{cx:x(u),cy:y(speed),r:5.6,fill:'#ffbf43',stroke:'#0c3033','stroke-width':2});
+ const align=u>end*.55?'start':'end';
+ tx(align==='end'?right-2:left+2,y(tgt)-6,tgt+' tok/s',align,'#a8e6e2');
+ svg.setAttribute('aria-label','Modeled throughput of '+speed.toFixed(1)+' tokens per second at '+format(u)+' reads per layer. Target '+tgt+' tokens per second.');
+}
+function compareTarget({goal,committed,budget}){
+ el('comparison').hidden=!baseline;
+ if(!baseline){
+  for(const output of el('comparison').querySelectorAll('strong,span'))output.textContent='';
+  return;
+ }
+ set('latestRate',rate(baseline.c8)+' tok/s');
+ set('gapLabel',goal+' tok/s vs. C8');
+ set('targetGap',gap(goal,baseline.c8));
+ set('paceLabel',format(committed)+' tokens at C8');
+ set('pace','≈ '+ms(atPace(committed,baseline.c8)));
+ set('budgetLabel',format(committed)+' tokens at target');
+ set('targetTime',ms(budget));
+}
+function update(){
+ clampRouting(Number(el('draft').value));
+ const v=values();
+ const [goal,reads,bits,kept,share,sync,other,draft,accepted,occupancy]=v;
+ const result=model(v,derived);
+ compareTarget(result);
+ const {active,committed,gb,readMs,roundMs,budget,speed,readLimit,added}=result;
+ el('manual').hidden=derived;
+ el('routing').hidden=!derived;
+ el('direct').setAttribute('aria-pressed',String(!derived));
+ el('derive').setAttribute('aria-pressed',String(derived));
+ for(const button of document.querySelectorAll('[data-goal]')){
+  const target=Number(button.dataset.goal);
+  button.setAttribute('aria-pressed',String(target===goal));
+ }
+ const output=[goal+' tok/s',reads,bits.toFixed(2),kept,share+'%',sync+' ms',other+' ms',draft,accepted,occupancy];
+ fields.forEach((id,i)=>{
+  set(id+'Out',output[i]);
+  el(id).setAttribute('aria-valuetext',String(output[i]));
+ });
+ const acceptance=draft?(100*accepted/draft).toFixed(1)+'% accepted':'No drafts proposed';
+ set('computed',acceptance+' · '+format(committed)+' committed tokens · '+format(active)+' reads per layer');
+ set('estimateLabel',added?'Example throughput · With added time':'Example ceiling · Expert weights only');
+ set('speed',speed.toFixed(1));
+ set('gb',gb.toFixed(2)+' GB');
+ set('budget',ms(budget));
+ set('floor',ms(readMs));
+ set('syncTime',ms(sync));
+ set('otherTime',ms(other));
+ set('round',ms(roundMs));
+ for(const [id,time] of [['memoryBar',readMs],['syncBar',sync],['otherBar',other]]){
+  el(id).style.width=(100*time/roundMs)+'%';
+ }
+ let answer;
+ if(added>=budget){
+  answer='Sync and other work alone use '+ms(added)+' of the '+ms(budget)+' budget. Reduce that time or commit more tokens to leave room for reads.';
+ }else if(roundMs<=budget){
+  answer='This example fits the '+goal+' tok/s budget with '+ms(budget-roundMs)+' left for additional work.';
+ }else{
+  answer='For '+goal+' tok/s, the round needs to be '+ms(roundMs-budget)+' shorter. At the same settings, that allows about '+format(readLimit)+' expert reads per layer ('+(100*(1-readLimit/active)).toFixed(1)+'% fewer).';
+ }
+ set('answer',answer);
+ set('mobileScore','Modeled '+speed.toFixed(1)+' tok/s · '+ms(roundMs)+' per round');
+ set('shareResult','');
+ el('fallback').hidden=true;
+ for(const [id,[u,m]] of Object.entries(examples)){
+  const matches=!derived&&u===reads&&m===kept&&bits===defaults[2]&&share===100&&!added;
+  el(id).setAttribute('aria-pressed',String(matches));
+ }
+ plot(result);
+}
+for(const id of fields)el(id).oninput=update;
+for(const button of document.querySelectorAll('[data-goal]')){
+ button.onclick=()=>{el('goal').value=button.dataset.goal;update()};
+}
+for(const [id,[u,m]] of Object.entries(examples)){
+ el(id).onclick=()=>apply([Number(el('goal').value),u,defaults[2],m,...defaults.slice(4)]);
+}
+el('reset').onclick=()=>apply(defaults);
+el('direct').onclick=()=>{derived=false;update()};
+el('derive').onclick=()=>{derived=true;update()};
+window.addEventListener('hashchange',loadScenario);
+for(const link of document.querySelectorAll('a[href="#math"]'))link.onclick=()=>{el('math').open=true};
+let printState=[];
+window.addEventListener('beforeprint',()=>{printState=Array.from(document.querySelectorAll('details:not([open])'));for(const n of printState)n.open=true});
+window.addEventListener('afterprint',()=>{for(const n of printState)n.open=false});
+// Refresh the menu and comparison without changing the current scenario.
+const picker=el('family');
+const receiptBody=el('receipts');
+const receiptTable=receiptBody.closest('.scroll');
+const receiptStatus=el('receiptStatus');
+const utc=iso=>new Date(iso).toISOString().slice(0,19).replace('T',' ');
+const rate=n=>n===null?'—':n.toFixed(2);
+function linkToRun(row,label){
+ const link=document.createElement('a');
+ link.href='https://receiptbench.dev/run/'+encodeURIComponent(row.id);
+ link.textContent=label;
+ return link;
+}
+function receiptRow(row){
+ const tr=document.createElement('tr');
+ const headers=receiptBody.closest('table').tHead.rows[0].cells;
+ function cell(value){
+  const td=tr.insertCell();
+  td.dataset.label=headers[td.cellIndex].textContent;
+  td.append(value);
+  return td;
+ }
+ function note(td,text){
+  const span=document.createElement('span');
+  span.textContent=text;
+  td.append(span);
+ }
+ const name=cell(linkToRun(row,row.engine+' · '+row.id.slice(0,8)+' ↗'));
+ note(name,utc(row.acceptedAt)+' UTC · @'+row.submitter);
+ note(name,row.quant);
+ note(name,row.fidelity+' · '+row.level);
+ cell(rate(row.draftable));
+ cell(rate(row.adversarial));
+ cell(rate(row.c4));
+ const c8=cell(rate(row.c8));
+ if(row.range)note(c8,rate(row.range.min)+'–'+rate(row.range.max)+' · n='+row.range.count);
+ cell(row.ttft===null?'—':format(row.ttft)+' ms');
+ cell((row.think??'—')+' / '+(row.noThink??'—'));
+ return tr;
+}
+function renderSelection(message){
+ const selected=families.find(family=>family.key===selectedKey);
+ const rows=selected?.receipts??[];
+ const latest=rows[0];
+ baseline=latest??null;
+ picker.disabled=!families.length;
+ const options=families.map(({key,title,receipts})=>
+  new Option(title+' · '+receipts.length+(receipts.length===1?' receipt':' receipts'),key));
+ if(!selected){
+  const placeholder=new Option(families.length?'Choose another model':'No models available','');
+  placeholder.disabled=true;
+  options.unshift(placeholder);
+ }
+ picker.replaceChildren(...options);
+ picker.value=selected?.key??'';
+ set('proofModel',selected?'Public receipts / '+selected.title:'Public receipts');
+ const summary=el('receiptSummary');
+ const ref=el('reference');
+ receiptBody.replaceChildren(...rows.map(receiptRow));
+ receiptTable.hidden=summary.hidden=!latest;
+ if(latest){
+  ref.replaceChildren(linkToRun(latest,'Open latest receipt ↗'));
+  const rates=rows.map(row=>row.c8);
+  const count=rows.length;
+  const span=count>1?' The '+count+' listed results range from '+rate(Math.min(...rates))+' to '+rate(Math.max(...rates))+' tok/s.':'';
+  const current=latest.range,prior=rows[1]?.range;
+  const overlap=current&&prior&&current.min<=prior.max&&prior.min<=current.max;
+  const comparison=overlap?' The two most recent C8 repeat ranges overlap.':'';
+  const result=document.createElement('strong');
+  result.textContent=rate(latest.c8)+' tok/s';
+  summary.replaceChildren('The latest receipt reports ',result,' across eight streams.'+span+comparison);
+ }else{
+  el('fallback').hidden=true;
+  el('fallback').value='';
+  set('shareResult','');
+  ref.textContent=message||'This family has no qualifying public receipt.';
+  summary.textContent='';
+ }
+ const choices=targetChoices(selectedKey,latest?.c8);
+ const goal=Number(el('goal').value);
+ el('goal').max=Math.max(500,goal,Math.ceil(choices[2]/100)*100);
+ document.querySelectorAll('[data-goal]').forEach((button,i)=>{
+  const target=choices[i];
+  button.dataset.goal=String(target);
+  button.querySelector('b').firstChild.textContent=target+' ';
+  button.setAttribute('aria-pressed',String(goal===target));
+  button.querySelector('span').textContent=latest?gap(target,latest.c8):'';
+ });
+ compareTarget(model(values(),derived));
+}
+picker.onchange=()=>{
+ selectedKey=picker.value;
+ set('shareResult','');
+ el('fallback').hidden=true;
+ renderSelection();
+};
+function refreshFamilies(models,message){
+ if(models.length&&JSON.stringify(models)===JSON.stringify(families))return;
+ families=models;
+ if(selectedKey===null&&models.length){
+  selectedKey=models.find(m=>m.key===originalFamily)?.key??models[0].key;
+ }
+ renderSelection(message);
+}
+let checking=false;
+async function checkReceipts(){
+ if(checking||document.hidden)return;
+ checking=true;
+ try{
+  const response=await fetch('/api/dual-spark?view=models',{signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new Error();
+  const {checkedAt,models}=await response.json();
+  const checked=utc(checkedAt);
+  if(!Array.isArray(models)||!models.every(m=>
+   /^[a-z0-9._-]{1,96}$/.test(m.key)&&typeof m.title==='string'&&
+   Array.isArray(m.receipts)&&m.receipts.length&&m.receipts.every(row=>Number.isFinite(row.c8)&&row.c8>0)
+  ))throw new Error();
+  refreshFamilies(models,models.length?undefined:'No qualifying public C8 result');
+  receiptStatus.removeAttribute('data-error');
+  receiptStatus.textContent=(models.length?'':'No qualifying public receipts. ')+'Index checked '+checked+' UTC · Checks every 5 minutes while visible';
+ }catch{
+  refreshFamilies([],'Public comparison temporarily unavailable');
+  receiptStatus.setAttribute('data-error','');
+  receiptStatus.textContent='Public receipts unavailable. Comparisons will return after a successful check. The model still works.';
+ }finally{
+  checking=false;
+ }
+}
+update();
+loadScenario();
+if(location.protocol==='https:'||location.protocol==='http:'){
+ picker.options[0].textContent='Loading public models…';
+ receiptStatus.textContent='Checking public receipts…';
+ checkReceipts();
+ setInterval(checkReceipts,5*60*1000);
+ document.addEventListener('visibilitychange',checkReceipts);
+ window.addEventListener('online',checkReceipts);
+ window.addEventListener('pageshow',event=>{if(event.persisted)checkReceipts()});
+}else{
+ refreshFamilies([],'Offline · Eight streams combined');
+ receiptStatus.textContent='Offline calculator. Open this page on ReceiptBench for current comparisons.';
+}
+</script>
+</body>
+</html>
