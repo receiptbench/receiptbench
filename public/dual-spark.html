@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>How fast can two DGX Sparks go? · ReceiptBench</title>
+<meta name="description" content="Play with the math behind a 280 tok/s target on two DGX Sparks. Change the bytes read and tokens kept, then check two public DeepSeek benchmark receipts.">
+<link rel="canonical" href="https://receiptbench.dev/dual-spark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cstyle%3E%3Aroot%7B--bg%3A%23F5F5F2%3B--gold%3A%238A6A2E%3B--paper%3A%230B0D10%7D%40media%20(prefers-color-scheme%3Adark)%7B%3Aroot%7B--bg%3A%230B0D10%3B--gold%3A%23D4B06A%3B--paper%3A%23F5F5F2%7D%7D%3C%2Fstyle%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20fill%3D%22var(--bg)%22%2F%3E%3Cpath%20fill%3D%22var(--paper)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2040.00H60V52.00L50.67%2056.00L41.33%2052.00L32.00%2056.00L22.67%2052.00L13.33%2056.00L4.00%2052.00H4ZM10.0%2042.64H10.0Q13%2042.64%2013%2045.64V46.36Q13%2049.36%2010.0%2049.36H10.0Q7%2049.36%207%2046.36V45.64Q7%2042.64%2010.0%2042.64ZM54.0%2042.64H54.0Q57%2042.64%2057%2045.64V46.36Q57%2049.36%2054.0%2049.36H54.0Q51%2049.36%2051%2046.36V45.64Q51%2042.64%2054.0%2042.64ZM19%2044.50H45V47.50H19Z%22%2F%3E%3Cpath%20fill%3D%22var(--gold)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2024.00H60V36.00H4ZM10.0%2026.64H10.0Q13%2026.64%2013%2029.64V30.36Q13%2033.36%2010.0%2033.36H10.0Q7%2033.36%207%2030.36V29.64Q7%2026.64%2010.0%2026.64ZM54.0%2026.64H54.0Q57%2026.64%2057%2029.64V30.36Q57%2033.36%2054.0%2033.36H54.0Q51%2033.36%2051%2030.36V29.64Q51%2026.64%2054.0%2026.64Z%22%2F%3E%3Cpath%20fill%3D%22var(--gold)%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%208.00H60V20.00H4ZM10.0%2010.64H10.0Q13%2010.64%2013%2013.64V14.36Q13%2017.36%2010.0%2017.36H10.0Q7%2017.36%207%2014.36V13.64Q7%2010.64%2010.0%2010.64ZM54.0%2010.64H54.0Q57%2010.64%2057%2013.64V14.36Q57%2017.36%2054.0%2017.36H54.0Q51%2017.36%2051%2014.36V13.64Q51%2010.64%2054.0%2010.64Z%22%2F%3E%3C%2Fsvg%3E">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ReceiptBench">
+<meta property="og:title" content="How fast can two DGX Sparks go?">
+<meta property="og:url" content="https://receiptbench.dev/dual-spark">
+<meta property="og:description" content="Two Sparks, 546 GB/s of combined peak memory bandwidth. What would it take to reach 280 tokens per second across eight streams?">
+<meta property="og:image" content="https://receiptbench.dev/favicon-512.png">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="How fast can two DGX Sparks go?">
+<meta name="twitter:description" content="Try the math for a 280 tok/s target, then check two public DeepSeek receipts.">
+<meta name="twitter:image" content="https://receiptbench.dev/favicon-512.png">
+<style>
+:root{--paper:#f5f2ea;--ink:#191d22;--muted:#50575b;--rule:#cbd3c9;--teal:#006958;--hot:#ad4226;--navy:#121820;--lime:#ffbf43;--mono:'Cascadia Mono',Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.54 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+main,header,footer{max-width:1160px;width:94%;margin:auto}
+header,footer,.bar,.row,.pair,.stepbar,.tools,.buttons{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding:18px 0;border-bottom:1px solid var(--rule)}
+footer{border-top:1px solid var(--rule);border-bottom:none;color:var(--muted);margin-top:32px;font-size:13px}
+small,.small{font-size:14px;color:var(--muted)}
+.kicker{font:600 12px/1.5 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.mark{display:flex;align-items:center;gap:10px}
+a{color:var(--teal);text-underline-offset:3px}a:hover{color:var(--hot)}
+button,select{font:inherit;font-size:14px;font-weight:600;color:inherit;cursor:pointer;min-height:40px;border-radius:7px;background:#fff;border:1px solid #a4b6af;padding:8px 14px}
+button:hover:not(:disabled),select:hover{border-color:var(--teal);background:#eff9ee}
+button:disabled{opacity:.44;cursor:default}
+button.active,button[aria-pressed=true],button.active:hover:not(:disabled){color:white;background:var(--teal);border-color:var(--teal)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #e17635;outline-offset:3px}
+h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.12;letter-spacing:-.035em}
+h1{font-size:clamp(36px,5.6vw,66px);font-weight:650;margin:6px 0 12px}
+h2{font-size:clamp(25px,3.4vw,37px);font-weight:640}
+h3{font-size:22px}strong{font-weight:650}
+.intro{padding:32px 0 26px;display:flex;justify-content:space-between;align-items:end;gap:18px}
+.intro p{max-width:755px;font-size:18px;color:var(--muted)}
+#model{display:grid;grid-template-columns:minmax(300px, .82fr) minmax(0,1.18fr);border:1px solid #b9c5ba;border-radius:15px;overflow:hidden;background:#fff}
+.form{padding:24px 28px}.form .bar{margin-bottom:15px}
+.form h2{font-size:23px}.form label{font-weight:600;font-size:15px}
+.row output{font:600 16px var(--mono);color:var(--teal)}
+.group{margin-top:13px}
+input[type=range]{display:block;width:100%;margin:0;height:27px;accent-color:var(--teal);cursor:pointer}
+.soft{background:#edf3e9;color:#224d42;border-radius:7px;padding:11px 13px;margin-top:10px;line-height:1.44;font-size:14px}
+.panel{background:var(--navy);color:#f7fff4;padding:25px 30px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-width:0}
+.panel .kicker{color:#d9e0ea}.score{display:flex;gap:11px;align-items:baseline;line-height:1}
+#speed{font-size:clamp(54px,7vw,84px);font-weight:600;letter-spacing:-.06em;color:var(--lime)}.unit{font-size:18px}
+#answer{font-size:16px;color:white}.readout{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px 0;border-top:1px solid #384351;border-bottom:1px solid #384351}
+.readout b{font:600 clamp(16px,2vw,22px) var(--mono);display:block}.readout span{font-size:13px;color:#bfcad8}
+#chart{width:100%;display:block;max-height:232px;overflow:visible}
+.figure{margin:0}.figure figcaption{font-size:13px;color:#cdd7e4}
+details{border-top:1px solid var(--rule);padding:14px 0}
+summary{cursor:pointer;font-size:16px;font-weight:650}
+details p,details li{font-size:15px;max-width:92ch;margin-top:10px}
+code{font: .92em var(--mono);overflow-wrap:anywhere}
+.formula{display:block;padding:12px 15px;background:#e7eee7;font-size:14px;margin:12px 0;border-radius:4px;line-height:1.7}
+#math{border-top:0;margin:0 6px}
+#proof{margin-top:14px;padding-top:24px;border-top:2px solid var(--ink);scroll-margin-top:10px}
+#proof > p{color:var(--muted);margin:0 0 14px;max-width:90ch}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-bottom:12px;text-align:left;background:white;font-size:15px}
+th,td{padding:11px 14px;border-bottom:1px solid var(--rule);vertical-align:top}
+.mark{color:var(--ink);text-decoration:none;font-size:22px;font-weight:700;letter-spacing:-.045em}
+.mark svg{height:36px;width:36px}
+.tools{font-size:15px;gap:20px}a{text-decoration-thickness:1px}
+.intro .kicker,#proof .kicker{color:#805819}
+.intro p{max-width:830px}.intro h1{font-size:clamp(36px,5.3vw,64px)}
+#proof h2{margin:7px 0 14px}
+#model{scroll-margin-top:12px}
+.form .bar{gap:6px;margin-bottom:10px}
+.form{min-width:0}
+.form h2{font-weight:680}
+.presets{display:flex;gap:6px;flex-wrap:wrap}
+.presets button{font-size:13px;padding:6px 9px;min-height:36px}
+.presets button[aria-pressed=true]{background:#e9f3e9;color:#005143;border-color:#006958}
+#copy{background:#ffbe40;color:#15181b;border-color:#d49a2d;white-space:nowrap}
+#copy:hover{background:#ffcd71}
+#fallback{font:14px var(--mono);width:100%;padding:9px}
+th{font-weight:600;color:white;background:#18242f}
+td:first-child{font-weight:600}td:not(:first-child){font-family:var(--mono);white-space:nowrap}
+td,th{text-align:right}td:first-child,th:first-child{text-align:left}
+td a{font:600 14px 'Segoe UI',Arial,sans-serif}
+tbody tr:first-child td{background:#eef4ec}
+#proof .credits{margin:18px 0;color:var(--muted)}
+#proof details{padding-left:2px}
+#proof details a{overflow-wrap:anywhere}
+#shareResult:empty{display:none}
+#shareResult{font-size:14px;padding-top:8px}
+[hidden]{display:none!important}
+#mobileScore{display:none}
+@media(max-width:900px){
+ #model{grid-template-columns:1fr}.form,.panel{padding:20px}
+ .intro{padding:23px 0 20px}.intro p{font-size:16px}
+ .tools{gap:14px}.tools>a:first-child{display:none}
+ #mobileScore{display:block;color:var(--teal);font-weight:650;margin:12px 0 4px;font-size:15px}
+ footer{align-items:start;flex-direction:column}
+}
+@media(max-width:700px){
+ header{padding:13px 0}.mark{font-size:19px;gap:5px}.mark svg{width:28px;height:28px}
+ .tools{font-size:14px;gap:10px}.form,.panel{padding:16px}
+ .form label{font-size:14px}.row output{font-size:15px}.row{gap:5px}
+ .readout b{font-size:15px}.readout span{font-size:12px}
+ .unit{font-size:15px}.score{flex-wrap:wrap;gap:5px 10px}
+ .scroll table,.scroll tbody,.scroll td{display:block}
+ .scroll table{background:none}
+ .scroll tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:9px;margin-bottom:12px;overflow:hidden;background:white}
+ .scroll td{border:0;padding:9px 12px;text-align:left}
+ .scroll thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .scroll td:first-child{grid-column:1/-1;border-bottom:1px solid var(--rule)}
+ .scroll td:not(:first-child):before{display:block;content:attr(data-label);font:13px 'Segoe UI',Arial,sans-serif;color:var(--muted)}
+ .scroll td:nth-child(5){font-weight:bold;color:var(--teal)}
+}
+@media(max-width:430px){
+ .tools>a{display:none}.intro h1{font-size:36px}
+ .form .bar h2{font-size:20px}button{padding:8px 10px}
+ .readout{gap:3px}.readout b{font-size:14px}
+ .presets button{padding:6px 7px;font-size:12px}
+}
+@media print{
+ body,body *{print-color-adjust:exact}main,header,footer{width:100%}
+ button,input,.tools,.presets,#shareResult,#mobileScore{display:none!important}
+ .intro{padding:12px 0}.intro h1{font-size:30px}.intro p{font-size:15px}
+ #model{grid-template-columns:.9fr 1.1fr;break-inside:avoid}.form,.panel{padding:14px}
+ .readout b{font-size:14px}#speed{font-size:42px}.group{margin-top:9px}
+ .form label,.form output,.form p,.panel p{font-size:12px!important}
+ #proof{break-before:page}details{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header>
+<a class="mark" href="https://receiptbench.dev/" aria-label="ReceiptBench home"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="transparent"/><path fill="#13181c" fill-rule="evenodd" d="M4 40.00H60V52.00L50.67 56.00L41.33 52.00L32.00 56.00L22.67 52.00L13.33 56.00L4.00 52.00H4ZM10.0 42.64H10.0Q13 42.64 13 45.64V46.36Q13 49.36 10.0 49.36H10.0Q7 49.36 7 46.36V45.64Q7 42.64 10.0 42.64ZM54.0 42.64H54.0Q57 42.64 57 45.64V46.36Q57 49.36 54.0 49.36H54.0Q51 49.36 51 46.36V45.64Q51 42.64 54.0 42.64ZM19 44.50H45V47.50H19Z"/><path fill="#956519" fill-rule="evenodd" d="M4 24.00H60V36.00H4ZM10.0 26.64H10.0Q13 26.64 13 29.64V30.36Q13 33.36 10.0 33.36H10.0Q7 33.36 7 30.36V29.64Q7 26.64 10.0 26.64ZM54.0 26.64H54.0Q57 26.64 57 29.64V30.36Q57 33.36 54.0 33.36H54.0Q51 33.36 51 30.36V29.64Q51 26.64 54.0 26.64Z"/><path fill="var(--gold)" fill-rule="evenodd" d="M4 8.00H60V20.00H4ZM10.0 10.64H10.0Q13 10.64 13 13.64V14.36Q13 17.36 10.0 17.36H10.0Q7 17.36 7 14.36V13.64Q7 10.64 10.0 10.64ZM54.0 10.64H54.0Q57 10.64 57 13.64V14.36Q57 17.36 54.0 17.36H54.0Q51 17.36 51 14.36V13.64Q51 10.64 54.0 10.64Z"/></svg>ReceiptBench</a>
+<nav class="tools" aria-label="Calculator"><a href="#math">The math</a><a href="#proof">Run receipts</a><button id="copy">Copy scenario link</button></nav>
+</header>
+<main>
+<section class="intro">
+<div><div class="kicker">Dual Spark calculator &nbsp; / &nbsp; 8 streams</div>
+<h1>How fast can two DGX Sparks go?</h1>
+<p>Two Sparks have a combined peak of <strong>546 GB/s</strong>. How much faster could they generate text if they read fewer weights or kept more tokens per round? Try a target, then <a href="#proof">check the two public runs</a>.</p>
+<p id="shareResult" role="status"></p><input id="fallback" aria-label="Scenario link to copy" readonly hidden></div>
+</section>
+<noscript><p class="soft">Enable JavaScript to change the inputs. The starting example needs 56.62 GB per round and gives an ideal ceiling of 231.4 tok/s across all eight streams.</p></noscript>
+<section id="model" aria-label="Illustrative routed expert bandwidth model">
+<div class="form">
+<div class="bar"><h2>Set the assumptions</h2><button id="reset">Reset</button></div>
+<div class="presets" aria-label="Example settings">
+<button id="base">Example</button><button id="reuse">25% fewer reads</button><button id="extra">8 more tokens</button>
+</div>
+<div class="group"><div class="row"><label for="goal">Target throughput</label><output id="goalOut" for="goal">280 tok/s</output></div><input type="range" min="100" max="500" step="5" value="280" id="goal"></div>
+<div class="group"><div class="row"><label for="union">Expert reads per layer</label><output id="unionOut" for="union">128</output></div><input type="range" min="20" max="300" step="1" value="128" id="union"></div>
+<div class="group"><div class="row"><label for="bits">Bits per weight fetched</label><output id="bitsOut" for="bits">2.50</output></div><input type="range" min="1.5" max="4" step=".05" value="2.5" id="bits"></div>
+<div class="group"><div class="row"><label for="keep">Tokens kept per round</label><output id="keepOut" for="keep">24</output></div><input type="range" min="8" max="64" value="24" step=".25" id="keep"></div>
+<div class="group"><div class="row"><label for="share">Peak bandwidth used for reads</label><output id="shareOut" for="share">100%</output></div><input type="range" min="20" max="100" value="100" step="1" id="share"></div>
+<p id="mobileScore"></p>
+<p class="soft">Try <strong>25% fewer reads</strong>, then <strong>8 more tokens</strong>. Both examples start from the same baseline. What happens to the ceiling?</p>
+</div>
+<div class="panel">
+<div class="kicker">Modeled ceiling · Expert weights only</div>
+<div class="score"><strong id="speed">231.4</strong><span class="unit">tok/s &nbsp;·&nbsp; 8 streams total</span></div>
+<p id="answer" aria-live="polite">Reaching 280 tok/s allows about 105.8 reads per layer at these settings.</p>
+<div class="readout">
+<div><b id="gb">56.62 GB</b><span>Weights / round</span></div>
+<div><b id="budget">85.7 ms</b><span>Target time</span></div>
+<div><b id="floor">103.7 ms</b><span>Read time</span></div>
+</div>
+<figure class="figure">
+<svg id="chart" viewBox="0 0 490 193" role="img" aria-label="Throughput ceiling by expert reads"></svg>
+<figcaption>Gold shows the ceiling as reads change. The dashed line is your target. Real inference also takes time for attention, communication and other work.</figcaption>
+</figure>
+</div>
+</section>
+<details id="math">
+<summary>Where does the number come from?</summary>
+<p><a href="https://www.nvidia.com/en-us/products/workstations/dgx-spark/">NVIDIA rates each Spark at 273 GB/s</a> of memory bandwidth. The 546 GB/s sum assumes both machines read their own memory in parallel and finish together. If the work is uneven, the slower one sets the pace. The link between machines has its own limits.</p>
+<p>Imagine a mixture-of-experts model with 40 routed layers. Each expert has three matrices of 5,120 × 2,304 weights. One read means fetching one full expert’s worth of weights across the pair. Count repeated transfers every time and leave out cache hits. Use the average bits actually fetched per weight.</p>
+<code class="formula">GB per round = 40 × reads per layer × 3 × 5,120 × 2,304 × bits ÷ (8 × 10⁹)<br>Ceiling in tok/s = tokens kept per round × 546 GB/s × usable fraction ÷ GB per round</code>
+<p>One round advances eight streams. Count only tokens that make it into the output. For example, keeping three per stream gives 24 total. To reach 280 tok/s, those 24 tokens have to take at most 85.7 ms. Reading 56.62 GB at full peak already takes 103.7 ms.</p>
+<p>These example parameters are hypothetical. The equation excludes attention, shared and dense layers, draft generation, metadata, synchronization and scheduling. Lower the bandwidth slider to see what happens when expert reads get less than peak bandwidth. Changing precision or acceptance can also change output quality and the number of reads.</p>
+<p>For background, see <a href="https://arxiv.org/abs/2211.17192">Fast Inference from Transformers via Speculative Decoding</a>.</p>
+</details>
+<section id="proof" aria-labelledby="proofTitle">
+<div class="kicker">Benchmark receipts &nbsp; / &nbsp; 10 Dec 2026</div>
+<h2 id="proofTitle">What did two Sparks actually deliver?</h2>
+<p>Two DeepSeek V4.1 Flash runs with TensorFold both landed near <strong>193 tok/s across eight streams</strong>. The one-stream results differ more. These receipts give context for the target. The calculator’s inputs are examples, independent of the runs.</p>
+<div class="scroll">
+<table aria-label="DeepSeek V4.1 Flash throughput in tokens per second and median time to first token">
+<thead><tr><th scope="col">Checkpoint receipt</th><th scope="col">C1 draftable</th><th scope="col">C1 adversarial</th><th scope="col">C4 total</th><th scope="col">C8 total</th><th scope="col">First token</th><th scope="col">Tool-Eval Hard</th></tr></thead>
+<tbody>
+<tr><td><a href="https://receiptbench.dev/run/c849587b-a8e8-435c-9eb6-d2122078442e">EXL3 3.0 bpw ↗</a></td><td data-label="C1 draftable">88.4</td><td data-label="C1 adversarial">72.6</td><td data-label="C4 total">156.9</td><td data-label="C8 total">193.2</td><td data-label="First token">323 ms</td><td data-label="Tool-Eval Hard">81 / 87</td></tr>
+<tr><td><a href="https://receiptbench.dev/run/bcaa79a4-d745-4582-9a17-88d3e8607397">1017 EAQ 2.9 bpw ↗</a></td><td data-label="C1 draftable">84.4</td><td data-label="C1 adversarial">70.0</td><td data-label="C4 total">158.0</td><td data-label="C8 total">193.3</td><td data-label="First token">328 ms</td><td data-label="Tool-Eval Hard">81 / 82</td></tr>
+</tbody>
+</table>
+</div>
+<p class="small">Throughput is in tokens per second. C1 uses one stream. C4 and C8 estimate totals across four and eight streams. First token is the median wait. Tool-Eval Hard shows scores out of 100 with thinking on / off. The checkpoint names describe the source weights. Both receipts list EAQ-2.16bpw for inference.</p>
+<details><summary>How much does the 0.1 tok/s difference mean?</summary>
+<p>Very little on its own. Across repeats, the first run ranged from 188.4 to 197.4 tok/s at C8 and the second from 190.4 to 197.6. Those ranges overlap.</p>
+<p>Both receipts passed ReceiptBench’s automated checks and carry the Harness-valid label. Both are marked lossy. They come from one submitter and have no independent reproduction shown here. See <a href="https://receiptbench.dev/standard">how ReceiptBench measures throughput and validates evidence</a>.</p>
+</details>
+<p class="credits small">Results by @randomllama via ReceiptBench, rounded and summarized under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Open either receipt for the full configuration and repeats.</p>
+</section>
+</main>
+<footer><a href="https://receiptbench.dev/">ReceiptBench leaderboard</a><span>Calculations run in your browser. Save the page to use it offline.</span><a href="#model">Back to calculator ↑</a></footer>
+<script>
+'use strict';
+const el = id=>document.getElementById(id);
+const fields=['goal','union','bits','keep','share'];
+const examples={base:[280,128,2.5,24,100],reuse:[280,96,2.5,24,100],extra:[280,128,2.5,32,100]};
+function values(){return fields.map(id=>Number(el(id).value))}
+function apply(v){fields.forEach((id,i)=>el(id).value=v[i]);update()}
+function loadScenario(){
+ const match=location.hash.match(/^#calc=([0-9.,]{1,50})$/);
+ if(!match)return;
+ const v=match[1].split(',').map(Number);
+ if(v.length!==fields.length)return;
+ const valid=fields.every((id,i)=>{
+  const field=el(id);
+  const steps=(v[i]-Number(field.min))/Number(field.step);
+  return v[i]>=Number(field.min)&&v[i]<=Number(field.max)&&Math.abs(steps-Math.round(steps))<1e-6;
+ });
+ if(valid)apply(v);
+}
+el('copy').onclick=async()=>{
+ const url='https://receiptbench.dev/dual-spark#calc='+values().join(',');
+ const field=el('fallback');
+ try{
+  await navigator.clipboard.writeText(url);
+  el('shareResult').textContent='Scenario link copied.';
+  field.hidden=true;
+ }catch{
+  el('shareResult').textContent='Copy the selected link to share these settings.';
+  field.value=url;field.hidden=false;field.focus();field.select();
+ }
+};
+function plot(u,speed,tgt,limit){
+ const svg=el('chart'), ns='http://www.w3.org/2000/svg';
+ svg.replaceChildren();
+ function add(tag,attrs,content){const node=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);if(content)node.textContent=content;svg.append(node)}
+ const left=50,right=472,top=14,base=148,scale=Math.ceil(Math.max(tgt,speed)*1.20/100)*100;
+ const x=n=>left+(right-left)*(n-20)/280,y=n=>base-(base-top)*n/scale;
+ const line=(x1,y1,x2,y2,stroke,extra={})=>add('line',{x1,y1,x2,y2,stroke,...extra});
+ const tx=(a,b,v,anchor='middle',fill='#d4ddea')=>add('text',{x:a,y:b,fill,'text-anchor':anchor,'font-size':13,'font-family':'Consolas,monospace'},String(v));
+ for(let i=0;i<=2;i++){const v=i*scale/2;line(left,y(v),right,y(v),'#3b4856');tx(left-8,y(v)+4,v,'end')}
+ for(const tick of [20,60,100,140,180,220,260,300])tx(x(tick),base+18,tick);
+ tx((left+right)/2,188,'Expert reads per layer');
+ line(left,y(tgt),right,y(tgt),'#8ddedb',{'stroke-dasharray':'5 4','stroke-width':1.7});
+ const xt=limit>=20&&limit<=300?x(limit):null;
+ if(xt!==null)line(xt,y(tgt),xt,base,'#8ddedb',{'stroke-dasharray':'3 4'});
+ const k=speed*u,first=Math.max(20,k/scale);let path='M '+x(first)+' '+y(k/first);
+ for(let n=Math.ceil(first);n<=300;n++)path+=' L '+x(n)+' '+y(k/n);
+ add('path',{d:path,stroke:'#ffbf43',fill:'none','stroke-width':3,'stroke-linejoin':'round'});
+ line(x(u),y(speed),x(u),base,'#b4dac3',{'stroke-dasharray':'3 4'});
+ add('circle',{cx:x(u),cy:y(speed),r:5.6,fill:'#ffbf43',stroke:'#0c3033','stroke-width':2});
+ const align=limit>160?'start':'end';
+ tx(align==='end'?right-2:left+2,y(tgt)-6,tgt+' tok/s',align,'#a8e6e2');
+ svg.setAttribute('aria-label','Routed-weight ceiling of '+speed.toFixed(1)+' tokens per second at '+u+' reads per layer. A target of '+tgt+' needs at most '+limit.toFixed(1)+' reads at the selected settings.');
+}
+function update(){
+ const [t,u,b,m,q]=values();
+ const per=40*3*5120*2304*b/8e9, gb=u*per,bw=546*q/100;
+ const speed=bw*m/gb,lim=bw*m/t/per;
+ const set=(k,v)=>el(k).textContent=v;
+ set('goalOut',t+' tok/s');set('unionOut',u);set('bitsOut',b.toFixed(2));set('keepOut',Number(m.toFixed(2)));set('shareOut',q+'%');
+ set('speed',speed.toFixed(1));set('gb',gb.toFixed(2)+' GB');set('budget',(m*1000/t).toFixed(1)+' ms');set('floor',(gb*1000/bw).toFixed(1)+' ms');
+ const reduction=100*(1-lim/u);
+ set('answer',lim>=u?'The reads fit the target time. That leaves '+(m*1000/t-gb*1000/bw).toFixed(1)+' ms per round for work that cannot overlap with them.':'For '+t+' tok/s, aim for about '+lim.toFixed(1)+' reads per layer. That’s '+reduction.toFixed(1)+'% fewer at the same precision and token count.');
+ set('mobileScore','Modeled ceiling · '+speed.toFixed(1)+' tok/s total');
+ set('shareResult','');
+ el('fallback').hidden=true;
+ for(const [id,scenario] of Object.entries(examples)){
+  el(id).setAttribute('aria-pressed',String(scenario.every((n,i)=>n===values()[i])));
+ }
+ plot(u,speed,t,lim);
+}
+for(const id of fields)el(id).oninput=update;
+for(const [id,v] of Object.entries(examples))el(id).onclick=()=>apply(v);
+el('reset').onclick=()=>apply(examples.base);
+window.addEventListener('hashchange',loadScenario);
+let printState=[];
+window.addEventListener('beforeprint',()=>{printState=Array.from(document.querySelectorAll('details:not([open])'));for(const n of printState)n.open=true});
+window.addEventListener('afterprint',()=>{for(const n of printState)n.open=false});
+update();
+loadScenario();
+</script>
+</body>
+</html>

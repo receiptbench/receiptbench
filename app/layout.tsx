@@ -115,6 +115,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </span>
               <span><Icon name="scale" />CC-BY-4.0 results</span>
               <span>Apache-2.0 code</span>
+              <a className="prose-link" href="/dual-spark">Dual Spark calculator</a>
             </div>
             <div className="footer-group">
               <span><Icon name="palette" />Themes based on <a className="prose-link" href="https://github.com/MiaAI-Lab/sparkDash">SparkDash by Mia</a></span>

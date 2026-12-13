@@ -21,6 +21,9 @@ const csp = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async rewrites() {
+    return [{ source: "/dual-spark", destination: "/dual-spark.html" }];
+  },
   async headers() {
     return [
       {
