@@ -242,6 +242,25 @@ function IndexMethod() {
         The default Balanced score gives <strong>65 of {INDEX_MAX} points</strong> for completing tool tasks
         correctly and quickly. A fast mistake earns no task points. Compare setups on the same hardware.
       </p>
+      <p>
+        A check marks the best recorded value on that hardware, including ties. Yellow marks one or two
+        fewer full passes than the leader in that column. These labels add no points. The time selector
+        changes the displayed count only. A setup’s place describes this test suite, not general intelligence.
+      </p>
+      <details>
+        <summary>Why show both hardware and same-model ranks?</summary>
+        <p>
+          Which setup completes these tasks best on my hardware? Use rig rank. Already picked a model?
+          Expand a recipe to see its place among scored runs of that model on the same hardware.
+          Check parallelism, revision and precision in Evidence before attributing differences to the engine.
+          Each receipt counts separately. Scores use fixed targets so a new submission cannot change an existing score.
+        </p>
+        <p>
+          Our model grouping and leader highlights draw on{" "}
+          <a className="rb-link" href="https://github.com/Enntity/sparkmodelbench#public-leaderboard">Enntity Labs’ SparkModelBench</a>.
+          SparkIndex compares packages within model and hardware tiers. ReceiptBench uses its own scoring and tests.
+        </p>
+      </details>
       <dl className="divide-y divide-line">
         {INDEX_PARTS.map(({ key, label, max }) => (
           <div key={key} className="grid gap-1 py-2 sm:grid-cols-[13rem_1fr]">
@@ -315,7 +334,7 @@ Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
             leaves the score unavailable. Certification, the signed receipt and the published Tool-Eval grade stay unchanged.
           </p>
           <p>
-            We rank the filtered runs by unrounded total. Exact ties share a place. At least two scored runs
+            We rank scored runs on the same hardware by unrounded total. Filters preserve that place. Exact ties share a place. At least two scored runs
             are needed for a rank.
           </p>
         </div>
@@ -420,12 +439,12 @@ export function Methods() {
       <section className="rb-card rb-pad rb-stack">
         <h2 id="workloads">How places work</h2>
         <p>
-          Filter first. Rank the eligible receipts at recorded precision. Equal values share a place and the next
+          ReceiptIndex v0.4 keeps the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
           place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
           hardware is exploratory.
         </p>
         <p>
-          All runs shows a single list. By model keeps every matching run and groups recipes under each
+          Overall rank shows a single list. By model keeps every matching run and groups recipes under each
           model name. Use the model family filter to show only one family. Ranks stay the same across
           both views. Check revisions before treating setups as equivalent.
         </p>

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, query, reasons, runVariants, totals, value } from "../lib/board.ts";
+import { highlights, peer } from "../lib/highlights.ts";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
@@ -610,7 +611,7 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   assert.equal(profile(home), "custom");
   assert.match(label(home), /ReceiptIndex v0.4 · Provisional/);
   assert.equal(methodHref(home), "/standard#ranking");
-  assert.equal(home.group, false);
+  assert.equal(home.group, true);
   assert.equal(home.table, true);
   assert.equal(board(runs, home).pick, accurate);
   assert.equal(board(runs, home).score(accurate), provisionalIndex(accurate).total);
@@ -700,7 +701,9 @@ test("v0.4 leaves insufficient evidence unranked and preserves exact ties and ha
   const read = () => parseView(new URLSearchParams(), runs);
   assert.equal(read().hw, "all");
   const ranked = board(runs, read());
-  assert.deepEqual(ranked.rows.map(ranked.rank), [1, 1, 3, null]);
+  assert.deepEqual(ranked.rows.map(ranked.rank), [null, null, null, null]); // mixed hardware
+  const sameRig = board([a, b, c], defaults);
+  assert.deepEqual(sameRig.rows.map(sameRig.rank), [1, 1, 3]);
   assert.deepEqual(ranked.chartRows, [a, b, c]);
   assert.equal(board([a, missing], defaults).rank(a), null);
   a.hardware.hardware_class = "spark-2x";
@@ -717,6 +720,59 @@ test("v0.4 leaves insufficient evidence unranked and preserves exact ties and ha
     edit(invalid);
     assert.equal(provisionalIndex(invalid), null);
   }
+});
+
+test("Index filtering preserves rig rank and ties, and the chart, overview and exports share that pool", () => {
+  const a = indexRun(1), b = indexRun(2), c = indexRun(3, 11);
+  c.model_repo = "org/GLM-5.3-Flash";
+  const runs = [b,c,a];
+  const filtered = board(runs, { ...defaults, ids:c.run_id });
+  assert.deepEqual(filtered.rows, [c]);
+  assert.equal(filtered.rank(c), 3);
+  assert.equal(filtered.rankCount, 3);
+  assert.equal(filtered.rank(a), null);
+  const summary = highlights(runs.map(peer), defaults)(c);
+  assert.equal(summary.marks.rank, undefined);
+  assert.equal(summary.position, null);
+  assert.equal(summary.marks.correct, 0);
+  assert.equal(summary.metrics.met, 0);
+  assert.equal(summary.metrics.hard, 40);
+  assert.equal(highlights([peer(c)], defaults)(c).marks.correct, undefined);
+  assert.equal(highlights(runs.map(peer), {...defaults,limit:11})(c).marks.met, 0);
+  assert.equal(highlights(runs.map(peer), {...defaults,limit:0})(c).marks.met, undefined);
+});
+
+test("Board color thresholds count full passes, never partial credit or missing observations", () => {
+  const a = indexRun(1), b = indexRun(2);
+  const summarize = () => highlights([peer(a),peer(b)], defaults)(b);
+  assert.equal(summarize().marks.rank, 0);
+  for (const n of [1,2,3]) {
+    b.evidence.no_think.points.fill(1,109-n);
+    const row = summarize();
+    assert.equal(row.marks.correct, n<3?n:undefined);
+    assert.equal(row.marks.hard, n<3?n:undefined);
+    assert.equal(row.marks.met, n<3?n:undefined);
+    assert.ok(row.tags.length <= 2);
+  }
+  delete b.evidence;
+  assert.equal(summarize().marks.correct, undefined);
+  assert.equal(summarize().metrics.hard, null);
+  assert.equal(summarize().index, null);
+});
+
+test("Overview sort links round trip, order waits low first and keep absent replay last", () => {
+  const a = indexRun(1), b = indexRun(2), c = indexRun(3);
+  a.metrics.replay_32k_ttft_ms = 100;
+  b.metrics.replay_32k_ttft_ms = 120;
+  delete c.metrics.replay_32k_ttft_ms;
+  const runs = [c,b,a];
+  for (const sort of ["replay","first","met","correct","hard","solo","eight"]) {
+    const state = {...defaults, sort};
+    assert.deepEqual(parseView(new URLSearchParams(query(state)),runs), state);
+  }
+  assert.deepEqual(board(runs,{...defaults, sort:"replay"}).rows,[a,b,c]);
+  assert.deepEqual(board(runs,{...defaults, sort:"replay",reverse:true}).rows,[b,a,c]);
+  assert.equal(parseView(new URLSearchParams("m=timed&order=hard"),runs).sort,"rank");
 });
 
 test("pilot uses inclusive centiseconds, separate sets, full passes and scheduled denominators", () => {
@@ -791,7 +847,7 @@ test("By model is optional and keeps every setup, selection and pin in its model
   const missing = { ...timedRun(4), model_repo: "org/Qwen4-35B", evidence: undefined };
   const runs = [other, missing, best, top];
   const s = { ...defaults, m: "timed", group: true, sel: other.run_id, pins: other.run_id };
-  assert.equal(parseView(new URLSearchParams(), runs).group, false);
+  assert.equal(parseView(new URLSearchParams(), runs).group, true);
   assert.equal(parseView(new URLSearchParams("view=models"), runs).group, true);
   assert.equal(parseView(new URLSearchParams("view=models&group=0"), runs).group, false);
   assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);

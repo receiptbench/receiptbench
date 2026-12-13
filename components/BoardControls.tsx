@@ -356,7 +356,7 @@ export function Workload({ s, change }: Controls) {
       wait: 0,
       sort: "rank",
       reverse: false,
-      ...(key === "custom" ? { mode: "no_think" as const } : {}),
+      ...(key === "custom" ? { mode: "no_think" as const, table:false } : {table:true}),
     });
   };
   return (
@@ -412,7 +412,7 @@ export function Workload({ s, change }: Controls) {
                 m, kind === "custom" && m !== "index" ? labels[m] + " · v0.3" : labels[m],
               ]))}
               value={s.m}
-              onChange={(m) => change({ m: m as View["m"], sel: "", wait: 0 })}
+              onChange={(m) => change({ m: m as View["m"], sel: "", wait: 0, sort:"rank", reverse:false, ...(kind==="custom"?{table:m!=="index"}:{}) })}
             />
             {mix(s) && (
               <Select

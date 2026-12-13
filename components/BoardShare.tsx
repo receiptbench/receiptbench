@@ -3,6 +3,7 @@ import {
   deadline,
   display,
   label,
+  measures,
   methodHref,
   modeName,
   name,
@@ -75,6 +76,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
   const data = runs.map((r) => {
     const t = outcomes(r, s),
       all = totals(r, s);
+    const reading = measures(r,s);
     return {
       source: "https://receiptbench.dev/run/" + r.run_id,
       id: r.run_id,
@@ -90,6 +92,11 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       value: score(r),
       result: display(score(r), s),
       indexBreakdown: s.m === "index" ? provisionalIndex(r) : undefined,
+      overview: s.m === "index" && s.table && !path ? {
+        correct: reading.correct, hardPasses: reading.hard, withinLimit: reading.met,
+        singleChatTokensPerSecond: reading.solo, eightChatsTokensPerSecond: reading.eight,
+        firstTokenMs: reading.first, replaySeconds: reading.replay,
+      } : undefined,
       warnings: all?.warnings ?? null,
       toolPointsPct: all?.points ?? null,
       tasks: t && {

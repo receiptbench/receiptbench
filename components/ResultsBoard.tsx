@@ -38,6 +38,7 @@ import {
   type Controls,
 } from "./BoardControls";
 import { ChartPanel, detail, Ticket } from "./BoardCharts";
+import { IndexTools, IndexTable } from "./IndexTable";
 import { Share } from "./BoardShare";
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
@@ -215,6 +216,7 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
 export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }) {
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), runs);
+  if (s.m === "index" && s.table) s.set = "all";
   const [undo, setUndo] = useState<View | null>(null);
   const c = board(runs, s),
     { pool, measured, excluded, pick, pins } = c;
@@ -241,6 +243,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   const props = { s, change, c };
   const hardware = [...new Set(runs.map((r) => r.hardware.hardware_class))].sort();
   const outside = runs.find((r) => r.run_id === s.sel && !pool.includes(r));
+  const overview = s.m === "index" && s.table;
   const show = s.table || !measured.length;
   const reason = excluded.length ? (
     <Pop
@@ -277,7 +280,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             }}
             onChange={(hw) => change({ hw, sel: "" })}
           />
-          <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />
+          {!overview && <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />}
           <Pop
             title="Search receipts"
             button={
@@ -327,10 +330,13 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           <Share s={s} runs={c.rows} matches={c.all} score={c.score} rank={c.rank} dataset={dataset} />
         </div>
       </div>
-      <Workload {...props} />
-      {(s.group || filters.length > 0) && (
+      {overview ? <IndexTools {...props} runs={runs}/> : <>
+        <button className="rb-link self-start" onClick={()=>change(s.m==="index"?{table:true}:{m:"index",table:true,mode:"no_think",sort:"rank",reverse:false,sel:""})}>← Leaderboard overview</button>
+        <Workload {...props} />
+      </>}
+      {((!overview && s.group) || filters.length > 0) && (
         <div className="rb-row rb-chips">
-          {s.group && (
+          {!overview && s.group && (
             <button className="rb-chip" aria-label="Remove grouping by model" onClick={() => change({ group: false })}>
               Grouped by model <Mark k="close" size={14} />
             </button>
@@ -367,10 +373,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
                     .join(","),
                 })
               }
-              aria-label={"Unpin " + ref(r)}
+              aria-label={"Unpin " + name(r) + " · " + c.variant(r) + " · " + ref(r)}
             >
               <Mark k="pin" size={14} />
-              {ref(r)} <span className="rb-pin-name">{name(r)}</span>{" "}
+              {ref(r)} <span className="rb-pin-name">{name(r)} · {c.variant(r)}</span>{" "}
               {!c.rows.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
             </button>
           ))}
@@ -407,7 +413,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         {count(pool.length, "matching receipt")}. {s.group && "Grouped by model. "}{label(s)}.{" "}
         {pick && ref(pick) + " selected · " + display(c.score(pick), s)} {count(pins.length, "pin")}.
       </div>
-      {!!measured.length ? (
+      {overview && pool.length>0 ? <IndexTable {...props} runs={runs} /> : !!measured.length ? (
         <div className="rb-hero">
           <ChartPanel {...props} />
           <Ticket {...props} />
@@ -443,7 +449,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           </div>
         </div>
       )}
-      {pool.length > 0 && (
+      {(overview || s.m === "index") && pool.length>0 && reason && <div>{reason}</div>}
+      {s.m !== "index" && pool.length > 0 && (
         <>
           <div className="rb-row spread">
             <div className="rb-row">
