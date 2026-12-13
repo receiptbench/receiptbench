@@ -10,6 +10,19 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "receiptindex-v05",
+    version: "ReceiptIndex v0.5",
+    date: "2026-12-13",
+    title: "A clearer view of speed, correct tasks and setup differences",
+    scopes: ["site", "standard"],
+    items: [
+      {scope:"standard",text:"The four throughput tests now use the square root of the fraction of target speed, capped at full credit. Half speed earns 70.7%. The targets, first-token wait, weights and 90-point total stay fixed. Long-prompt comprehension is still pending."},
+      {scope:"site",text:"Browse every recipe by model or overall rank. Filtering keeps hardware ranks fixed for v0.5 and v0.4. Check marks highlight leaders and ties. Yellow shows a gap of one or two tasks."},
+      {scope:"site",text:"Open a score to inspect the task map, warning details, sampler settings and cold prefill beside decode rates. Compare up to three runs and switch versions. New shared links and exports identify their scoring formula."},
+      {scope:"standard",text:"The Standard includes a speed calculator and a worked comparison. Previous v0.4 and v0.3 scores remain available. This release leaves signed evidence and certification unchanged."},
+    ],
+  },
+  {
     id: "receiptindex-v04",
     version: "ReceiptIndex v0.4",
     date: "2026-12-13",

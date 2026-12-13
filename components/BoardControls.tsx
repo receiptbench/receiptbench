@@ -356,7 +356,7 @@ export function Workload({ s, change }: Controls) {
       wait: 0,
       sort: "rank",
       reverse: false,
-      ...(key === "custom" ? { mode: "no_think" as const } : {}),
+      ...(key === "custom" ? { mode: "no_think" as const, table:false } : {table:true}),
     });
   };
   return (
@@ -408,11 +408,16 @@ export function Workload({ s, change }: Controls) {
           <div className="rb-row">
             <Select
               title="Rank by"
-              options={Object.fromEntries(workloads[kind][2].map((m) => [
-                m, kind === "custom" && m !== "index" ? labels[m] + " · v0.3" : labels[m],
-              ]))}
-              value={s.m}
-              onChange={(m) => change({ m: m as View["m"], sel: "", wait: 0 })}
+              options={kind === "custom" ? {
+                index: labels.index, previous: "Balanced · v0.4 provisional",
+                balanced: "Balanced · v0.3", speed: "Speed · v0.3", quality: "Quality · v0.3",
+              } : Object.fromEntries(workloads[kind][2].map(m=>[m, labels[m]]))}
+              value={s.m === "index" && s.indexVersion === "0.4" ? "previous" : s.m}
+              onChange={(choice) => {
+                const m = choice === "previous" ? "index" : choice as View["m"];
+                change({m, sel: "", wait: 0, sort:"rank", reverse:false,
+                  ...(kind==="custom" ? {table:m!=="index", indexVersion:choice==="previous"?"0.4":"0.5"} : {})});
+              }}
             />
             {mix(s) && (
               <Select

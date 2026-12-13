@@ -1,23 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 
+import { CURRENT_INDEX, type IndexVersion } from "@/lib/receipt-index";
+
+export const ReceiptVersion = createContext<IndexVersion>(CURRENT_INDEX);
+
 export function RunProofTabs({
   receiptJson,
-  markdown,
-  post,
+  messages,
   verifyCmd,
   bundleUrl,
 }: {
   receiptJson: string;
-  markdown: string;
-  post: string;
+  messages: Record<IndexVersion, {markdown: string; post: string}>;
   verifyCmd: string;
   bundleUrl: string | null;
 }) {
+  const { markdown, post } = messages[useContext(ReceiptVersion)];
   const [tab, setTab] = useState<"json" | "verify" | "share">("json");
 
   return (

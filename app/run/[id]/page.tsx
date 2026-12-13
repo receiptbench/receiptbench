@@ -2,16 +2,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { loadKeys } from "@/lib/evidence";
-import { TaskEvidence, ReceiptCompare, SetupCheck, ReceiptIndex } from "@/components/TaskEvidence";
+import { ReceiptCompare, SetupCheck, LegacyIndex } from "@/components/TaskEvidence";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
-import { board, defaults, name, ref } from "@/lib/board";
-import { provisionalIndex } from "@/lib/receipt-index";
+import { name, ref } from "@/lib/board";
+import { peer } from "@/lib/highlights";
+import { ReceiptNav, ReceiptView } from "@/components/ReceiptView";
 import { RunCommand } from "@/components/RunCommand";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
+import ReceiptLoading from "@/components/ReceiptLoading";
 import { Receipt } from "@/components/Receipt";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
@@ -19,7 +22,7 @@ import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
-import { engineFullLabel, engineLabel, hardwareLabel } from "@/lib/hardware";
+import { engineFullLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
@@ -28,11 +31,6 @@ import { delta, range, rankWithTies, reference, repeatRange, type Better } from 
 import type { Run } from "@/lib/types";
 
 export const revalidate = 60;
-export const dynamicParams = true;
-
-export async function generateStaticParams() {
-  return (await getRuns()).map((r) => ({ id: r.run_id }));
-}
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
@@ -128,6 +126,13 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const run = await getRun((await params).id);
   if (!run) notFound();
+  // Resolve missing receipts before a loading boundary can stream a 200.
+  return <Suspense fallback={<ReceiptLoading />}><RunDetails run={run} /></Suspense>;
+}
+
+async function RunDetails({run}: {run: Run}) {
+  // Honor the requested scoring version on first paint, including old shared links.
+  await connection();
   const all = await getRuns();
   const pool = all.filter((r) => isRanked(r.cert_level));
   const m = run.metrics;
@@ -141,11 +146,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
   // Use the leaderboard's exact ranks in this hardware class, independent of a visitor's filters.
-  const current = ranked ? provisionalIndex(run) : null;
-  const cohort = board(pool.filter((r) => r.hardware.hardware_class === hw.hardware_class), { ...defaults, m: "index" });
-  const row = cohort.measured.find((r) => r.run_id === run.run_id);
-  const place = row ? cohort.rank(row) : null;
-  // Keep the receipt statically renderable so unknown runs get a real 404.
+
+  const cohort = pool.filter(r => r.hardware.hardware_class === hw.hardware_class);
   // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
@@ -169,9 +171,10 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   };
 
   const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
-  const independentPasses = (run.verifications ?? []).filter(
-    (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== run.submitter.trim().toLowerCase(),
-  ).length;
+  const independent = (run.verifications ?? []).filter(
+    (v) => v.verifier.trim().toLowerCase() !== run.submitter.trim().toLowerCase(),
+  );
+  const independentPasses = independent.filter(v => v.result === "pass").length;
 
   // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
   const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: reproduceEngine, quant: run.quant, hardwareClass: hw.hardware_class });
@@ -293,84 +296,30 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     ["Harness version", run.harness_version],
   ];
 
-  return (
-    <article className="rb-detail space-y-4">
-      <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link href="/" className="prose-link">Leaderboard</Link> <span aria-hidden="true">/</span> <span>Receipt {ref(run)}</span>
-      </nav>
-
-      <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
-        <div className="min-w-0 space-y-2 lg:col-span-7">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-balance break-words text-[28px] font-bold tracking-tight lg:text-[40px]">{name(run)} · {ref(run)}</h1>
-            {base ? (
-              <span
-                className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
-                title={"Base model: " + base.baseModel}
-              >
-                {base.label}
-              </span>
-            ) : null}
-            {run.example ? <ExampleTag /> : null}
-          </div>
-          <p className="text-sm text-muted">
-            Submitted by{" "}
-            <Link href={"/?submitter=" + encodeURIComponent(run.submitter)} className="prose-link font-mono font-medium text-ink">
-              @{run.submitter}
-            </Link>
-            {independentPasses > 0 ? (
-              <>
-                {" "}
-                <span className="inline-flex items-center rounded bg-panel2 px-1.5 py-0.5 font-mono text-xs font-medium text-gold">
-                  +{independentPasses} verified
-                </span>
-              </>
-            ) : null}{" "}
-            · Declared model: {run.example ? <span className="font-mono">{run.model_repo}</span> : <a href={hfUrl} className="prose-link wrap-anywhere font-mono">{run.model_repo}</a>}{" "}
-            at <span className="font-mono">{shortSha(run.model_revision, 12)}</span> · {hardwareLabel(hw.hardware_class)} · {engineLabel(sw.engine, sw.engine_version)} · {run.quant} · {day(run.submitted_at)}
-          </p>
-          <p className="flex flex-wrap items-center gap-2 text-base">
-            <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
-            <Badge level={run.cert_level} />
-            <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
-          </p>
-        </div>
-        <div className="rb-run-actions sm:justify-self-start lg:col-span-5 lg:justify-self-end">
+  const setup = (
+      <section id="run-setup" tabIndex={-1} className="card w-full">
+        {commandOk && <CopyButton text={reproduce} label="Copy command" />}
+        <h2 className="text-xl font-semibold">Run {ref(run)} locally</h2>
+        <p className="mt-2">
           {run.recipe_url ? (
-            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary" title={run.recipe_url}
-              aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
-              <Icon name="folder-git-2" size={16} />
-              Setup guide
-            </a>
-          ) : null}
-          {bundleUrl ? (
-            <a href={bundleUrl} className={run.recipe_url ? "btn-secondary text-sm" : "btn-primary text-sm"}>
-              <Icon name="download" size={16} />
-              Download .rbz
-            </a>
+            <>Start the model server using the <a className="prose-link" href={run.recipe_url}>contributor’s setup guide</a>. Check the revision and profile against this receipt.</>
           ) : (
-            <CopyButton text={mdText} label="Copy Markdown" primary={!run.recipe_url} />
+            <>The contributor didn’t share server instructions. Start a compatible model server before running this benchmark.</>
           )}
-          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
-          {commandOk ? <CopyButton text={reproduce} label="Copy command" /> : null}
-        </div>
-      </header>
-
-      <Suspense fallback={<p>Loading ReceiptIndex…</p>}>
-        <ReceiptIndex
-          run={run}
-          hardware={hardwareLabel(hw.hardware_class)}
-          current={current}
-          place={place}
-          count={cohort.measured.length}
-          tied={place !== null && cohort.measured.some((r) => r !== row && cohort.rank(r) === place)}
-          onFrontier={onFrontier}
-          scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }}
+        </p>
+        <p className="mb-3 mt-2 text-sm text-muted">The command below tests your server locally. Leave Engine URL blank to detect it automatically. Check the engine build, cache precision, draft model and template separately.</p>
+        <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
+        <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
+        <SetupCheck />
+        <RunCommand
+          submit={false}
+          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
         />
-      </Suspense>
-
-      {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} bundleUrl={bundleUrl} /></Suspense>}
-
+      </section>
+  );
+  const evidence = (
+    <div className="space-y-4">
+      <p className="wrap-anywhere text-sm">Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}</p>
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -459,7 +408,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.4 measures stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
+                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.5 and v0.4 measure stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -551,30 +500,93 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <RunProofTabs
         receiptJson={receiptJson}
-        markdown={mdText}
-        post={oneLinePost}
+        messages={{
+          "0.5": {markdown: mdText, post: oneLinePost},
+          "0.4": {markdown: markdownReceipt(run, "0.4"), post: postText(run, "0.4")},
+        }}
         verifyCmd={verifyCmd}
         bundleUrl={bundleUrl}
       />
 
-      <section id="setup" tabIndex={-1} className="card w-full">
-        <h2 className="text-xl font-semibold">Run {ref(run)} locally</h2>
-        <p className="mt-2">
+    </div>
+  );
+  return (
+    <article className="rb-detail space-y-4">
+      <Suspense fallback={<Link href="/">← Leaderboard</Link>}>
+        <ReceiptNav r={run} options={Object.fromEntries(pool.map(r=>[r.run_id,
+          name(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
+      </Suspense>
+
+      <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
+        <div className="min-w-0 space-y-2 lg:col-span-7">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-balance break-words text-[28px] font-bold tracking-tight lg:text-[34px]">{name(run)}</h1>
+            {base ? (
+              <span
+                className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"
+                title={"Base model: " + base.baseModel}
+              >
+                {base.label}
+              </span>
+            ) : null}
+            {run.example ? <ExampleTag /> : null}
+          </div>
+          <p className="text-sm text-muted">
+            Submitted by{" "}
+            <Link href={"/?submitter=" + encodeURIComponent(run.submitter)} className="prose-link font-mono font-medium text-ink">
+              @{run.submitter}
+            </Link>
+            {independentPasses > 0 ? (
+              <>
+                {" "}
+                <span className="inline-flex items-center rounded bg-panel2 px-1.5 py-0.5 font-mono text-xs font-medium text-gold">
+                  +{independentPasses} verified
+                </span>
+              </>
+            ) : null}{" "}
+            · {hardwareLabel(hw.hardware_class)} · {run.quant} · {day(run.submitted_at)}
+          </p>
+          <p className="flex flex-wrap items-center gap-2 text-base">
+            <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
+            <Badge level={run.cert_level} />
+            <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
+          </p>
+        </div>
+        <div className="rb-run-actions sm:justify-self-start lg:col-span-5 lg:justify-self-end">
           {run.recipe_url ? (
-            <>Start the model server using the <a className="prose-link" href={run.recipe_url}>contributor’s setup guide</a>. Check the revision and profile against this receipt.</>
+            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary" title={run.recipe_url}
+              aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
+              <Icon name="folder-git-2" size={16} />
+              Setup guide
+            </a>
+          ) : null}
+          {bundleUrl ? (
+            <a href={bundleUrl} className={run.recipe_url ? "btn-secondary text-sm" : "btn-primary text-sm"}>
+              <Icon name="download" size={16} />
+              Download .rbz
+            </a>
           ) : (
-            <>The contributor didn’t share server instructions. Start a compatible model server before running this benchmark.</>
+            <a className="btn-secondary" href={ranked ? "#evidence" : "#proof-h"}>Evidence</a>
           )}
-        </p>
-        <p className="mb-3 mt-2 text-sm text-muted">The command below tests your server locally. Leave Engine URL blank to detect it automatically. Check the engine build, cache precision, draft model and template separately.</p>
-        <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
-        <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
-        <SetupCheck />
-        <RunCommand
-          submit={false}
-          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
-        />
-      </section>
+          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
+        </div>
+      </header>
+
+      {ranked ? (
+        <Suspense fallback={<p>Loading measurements…</p>}>
+          <ReceiptView
+            r={run} bundleUrl={bundleUrl}
+            peers={cohort.map(peer)}
+            setup={setup} evidence={evidence}
+            validation={<div className="card flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span>{engineFullLabel(sw.engine,sw.engine_version)} · {hw.parallelism || "Parallelism unknown"} · {run.quant}</span>
+              <span>{independent.length ? independentPasses+" of "+independent.length+" independent checks matched" : "No independent reruns"} · <a href="#evidence" className="prose-link">See evidence</a></span>
+            </div>}
+            legacy={<Suspense fallback={null}><LegacyIndex run={run} hardware={hardwareLabel(hw.hardware_class)} onFrontier={onFrontier}
+              scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }} /></Suspense>}
+          />
+        </Suspense>
+      ) : <><p>Unranked receipt · No ReceiptIndex score.</p>{evidence}{setup}</>}
     </article>
   );
 }

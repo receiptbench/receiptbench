@@ -3,7 +3,12 @@ import { spreadPct } from "./format.ts";
 import { median } from "./stats.ts";
 import type { MetricKey, Run, TaskEvidence } from "./types";
 
-/** ReceiptIndex v0.4. The pending long-prompt test contributes to neither side of the fraction. */
+export type IndexVersion = "0.4" | "0.5";
+export const CURRENT_INDEX: IndexVersion = "0.5";
+export const indexMethod = (version: IndexVersion) =>
+  version === "0.4" ? "/standard#ranking-v04" : "/standard#ranking";
+
+/** ReceiptIndex v0.4 and v0.5. The pending long-prompt test contributes to neither side of the fraction. */
 export const INDEX_PARTS = [
   { key: "tools", label: "Tool use", max: 50 },
   { key: "timing", label: "On time", max: 15 },
@@ -16,7 +21,12 @@ export const INDEX_PENDING = 10;
 const weights = Object.fromEntries(INDEX_PARTS.map(({ key, max }) => [key, max]));
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-const speed = (value: number, anchor: number) => clamp(Math.log1p(value) / Math.log1p(anchor));
+// Targets, first-token wait and all non-throughput points are fixed across these versions.
+export function speedCredit(value: number, target: number, version: IndexVersion) {
+  return version === "0.4"
+    ? clamp(Math.log1p(value) / Math.log1p(target))
+    : Math.sqrt(clamp(value / target));
+}
 const positive = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
 // The CLI reports the median of the signed repeats rounded to three decimal places.
@@ -41,7 +51,8 @@ function passes(tasks: TaskEvidence, start: number, end: number) {
 const weighted = (core: number, hard: number) => (40 * core / 69 + 35 * hard / 40) / 75;
 
 /** A score is comparable only with all five inputs. No fallback to presets or reported grades. */
-export function provisionalIndex(run: Run) {
+export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX) {
+  const speed = (value: number, target: number) => speedCredit(value, target, version);
   const evidence = readEvidence(run, run.evidence);
   const tasks = evidence?.no_think, grid = evidence?.grid;
   const {

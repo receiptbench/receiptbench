@@ -42,10 +42,10 @@ export default function About() {
             About ReceiptBench
           </p>
           <h1 className="text-[30px] font-bold leading-[1.1] tracking-[-0.025em] text-ink sm:text-[42px]">
-            Built so local AI benchmarks stop moving the goalposts.
+            Which local AI setup works best for you?
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            A screenshot that says 200 tok/s leaves out the settings and raw output you need to compare it with your own rig. ReceiptBench gives each score a receipt you can inspect and a recipe you can rerun.
+            ReceiptBench shows how fast a setup writes, how many tasks it gets right and what it takes to run it. Each result links to a receipt with the hardware, model revision, settings and evidence.
           </p>
           <p id="ladder-h" className="anchor max-w-prose text-sm text-muted">
             The validator checks each signed receipt before it joins the leaderboard. Independent reruns provide stronger evidence about the result.
@@ -89,13 +89,65 @@ export default function About() {
           </div>
         </aside>
       </header>
+      <section className="rb rb-stack" aria-labelledby="read-board">
+        <h2 id="read-board">How to read the leaderboard</h2>
+        <ol className="divide-y divide-line">
+          <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
+            <h3>Choose your hardware</h3>
+            <p>Runs open grouped by model. Pick a model family to narrow the list or choose Overall rank
+              to see every matching run in order. Rig rank compares scored setups on the same hardware.
+              Filtering to one model keeps its original place. Mixed hardware has no overall Index rank.</p>
+          </li>
+          <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
+            <h3>Choose what matters</h3>
+            <div className="space-y-2">
+              <p>For chat, check single-chat speed and the wait for the first token. For a shared server,
+                look at total output across eight chats. For tool use, compare correct answers and hard tasks.
+                Set a time limit to count how many tasks finished correctly within your budget.</p>
+              <p>A check marks the best value, including ties. Yellow shows a gap of one or two tasks.
+                Select a warning count to review flagged cases. A dash indicates an unavailable result.</p>
+            </div>
+          </li>
+          <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
+            <h3>Check the receipt</h3>
+            <p>Expand a recipe for its score breakdown and, when available, its same-model place.
+              Select the score for the task map, sampler settings, output speeds and cold 32K prefill.
+              The latter measures how quickly the server processes a long input. Check the actual token count.
+              Open Setup for rerun instructions and Evidence for signed files and validation history.</p>
+          </li>
+          <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
+            <h3>Compare up to three runs</h3>
+            <p>Tick the boxes beside the runs you want. Compare puts their measurements side by side.
+              Check model revisions, precision and parallelism before crediting a speed difference to an engine.
+              Share a view or export its values to keep a record of the comparison.</p>
+          </li>
+        </ol>
+        <div className="rb-card rb-pad rb-stack">
+          <h2>What ReceiptIndex v0.5 measures</h2>
+          <p>Of 90 points, 50 reward correct tool use, 15 reward faster correct answers, 10 measure one chat,
+            10 measure shared output and 5 reward consistent speed across repeats. Thinking is set to off.
+            The time limit you choose changes the displayed count only.</p>
+          <p>In v0.5 a setup running at half the target speed gets about 71% of the available points for
+            that speed test. This gives more weight to real speed differences below the target.
+            The overall category weights are unchanged.</p>
+          <p>We keep 10 long-prompt points pending for everyone until we can grade understanding.
+            Each tool task runs once per mode. Close results can change on a rerun. This score alone cannot
+            predict which model will complete a complex project.</p>
+          <div className="rb-row">
+            <Link className="rb-btn primary" href="/">Open leaderboard</Link>
+            <Link className="rb-link" href="/standard#ranking">Try the speed example</Link>
+            <Link className="rb-link" href="/standard#ranking-v04">v0.4 scoring</Link>
+            <Link className="rb-link" href="/standard#ranking-v03">v0.3 presets</Link>
+          </div>
+        </div>
+      </section>
       <Attribution />
 
       <section aria-labelledby="cli" className="space-y-4">
         <div>
           <h2 id="cli" className="text-2xl font-bold tracking-tight text-ink">What the CLI does on your machine</h2>
           <p className="mt-1 text-sm text-muted">
-            The open-source Python CLI runs through <code className="font-mono text-ink">uvx</code> on Linux, macOS, and Windows. It collects no telemetry. The site uses cookieless analytics.
+            The open-source Python CLI runs through <code className="font-mono text-ink">uvx</code> on Linux, macOS, and Windows. The CLI can record GPU temperature, power and clock speeds as benchmark evidence. The archive stays local until you approve a public submission. Review it before uploading. The site uses cookieless analytics.
           </p>
         </div>
         <ul className="grid gap-4 md:grid-cols-3">

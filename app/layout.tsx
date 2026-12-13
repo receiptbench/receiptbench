@@ -16,6 +16,7 @@ import { examplesEnabled } from "@/lib/data";
 import { SITE } from "@/lib/site";
 import "./globals.css";
 import "./board.css";
+import "./results.css";
 
 const geist = Geist({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist", display: "swap" });
 const geistMono = Geist_Mono({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-geist-mono", display: "swap" });

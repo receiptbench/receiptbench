@@ -50,7 +50,7 @@ function RunLabel({ r, c }: { r: Run; c: Result }) {
   const rank = c.rank(r);
   return (
     <span className="rb-run-identity">
-      {c.measured.length > 1 && (
+      {c.rankCount > 1 && (
         <span className="rb-place"><span className="sr-only">Rank </span>{rank ?? "—"}</span>
       )}
       <span className="rb-run-name">
@@ -80,7 +80,7 @@ function RankedBars({ s, c, change }: Chart) {
   return (
     <div className="rb-bars" data-timed={timed}>
       <div className="rb-rank-row rb-rank-head" aria-hidden="true">
-        <span>{c.measured.length > 1 && <span className="rb-place">Rank</span>}Model</span>
+        <span>{c.rankCount > 1 && <span className="rb-place">Rank</span>}Model</span>
         <span>{scoreHeading(s)}</span>
         {!timed && <span>{second}</span>}
       </div>
@@ -555,7 +555,7 @@ export function Ticket({ s, c, change }: Chart) {
     t = outcomes(r, s),
     all = totals(r, s);
   const warning = all?.warnings;
-  const index = s.m === "index" ? provisionalIndex(r) : null;
+  const index = s.m === "index" ? provisionalIndex(r, s.indexVersion) : null;
   const bySubmitter = s.submitter === r.submitter;
   const pinned = c.pins.includes(r),
     full = c.pins.length === 3 && !pinned;
@@ -564,7 +564,7 @@ export function Ticket({ s, c, change }: Chart) {
     <aside id="selected-run" tabIndex={-1} className="rb-ticket rb-stack" aria-label="Selected receipt">
       <div className="rb-row spread">
         <span className="rb-kicker">
-          Receipt {ref(r)} {rank ? "· Rank " + rank + " / " + c.measured.length : "· Unranked"}
+          Receipt {ref(r)} {rank ? "· Rank " + rank + " / " + c.rankCount : "· Unranked"}
         </span>
         <span className="rb-row">
           <Mark k={r.example ? "info" : "check"} />

@@ -3,7 +3,7 @@ import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { overallScore } from "./ranking.ts";
-import { INDEX_MAX, provisionalIndex } from "./receipt-index.ts";
+import { CURRENT_INDEX, INDEX_MAX, indexMethod, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
@@ -26,7 +26,7 @@ export const labels = {
   replay: "Replay wait",
   cold: "First request",
   strict: "Exactly 32,768 tokens",
-  index: "Balanced · v0.4 provisional",
+  index: "Balanced · v0.5 provisional",
   balanced: "Balanced",
   speed: "Speed",
   quality: "Quality",
@@ -34,6 +34,7 @@ export const labels = {
 type Metric = keyof typeof labels;
 export type View = {
   m: Metric;
+  indexVersion: IndexVersion;
   limit: number;
   set: "all" | "core" | "hard";
   mode: Mode;
@@ -59,11 +60,12 @@ export type View = {
   tradeoffs: boolean;
   sel: string;
   pins: string;
-  sort: "rank" | "name" | "points" | "warnings";
+  sort: "rank" | "name" | "points" | "warnings" | "correct" | "hard" | "met" | "solo" | "eight" | "first" | "replay";
   reverse: boolean;
   ids: string;
 };
 export const defaults: View = {
+  indexVersion: CURRENT_INDEX,
   m: "index",
   limit: 10,
   set: "all",
@@ -104,7 +106,7 @@ export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
 export const scoreHeading = (s: View) =>
   s.m === "index" ? "ReceiptIndex" : s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
 export const methodHref = (s: View) =>
-  s.m === "index" ? "/standard#ranking" : profile(s) === "custom" ? "/standard#ranking-v03"
+  s.m === "index" ? indexMethod(s.indexVersion) : profile(s) === "custom" ? "/standard#ranking-v03"
     : s.m === "timed" ? "/standard#on-time" : "/standard#workloads";
 export const modeName = (s: View) =>
   s.mode === "think" ? "Thinking on · 16,384 tokens" : "Thinking off · 4,096 tokens";
@@ -126,6 +128,7 @@ export function modelFamily(r: Run) {
   if (/^(?:Chat)?GLM(?=[\d ._-]|$)/i.test(title)) return "GLM";
   return title;
 }
+export const modelKey = (r:Run) => name(r).toLowerCase();
 export const matchesModel = (r: Run, model: string) =>
   !model || modelFamily(r).toLowerCase() === model.toLowerCase();
 
@@ -163,12 +166,17 @@ export const engineId = (r: Run) =>
 export const engine = (r: Run) => engineLabel(r.software.engine, r.software.engine_version);
 export function label(s: View) {
   if (s.m === "timed") return s.limit ? "Tasks completed on time" : "Full passes at any duration";
-  if (s.m === "index") return "ReceiptIndex v0.4 · Provisional";
+  if (s.m === "index") return "ReceiptIndex v" + s.indexVersion + " · Provisional";
   return profile(s) === "custom" ? "ReceiptIndex v0.3 · " + labels[s.m] : labels[s.m];
 }
 
 export function parseView(p: URLSearchParams, runs: Run[]): View {
   const s = { ...defaults };
+  // v=2 describes the URL schema. Before indexVersion, saved Index views used v0.4.
+  // Plain / and ?m=index are live entry points. Generated links always pin their formula.
+  const version = p.get("indexVersion");
+  if (version === "0.4" || (version == null && p.get("m") === "index" && p.get("v") === "2"))
+    s.indexVersion = "0.4";
   const old = p.get("sort");
   const alias: Record<string, string> = {
     overall: p.get("tilt") || "balanced",
@@ -216,29 +224,36 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.base = choice("base", ["points", "passes"]);
   s.corpus = choice("corpus", ["both", "draftable", "adversarial"]);
   s.set = choice("set", ["all", "core", "hard"]);
-  s.sort = choice("order", ["rank", "name", "points", "warnings"]);
+  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
   s.cert = choice("cert", ["valid", "verified", "reference"]);
   for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
     s[k] = p.get(k) === "1";
   if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
   const hardware = p.get("hw") || p.get("rig") || p.get("family");
   const preferSpark = !hardware && !legacy && runs.some((r) =>
-    r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r) : r.evidence?.no_think),
+    r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r, s.indexVersion) : r.evidence?.no_think),
   );
   s.hw = (hardware || (preferSpark ? "spark-2x" : "all")).slice(0, 240);
   if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
-  if (!p.has("group") && p.get("view") === "models") s.group = true;
+  if (!p.has("group") && (p.get("view") === "models" || p.size === 0)) s.group = true;
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
 }
 
 export function query(s: View) {
-  const p = new URLSearchParams({ v: "2", hw: s.hw, m: s.m, mode: s.mode, limit: String(s.limit), set: s.set });
+  const p = new URLSearchParams({ v: "2", indexVersion: s.indexVersion, hw: s.hw, m: s.m, mode: s.mode, limit: String(s.limit), set: s.set });
   for (const k of Object.keys(s) as (keyof View)[]) {
     if (s[k] !== defaults[k]) p.set(k === "sort" ? "order" : k, typeof s[k] === "boolean" ? String(Number(s[k])) : String(s[k]));
   }
   return p.toString();
+}
+// Share only public display settings, never search terms, selections or pins.
+export function publicReceiptPath(r: Run, s: View) {
+  const params = new URLSearchParams({
+    indexVersion:s.indexVersion, m:s.m, limit:String(s.limit), set:s.set, mode:s.mode,
+  });
+  return "/run/" + encodeURIComponent(r.run_id) + "?" + params;
 }
 export function compareHref(rs: Run[], s: View) {
   const p = new URLSearchParams(query(s));
@@ -315,7 +330,7 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
     case "points":
       return totals(r, s)?.[s.m] ?? null;
     case "index":
-      return provisionalIndex(r)?.total ?? null;
+      return provisionalIndex(r, s.indexVersion)?.total ?? null;
     case "balanced":
     case "speed":
     case "quality":
@@ -414,6 +429,20 @@ export function matchesSearch(r: Run, search: string) {
     .every((q) => /^#\d+$/.test(q) ? ref(r) === q : hay.includes(q));
 }
 
+export function measures(r: Run, s: View) {
+  const t = outcomes(r, { ...s, set: "all" });
+  return {
+    correct: t ? t.met + t.late : null,
+    hard: t ? t.items.slice(69).filter(x => x.score === 2).length : null,
+    met: t?.met ?? null,
+    solo: r.metrics.c1_draftable_toks ?? null,
+    eight: r.metrics.c8_agg_toks ?? null,
+    first: r.metrics.ttft_ms_p50 ?? null,
+    replay: r.metrics.replay_32k_ttft_ms == null ? null : r.metrics.replay_32k_ttft_ms / 1000,
+    warnings: t?.warnings ?? null,
+  };
+}
+
 export function board(runs: Run[], s: View) {
   const excluded = runs.map((r) => ({ r, why: reasons(r, s) })).filter((x) => x.why.length);
   const out = new Set(excluded.map((x) => x.r));
@@ -429,14 +458,22 @@ export function board(runs: Run[], s: View) {
         a.run_id.localeCompare(b.run_id),
     );
   const missing = pool.filter((r) => score(r) == null);
+  // A filtered Index view should never promote the only visible run to first.
+  const classes = new Set(pool.map(r => r.hardware.hardware_class));
+  const peers = s.m === "index"
+    ? runs.filter(r => classes.size === 1 && classes.has(r.hardware.hardware_class))
+    : pool;
+  const rankScores = peers === pool ? scores : new Map(peers.map(r => [r, scores.has(r) ? score(r) : provisionalIndex(r, s.indexVersion)?.total ?? null]));
+  const ranked = peers === pool ? measured : peers.filter(r => rankScores.get(r) != null)
+    .sort((a,b) => rankScores.get(b)! - rankScores.get(a)!);
   let place = 0;
   const positions = new Map(
-    measured.map((r, i) => {
-      if (i === 0 || score(measured[i - 1]) !== score(r)) place = i + 1;
+    ranked.map((r, i) => {
+      if (i === 0 || rankScores.get(ranked[i - 1]) !== rankScores.get(r)) place = i + 1;
       return [r, place];
     }),
   );
-  const rank = (r: Run) => (measured.length < 2 || profile(s) === "long" ? null : (positions.get(r) ?? null));
+  const rank = (r: Run) => (ranked.length < 2 || !scores.has(r) || profile(s) === "long" ? null : (positions.get(r) ?? null));
   const all = measured.concat(missing);
   const ordered = all.slice();
   const selected = all.find((r) => r.run_id === s.sel);
@@ -445,8 +482,14 @@ export function board(runs: Run[], s: View) {
     .map((id) => runs.find((r) => r.run_id === id))
     .filter((r): r is Run => !!r)
     .slice(0, 3);
-  const sortVal = (r: Run) =>
-    s.sort === "rank" ? score(r) : s.sort === "name" ? name(r) : (totals(r, s)?.[s.sort] ?? null);
+  const sortVal = (r: Run) => {
+    switch (s.sort) {
+      case "rank": return score(r);
+      case "name": return s.group && s.m === "index" ? r.quant+" "+r.submitter : name(r);
+      case "points": case "warnings": return totals(r, s)?.[s.sort] ?? null;
+      default: return measures(r, s)[s.sort];
+    }
+  };
   if (s.reverse || s.sort !== "rank")
     ordered.sort((a, b) => {
       if ((score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
@@ -457,7 +500,7 @@ export function board(runs: Run[], s: View) {
         (s.reverse ? -1 : 1) *
         (typeof x === "string"
           ? x.localeCompare(String(y))
-          : (s.sort === "warnings" || (s.sort === "rank" && low(s)) ? 1 : -1) * (x - Number(y)))
+          : (["warnings", "first", "replay"].includes(s.sort) || (s.sort === "rank" && low(s)) ? 1 : -1) * (x - Number(y)))
       );
     });
   // Keep every matching recipe, including ties and unmeasured runs. The first
@@ -465,7 +508,7 @@ export function board(runs: Run[], s: View) {
   const byModel = new Map<string, Run[]>();
   if (s.group) {
     for (const r of ordered) {
-      const key = name(r).toLowerCase();
+      const key = modelKey(r);
       const group = byModel.get(key);
       if (group) group.push(r);
       else byModel.set(key, [r]);
@@ -477,7 +520,7 @@ export function board(runs: Run[], s: View) {
   const rows = s.group ? sections.flatMap((section) => section.items) : ordered;
   const chartRows = rows.filter((r) => score(r) != null);
   return {
-    pool, excluded, measured, sections, rank, score, all, rows, chartRows, pick, pins,
+    pool, excluded, measured, sections, rank, rankCount: ranked.length, score, all, rows, chartRows, pick, pins,
     hasSelection: !!selected,
     variant: runVariants(runs),
   };
