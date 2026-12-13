@@ -53,7 +53,7 @@ function RunLabel({ r, c }: { r: Run; c: Result }) {
       )}
       <span className="rb-run-name">
         <span className="rb-run-label" title={name(r)}>{name(r)}</span>
-        <small>{r.example && "Example · "}Receipt {ref(r)}</small>
+        <small>{r.example && "Example · "}{c.variant(r)} · {ref(r)}</small>
       </span>
       {r === c.pick && <Mark k="tick" size={16} />}
     </span>

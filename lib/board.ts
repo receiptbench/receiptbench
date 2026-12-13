@@ -1,5 +1,6 @@
 import { modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
 import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
+import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { overallScore } from "./ranking.ts";
 import type { Mode, Run } from "./types";
@@ -121,6 +122,24 @@ export function modelFamily(r: Run) {
   return title;
 }
 export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
+// Keep duplicate recipes distinguishable across the board and Compare, even after filtering.
+export function runVariants(runs: Run[]) {
+  const counts = new Map<string, number>();
+  const key = (r: Run) => name(r) + "/" + r.quant;
+  for (const r of runs) {
+    const recipe = key(r);
+    for (const k of [recipe, recipe + "/" + r.metrics.c1_draftable_toks]) {
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  return (r: Run) => {
+    const recipe = key(r);
+    if (counts.get(recipe) === 1) return r.quant;
+    const speed = r.metrics.c1_draftable_toks;
+    if (speed != null && counts.get(recipe + "/" + speed) === 1) return "1 user · " + speed + " tok/s";
+    return "rev " + r.model_revision.slice(0, 8);
+  };
+}
 export const engineId = (r: Run) =>
   r.software.engine === "other" && /^tensorfold\b/i.test(r.software.engine_version ?? "")
     ? "tensorfold"
@@ -348,35 +367,33 @@ export function reasons(r: Run, s: View) {
       out.push(w.length ? waitScope(s) + " · up to " + Math.max(...w) + " ms" : "No repeat waits");
   }
   if (!match(s.ids, r.run_id)) out.push("Outside shared selection");
-  if (s.q.trim()) {
-    const hay = [
-      r.model_repo,
-      isCyberFrost(r) ? "Qwen 4 35B Cyberfrost " + modelBaseFamily(r.model_repo)?.label : "",
-      name(r),
-      ref(r),
-      r.run_id,
-      r.quant,
-      r.model_revision,
-      r.submitter,
-      engine(r),
-      r.software.engine_version,
-      rig(r),
-      h,
-      h.replace("-", " "),
-      h === "spark-2x" ? "dual two sparks 2 sparks 2x" : h === "spark-1x" ? "single 1x" : "",
-    ]
-      .join(" ")
-      .toLowerCase();
-    if (
-      !s.q
-        .trim()
-        .toLowerCase()
-        .split(/\s+/)
-        .every((q) => (/^#\d+$/.test(q) ? ref(r) === q : hay.includes(q)))
-    )
-      out.push("Search mismatch");
-  }
+  if (!matchesSearch(r, s.q)) out.push("Search mismatch");
   return out;
+}
+
+export function matchesSearch(r: Run, search: string) {
+  if (!search.trim()) return true;
+  const h = r.hardware.hardware_class;
+  const hay = [
+    r.model_repo,
+    isCyberFrost(r) ? "Qwen 4 35B Cyberfrost " + modelBaseFamily(r.model_repo)?.label : "",
+    name(r),
+    ref(r),
+    r.run_id,
+    r.quant,
+    r.model_revision,
+    "@" + r.submitter,
+    day(r.submitted_at),
+    r.metrics.c1_draftable_toks,
+    engine(r),
+    r.software.engine_version,
+    rig(r),
+    h,
+    h.replace("-", " "),
+    h === "spark-2x" ? "dual two sparks 2 sparks 2x" : h === "spark-1x" ? "single 1x" : "",
+  ].join(" ").toLowerCase();
+  return search.trim().toLowerCase().split(/\s+/)
+    .every((q) => /^#\d+$/.test(q) ? ref(r) === q : hay.includes(q));
 }
 
 export function board(runs: Run[], s: View) {
@@ -432,7 +449,7 @@ export function board(runs: Run[], s: View) {
     });
   // Grouping and sorting change which rows are drawn, never their comparison pool or ranks.
   const chartRows = rows.filter((r) => score(r) != null);
-  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins };
+  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins, variant: runVariants(runs) };
 }
 export type Result = ReturnType<typeof board>;
 
