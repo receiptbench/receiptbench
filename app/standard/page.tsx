@@ -18,7 +18,8 @@ const SECTION_JUMPS = [
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
-  { href: "#ranking-v03", label: "Previous scores" },
+  { href: "#ranking-v04", label: "v0.4 scoring" },
+  { href: "#ranking-v03", label: "v0.3 presets" },
   { href: "#tol", label: "Tolerances" },
   { href: "#cheats", label: "Threat model" },
   { href: "#schema", label: "Result schema" },
@@ -182,7 +183,7 @@ export default function Standard() {
             How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            Follow the benchmark procedure, see which checks a receipt must pass to rank, and look up the fields published alongside each result.
+            ReceiptIndex v0.5 scores the work a setup completed and how quickly it served requests. The benchmark procedure is still Spec v0.1. Updating the score leaves the signed measurements and validation status intact.
           </p>
 
           <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
@@ -214,7 +215,7 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default view" v="ReceiptIndex v0.4" />
+              <ReceiptRow k="Default view" v="ReceiptIndex v0.5" />
               <ReceiptRow k="Provisional" v="90 points · 10 pending" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
@@ -344,7 +345,7 @@ export default function Standard() {
               <h3 className="text-base font-semibold text-ink">32K prefix-cache replay TTFT</h3>
             </div>
             <p className="text-sm leading-relaxed text-muted">
-              The optional probe targets a long shared prefix with two different follow-up questions. It records first-token waits for the initial request and the replay, plus the reported prompt length when available. The server may tokenize the prefix differently. A faster second response alone cannot confirm a cache hit.
+              The receipt shows cold 32K prefill beside decode speed. Prefill measures the input rate before output begins. Decode measures output speed. The 32K label is a target. Check the recorded length for the actual token count. Missing results show “Not recorded”. The optional probe uses a long shared prefix with two different follow-up questions. It records first-token waits for the initial request and the replay, plus the reported prompt length when available. The server may tokenize the prefix differently. A faster second response alone cannot confirm a cache hit.
             </p>
           </li>
         </ul>
@@ -358,7 +359,7 @@ export default function Standard() {
             <Link href="/?m=speed" className="prose-link">Speed</Link> and{" "}
             <Link href="/?m=quality" className="prose-link">Quality</Link> still use the original 100-point scale.
             These presets use the published thinking-off grade, fixed targets and the full reference pool even when you filter.
-            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.4 works</a>.
+            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.5 works</a>.
           </p>
         </div>
 
@@ -405,7 +406,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         <div className="card space-y-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Index weights">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-ink">Pillar grading &amp; tilt weights (0-100)</h3>
-            <span className="font-mono text-xs text-muted">Applies to ReceiptIndex only</span>
+            <span className="font-mono text-xs text-muted">Applies to v0.3 only</span>
           </div>
           <table className="w-full border-collapse text-left text-xs sm:text-sm">
             <thead>
@@ -469,7 +470,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
             </tbody>
             <tfoot>
               <tr className="border-t border-line-strong font-mono text-xs font-semibold text-ink">
-                <td className="pt-2.5 pr-3" colSpan={2}>Total ReceiptIndex ceiling</td>
+                <td className="pt-2.5 pr-3" colSpan={2}>Total v0.3 ceiling</td>
                 <td className="pt-2.5 px-2 text-right">100</td>
                 <td className="pt-2.5 px-2 text-right text-gold">100</td>
                 <td className="pt-2.5 pl-2 text-right">100</td>
@@ -494,7 +495,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         </ul>
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
-          <strong className="font-semibold text-ink">ReceiptIndex ties on receipts (=)</strong> The board ranks numeric values. The legacy rank on an individual receipt also groups nearby scores. These groups use each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
+          <strong className="font-semibold text-ink">ReceiptIndex v0.3 ties on receipts (=)</strong> The v0.3 board ranks numeric values. The legacy rank on an individual receipt also groups nearby scores. These groups use each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
         </div>
         </details>
       </section>

@@ -86,7 +86,7 @@ The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for b
 
 ## How ReceiptIndex ranks runs
 
-The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.4 · Provisional**. The score is out of **90 points**, with 10 long-prompt points pending for every run.
+The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.5 · Provisional**. The score is out of **90 points**, with 10 long-prompt points pending for every run.
 
 | Component | Points | What earns credit |
 | --- | ---: | --- |
@@ -95,6 +95,10 @@ The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.4 · Pro
 | One user | 10 | First-token wait and both single-stream output rates |
 | Shared server | 10 | Combined output rates at four and eight concurrent requests |
 | Stability | 5 | Consistency across repeats in all six throughput groups |
+
+v0.5 awards throughput points in proportion to the square root of the rate divided by its fixed target, capped at 100%. Single-stream draftable and adversarial targets are 100 and 80 tokens/s (2.5 points each). Four- and eight-stream total targets are 200 and 300 tokens/s (5 points each). The first-token wait still accounts for 5 points. [v0.4](https://receiptbench.dev/standard#ranking-v04) keeps the previous logarithmic rule. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
+
+The board starts grouped by model. Both 90-point versions preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
 
 Each hard task counts about 1.51 times as much as a core task. Partial, failed and ungraded tasks remain in the denominator and earn zero. Runs missing required evidence for any of the five components show an unavailable score. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
 

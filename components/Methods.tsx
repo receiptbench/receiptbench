@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SpeedExample } from "./SpeedExample";
 import { HARNESSES } from "@/lib/harnesses";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING } from "@/lib/receipt-index";
 import { datasetUrl, SITE } from "@/lib/site";
@@ -148,7 +149,7 @@ export function Attribution() {
       </p>
       <p>
         ReceiptBench signs and checks receipts. We chose the ReceiptIndex weights, speed targets and timing
-        rules. We also chose the deadlines for the on-time pilot. Our results do not imply upstream endorsement
+        rules, including the v0.5 square-root curve. We also chose the deadlines for the on-time pilot. Our results do not imply upstream endorsement
         or certification by another benchmark.
       </p>
       <p>
@@ -156,7 +157,7 @@ export function Attribution() {
         <a className="rb-link" href="https://enntity.github.io/sparkmodelbench/">
           Enntity Labs’ SparkModelBench
         </a>{" "}
-        for ideas on fidelity and model grouping,{" "}
+        for ideas on fidelity, model grouping and highlighting leading results,{" "}
         <a className="rb-link" href="https://github.com/alexellis/rigmark">
           Alex Ellis’s RigMark
         </a>{" "}
@@ -237,15 +238,16 @@ const indexMeasures = {
 function IndexMethod() {
   return (
     <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
-      <h2 id="ranking">ReceiptIndex v0.4 · Provisional</h2>
+      <h2 id="ranking">ReceiptIndex v0.5 · Provisional</h2>
       <p>
-        The default Balanced score gives <strong>65 of {INDEX_MAX} points</strong> for completing tool tasks
+        The default score gives <strong>65 of {INDEX_MAX} points</strong> for completing tool tasks
         correctly and quickly. A fast mistake earns no task points. Compare setups on the same hardware.
       </p>
       <p>
-        A check marks the best recorded value on that hardware, including ties. Yellow marks one or two
-        fewer full passes than the leader in that column. These labels add no points. The time selector
-        changes the displayed count only. A setup’s place describes this test suite, not general intelligence.
+        <strong>Read the board.</strong> A check marks a leading measurement on that hardware, including ties.
+        Yellow means one or two fewer full passes than the leader in that column. An orange warning opens the
+        flagged tasks. A dash means a measurement or rank is unavailable. Labels add no points. The time selector
+        changes the on-time count, while ReceiptIndex always uses the full suite with thinking off.
       </p>
       <details>
         <summary>Why show both hardware and same-model ranks?</summary>
@@ -274,6 +276,34 @@ function IndexMethod() {
         graded how well the model understood the document. We leave these points out for everyone and keep
         the score out of {INDEX_MAX}. The proposed split is 6 for understanding, 2 for the first wait and 2 for the replay.
       </p>
+      <div className="space-y-2">
+        <h3>Why speed matters more in v0.5</h3>
+        <p>
+          The previous curve gave a run at half speed about 85–88% of the available throughput points.
+          Now half the target earns 70.7% and a quarter earns 50%. This makes differences below the
+          target easier to see while keeping a cap on the value of raw speed.
+        </p>
+        <p>
+          Only 15 points use the new rule. Two single-chat tests earn 2.5 each. Four and eight
+          simultaneous chats earn 5 each. The first-token wait still earns up to 5 points separately.
+        </p>
+      </div>
+      <SpeedExample />
+      <details>
+        <summary>Worked example · Why the faster DeepSeek run scored slightly lower</summary>
+        <div className="rb-stack">
+          <p>On December 13, 2026, two DeepSeek V4.1 Flash setups on two DGX Sparks showed the tradeoff.
+            <Link className="rb-link" href="/run/4c7b1fbf-d60a-479b-bdc8-c948bc7e9ade?indexVersion=0.5"> EXL3 2.8 (#15) by @ksekera</Link>{" "}
+            passed 95 tasks, including 35 hard ones.
+            <Link className="rb-link" href="/run/c849587b-a8e8-435c-9eb6-d2122078442e?indexVersion=0.5"> EAQ 2.16 (#6) by @randomllama</Link>{" "}
+            passed 89, including 30 hard ones. EAQ produced 88.4 tokens/s in a single draftable chat against 63.2 for EXL3.</p>
+          <p>EAQ finished first on 53 of the 85 tasks both passed. With a five-second limit, EAQ led 50 to 47.
+            At ten seconds, EXL3 led 84 to 80. With v0.5 the gap narrowed from 1.61 to 0.34 points.
+            Each task ran once. A gap that small could change on a rerun.</p>
+          <Link className="rb-link" href="/compare?m=index&indexVersion=0.5&hw=spark-2x&a=4c7b1fbf-d60a-479b-bdc8-c948bc7e9ade&b=c849587b-a8e8-435c-9eb6-d2122078442e">Compare these two setups</Link>
+          <p className="rb-small">Derived from the <a className="rb-link" href="https://huggingface.co/datasets/receiptbench/results/tree/49c73e5fb785c2e72e96d79682941d5b2a50ec98">published snapshot</a> under <a className="rb-link" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Totals use unrounded inputs.</p>
+        </div>
+      </details>
       <details>
         <summary>How we calculate each score</summary>
         <div className="rb-stack">
@@ -285,7 +315,7 @@ function IndexMethod() {
           <p>
             For each task, a pass scores 1 for correctness. A pass within 2 seconds also earns full timing
             credit. After that, timing credit falls gradually. A pass in 17 seconds earns full correctness
-            credit and half the timing credit, even if the <a href="#on-time" className="rb-link">On time tab</a>{" "}
+            credit and half the timing credit, even if the <a href="#on-time" className="rb-link">on-time view</a>{" "}
             counts it as late.
           </p>
           <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
@@ -298,12 +328,12 @@ Tool use      = 50 × weighted(pass)
 On time       = 15 × weighted(time)
 
 clamp(x) = min(1, max(0, x))
-L(rate, target) = clamp(ln(1 + rate) / ln(1 + target))
+S(rate, target) = √clamp(rate / target)
 
 One user      = 5 × clamp((3000 − firstTokenMs) / 2700)
-              + 2.5 × L(C1 draftable, 100)
-              + 2.5 × L(C1 adversarial, 80)
-Shared server = 5 × L(C4, 200) + 5 × L(C8, 300)
+              + 2.5 × S(C1 draftable, 100)
+              + 2.5 × S(C1 adversarial, 80)
+Shared server = 5 × S(C4, 200) + 5 × S(C8, 300)
 Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
           </pre>
           <p>
@@ -339,8 +369,16 @@ Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
           </p>
         </div>
       </details>
+      <div className="space-y-2">
+        <h3 id="ranking-v04">ReceiptIndex v0.4 · Previous speed rule</h3>
+        <p>Use the same formula and targets above, replacing S with{" "}
+          <code className="wrap-anywhere">clamp(ln(1 + rate) / ln(1 + target))</code>.
+          Both versions use 90 measured points. Compare runs within one version. Use the version
+          switch on the leaderboard, in Compare or on a receipt to see the difference.</p>
+      </div>
       <div className="rb-row">
-        <Link className="rb-link" href="/?m=index">View ReceiptIndex</Link>
+        <Link className="rb-link" href="/">Open v0.5</Link>
+        <Link className="rb-link" href="/?m=index&indexVersion=0.4&group=1">Open v0.4</Link>
         <a href="#ranking-v03" className="rb-link">Previous v0.3 scores</a>
         <a href="#attribution" className="rb-link">Measurement credits</a>
       </div>
@@ -439,7 +477,7 @@ export function Methods() {
       <section className="rb-card rb-pad rb-stack">
         <h2 id="workloads">How places work</h2>
         <p>
-          ReceiptIndex v0.4 keeps the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
+          ReceiptIndex v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
           place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
           hardware is exploratory.
         </p>
@@ -485,7 +523,7 @@ export function Methods() {
           <p>
             One first request and one replay are observations. Reported length alone cannot prove cache state,
             retrieval quality or repeatability. The legacy 32K field name describes a target. Long prompts
-            are pending in <a href="#ranking" className="rb-link">v0.4</a>. Only the{" "}
+            are pending in <a href="#ranking" className="rb-link">v0.5 and v0.4</a>. Only the{" "}
             <a href="#ranking-v03" className="rb-link">v0.3 presets</a> assign points for the 32K probe.
           </p>
         </details>
