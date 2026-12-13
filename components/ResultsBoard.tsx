@@ -10,9 +10,9 @@ import {
   label,
   isCyberFrost,
   low,
+  methodHref,
   name,
   parseView,
-  profile,
   query,
   ref,
   rig,
@@ -418,6 +418,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           <p>
             {!pool.length
               ? "Review the exclusions or broaden your filters."
+              : s.m === "index"
+                ? "ReceiptIndex needs validated task times, repeat measurements and speed results. You can still inspect these runs."
               : s.m === "strict"
                 ? "No recorded prompt has exactly 32,768 tokens."
                 : "These receipts remain available. Missing measurements have no rank."}
@@ -457,16 +459,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               {reason}
               {!!unmeasured && <small>{unmeasured} unmeasured</small>}
             </div>
-            <Link
-              className="rb-link"
-              href={
-                profile(s) === "custom"
-                  ? "/standard#ranking"
-                  : s.m === "timed"
-                    ? "/standard#on-time"
-                    : "/standard#workloads"
-              }
-            >
+            <Link className="rb-link" href={methodHref(s)}>
               How ranking works
             </Link>
           </div>

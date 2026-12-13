@@ -12,12 +12,13 @@ import { datasetUrl } from "@/lib/site";
 export const metadata: Metadata = { title: "The standard" };
 
 const SECTION_JUMPS = [
+  { href: "#ranking", label: "ReceiptIndex" },
   { href: "#on-time", label: "On-time pilot" },
   { href: "#attribution", label: "Who built what" },
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
-  { href: "#ranking", label: "ReceiptIndex" },
+  { href: "#ranking-v03", label: "Previous scores" },
   { href: "#tol", label: "Tolerances" },
   { href: "#cheats", label: "Threat model" },
   { href: "#schema", label: "Result schema" },
@@ -213,8 +214,8 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default view" v="On time · 10 s pilot" />
-              <ReceiptRow k="Tilt presets" v="Speed · Bal · Quality" />
+              <ReceiptRow k="Default view" v="ReceiptIndex v0.4" />
+              <ReceiptRow k="Provisional" v="90 points · 10 pending" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
               <ReceiptRow k="Tool-Eval band" v="<= 1.5 pts" />
@@ -243,7 +244,7 @@ export default function Standard() {
         <div>
           <h2 id="ladder" className="text-2xl font-bold tracking-tight text-ink">The certification ladder</h2>
           <p className="mt-1 text-sm text-muted">
-            A receipt ranks as <span className="font-mono text-xs text-ink">Harness-valid</span> after its signed evidence and recomputed scores pass. Select a level to see what evidence it requires.
+            A receipt earns <span className="font-mono text-xs text-ink">Harness-valid</span> status after its signed evidence and recomputed scores pass. A receipt can keep this status even when it lacks measurements for ReceiptIndex.
           </p>
         </div>
         <TrustLadderInteractive />
@@ -349,15 +350,20 @@ export default function Standard() {
         </ul>
       </section>
 
-      {/* 3. How the Leaderboard Ranks Runs */}
-      <section aria-labelledby="ranking" className="space-y-4">
+      <section aria-labelledby="ranking-v03" className="space-y-4">
         <div>
-          <h2 id="ranking" className="text-2xl font-bold tracking-tight text-ink">ReceiptIndex v0.3 · Choose your priorities</h2>
+          <h2 id="ranking-v03" className="text-2xl font-bold tracking-tight text-ink">ReceiptIndex v0.3 · Previous scoring</h2>
           <p className="mt-1 text-sm text-muted">
-            ReceiptIndex combines several measurements on a 0–100 scale. Balanced assigns 40 points to tool use and fidelity, 45 to throughput and 15 to latency, long prompts and stability. A fast setup can lead even when another solves more tasks. The three presets express preferences. They use the published thinking-off grade, fixed anchors and the full reference pool even when you filter.
+            Saved links to <Link href="/?m=balanced" className="prose-link">Balanced</Link>,{" "}
+            <Link href="/?m=speed" className="prose-link">Speed</Link> and{" "}
+            <Link href="/?m=quality" className="prose-link">Quality</Link> still use the original 100-point scale.
+            These presets use the published thinking-off grade, fixed targets and the full reference pool even when you filter.
+            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.4 works</a>.
           </p>
         </div>
 
+        <details className="space-y-4">
+          <summary className="cursor-pointer py-2 font-semibold">Show the v0.3 formulas, weights and tie rules</summary>
         <div className="card space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-gold">Open scoring formula</span>
@@ -490,6 +496,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
           <strong className="font-semibold text-ink">ReceiptIndex ties on receipts (=)</strong> The board ranks numeric values. The legacy rank on an individual receipt also groups nearby scores. These groups use each run’s measured throughput repeat spread (<code className="font-mono text-xs text-ink">max(1.5%, ((w_D + w_C) / 100) * repeat_spread)</code>, defaulting to 5% repeat spread if repeat arrays are absent). Runs that land within that band share a tied rank (<code className="font-mono text-xs text-ink">=1</code>, <code className="font-mono text-xs text-ink">=2</code>) instead of claiming a false win.
         </div>
+        </details>
       </section>
 
       {/* 4. Interactive Verification Tolerances */}

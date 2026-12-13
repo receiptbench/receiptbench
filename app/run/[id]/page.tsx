@@ -7,7 +7,8 @@ import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
-import { name,ref } from "@/lib/board";
+import { board, defaults, name, ref } from "@/lib/board";
+import { provisionalIndex } from "@/lib/receipt-index";
 import { RunCommand } from "@/components/RunCommand";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
@@ -139,8 +140,13 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const ranked = isRanked(run.cert_level);
 
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
+  // Use the leaderboard's exact ranks in this hardware class, independent of a visitor's filters.
+  const current = ranked ? provisionalIndex(run) : null;
+  const cohort = board(pool.filter((r) => r.hardware.hardware_class === hw.hardware_class), { ...defaults, m: "index" });
+  const row = cohort.measured.find((r) => r.run_id === run.run_id);
+  const place = row ? cohort.rank(row) : null;
   // Keep the receipt statically renderable so unknown runs get a real 404.
-  // Send only three summaries to the preset switcher, never the entire pool.
+  // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
     const hasOverall = breakdown !== null;
@@ -350,16 +356,20 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </div>
       </header>
 
-      {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} bundleUrl={bundleUrl} /></Suspense>}
-
       <Suspense fallback={<p>Loading ReceiptIndex…</p>}>
         <ReceiptIndex
           run={run}
           hardware={hardwareLabel(hw.hardware_class)}
+          current={current}
+          place={place}
+          count={cohort.measured.length}
+          tied={place !== null && cohort.measured.some((r) => r !== row && cohort.rank(r) === place)}
           onFrontier={onFrontier}
           scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }}
         />
       </Suspense>
+
+      {ranked && <Suspense fallback={<p>Loading task evidence…</p>}><TaskEvidence r={run} bundleUrl={bundleUrl} /></Suspense>}
 
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
@@ -449,7 +459,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed by the bot from signed SparkLab telemetry and before/after GPU snapshots. Thermal slowdown halves the ReceiptIndex stability points. The on-time pilot uses task results alone."
+                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.4 measures stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">

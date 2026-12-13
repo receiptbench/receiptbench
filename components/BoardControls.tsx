@@ -16,6 +16,7 @@ import {
 } from "@/lib/board";
 import { resolveFidelity } from "@/lib/fidelity";
 import { CERT_FILTERS } from "@/lib/levels";
+import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
 const paths = {
@@ -392,7 +393,12 @@ export function Workload({ s, change }: Controls) {
                   : "How well did the AI use tools? Correct tasks earn two points and partial answers earn one."
                 : kind === "long"
                   ? "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
-                  : "Combine quality, speed and wait time into one score out of 100. Choose what matters most to you."}
+                  : s.m === "index" ? (
+                    <>
+                      <strong>Correct tool use and timing earn up to 65 of {INDEX_MAX} points.</strong>{" "}
+                      The {INDEX_PENDING} points for long prompts are pending for every run.
+                    </>
+                  ) : "Previous scoring · v0.3 combines tool grades, fidelity, speed and wait time out of 100."}
         </p>
       )}
       {kind === "timed" ? (
@@ -402,7 +408,9 @@ export function Workload({ s, change }: Controls) {
           <div className="rb-row">
             <Select
               title="Rank by"
-              options={Object.fromEntries(workloads[kind][2].map((m) => [m, labels[m]]))}
+              options={Object.fromEntries(workloads[kind][2].map((m) => [
+                m, kind === "custom" && m !== "index" ? labels[m] + " · v0.3" : labels[m],
+              ]))}
               value={s.m}
               onChange={(m) => change({ m: m as View["m"], sel: "", wait: 0 })}
             />
@@ -414,7 +422,12 @@ export function Workload({ s, change }: Controls) {
                 onChange={(corpus) => change({ corpus: corpus as View["corpus"] })}
               />
             )}
-            <Mode {...{ s, change }} />
+            {kind === "custom" ? (
+              <label className="rb-row rb-small">
+                Task details
+                <Mode {...{ s, change }} />
+              </label>
+            ) : <Mode {...{ s, change }} />}
           </div>
           {kind === "solo" && (
             <div className="rb-row">
@@ -435,7 +448,7 @@ export function Workload({ s, change }: Controls) {
               />
             </div>
           )}
-          {kind === "custom" && <small>Preset scores always use thinking off.</small>}
+          {kind === "custom" && <small>ReceiptIndex always uses thinking off.</small>}
         </div>
       )}
     </>

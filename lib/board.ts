@@ -3,10 +3,11 @@ import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { overallScore } from "./ranking.ts";
+import { INDEX_MAX, provisionalIndex } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
-  custom: ["ReceiptIndex", "tune", ["balanced", "speed", "quality"]],
+  custom: ["ReceiptIndex", "tune", ["index", "balanced", "speed", "quality"]],
   timed: ["On time", "timer", ["timed"]],
   solo: ["One user", "user", ["c1", "adv", "ttft"]],
   shared: ["Shared server", "server", ["c4", "c8"]],
@@ -25,6 +26,7 @@ export const labels = {
   replay: "Replay wait",
   cold: "First request",
   strict: "Exactly 32,768 tokens",
+  index: "Balanced · v0.4 provisional",
   balanced: "Balanced",
   speed: "Speed",
   quality: "Quality",
@@ -62,7 +64,7 @@ export type View = {
   ids: string;
 };
 export const defaults: View = {
-  m: "timed",
+  m: "index",
   limit: 10,
   set: "all",
   mode: "no_think",
@@ -100,7 +102,10 @@ export const mix = (s: View) => s.m === "c4" || s.m === "c8";
 export const low = (s: View) => s.m === "ttft" || profile(s) === "long";
 export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
 export const scoreHeading = (s: View) =>
-  s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
+  s.m === "index" ? "ReceiptIndex" : s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
+export const methodHref = (s: View) =>
+  s.m === "index" ? "/standard#ranking" : profile(s) === "custom" ? "/standard#ranking-v03"
+    : s.m === "timed" ? "/standard#on-time" : "/standard#workloads";
 export const modeName = (s: View) =>
   s.mode === "think" ? "Thinking on · 16,384 tokens" : "Thinking off · 4,096 tokens";
 export const setName = { all: "All 109 tasks", core: "Core · 69", hard: "Hard Mode · 40" };
@@ -156,14 +161,11 @@ export const engineId = (r: Run) =>
     ? "tensorfold"
     : r.software.engine;
 export const engine = (r: Run) => engineLabel(r.software.engine, r.software.engine_version);
-export const label = (s: View) =>
-  s.m === "timed"
-    ? s.limit
-      ? "Tasks completed on time"
-      : "Full passes at any duration"
-    : profile(s) === "custom"
-      ? "ReceiptIndex v0.3 · " + labels[s.m]
-      : labels[s.m];
+export function label(s: View) {
+  if (s.m === "timed") return s.limit ? "Tasks completed on time" : "Full passes at any duration";
+  if (s.m === "index") return "ReceiptIndex v0.4 · Provisional";
+  return profile(s) === "custom" ? "ReceiptIndex v0.3 · " + labels[s.m] : labels[s.m];
+}
 
 export function parseView(p: URLSearchParams, runs: Run[]): View {
   const s = { ...defaults };
@@ -200,19 +202,13 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
       "fidelity",
       "q",
     ].some((k) => p.has(k)) && !p.has("v");
-  s.hw = (
-    p.get("hw") ||
-    p.get("rig") ||
-    p.get("family") ||
-    (legacy || !runs.some((r) => r.hardware.hardware_class === "spark-2x" && r.evidence?.no_think)
-      ? "all"
-      : "spark-2x")
-  ).slice(0, 240);
-  if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
   for (const key of ["limit", "floor", "ctx", "wait"] as const) {
     const v = p.get(key) ?? (key === "floor" ? p.get("minq") : null);
-    if (v && /^\d+(\.\d{1,2})?$/.test(v) && +v <= { limit: 86400, floor: 100, ctx: 1e8, wait: 1e9 }[key])
+    if (v && /^\d+(\.\d{1,2})?$/.test(v) && +v <= { limit: 86400, floor: 100, ctx: 1e8, wait: 1e9 }[key]) {
       s[key] = +v;
+      // Older deadline examples omitted the workload. Current links always specify m.
+      if (metric == null && key === "limit") s.m = "timed";
+    }
   }
   const choice = <T extends string>(k: string, values: readonly T[]) =>
     values.find((v) => v === p.get(k)) ?? values[0];
@@ -224,6 +220,13 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.cert = choice("cert", ["valid", "verified", "reference"]);
   for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
     s[k] = p.get(k) === "1";
+  if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
+  const hardware = p.get("hw") || p.get("rig") || p.get("family");
+  const preferSpark = !hardware && !legacy && runs.some((r) =>
+    r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r) : r.evidence?.no_think),
+  );
+  s.hw = (hardware || (preferSpark ? "spark-2x" : "all")).slice(0, 240);
+  if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
   if (!p.has("group") && p.get("view") === "models") s.group = true;
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
@@ -311,6 +314,8 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
     case "passes":
     case "points":
       return totals(r, s)?.[s.m] ?? null;
+    case "index":
+      return provisionalIndex(r)?.total ?? null;
     case "balanced":
     case "speed":
     case "quality":
@@ -338,6 +343,7 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
 export function display(n: number | null, s: View) {
   if (n == null) return "Unavailable";
   if (s.m === "timed") return n + " / " + { all: 109, core: 69, hard: 40 }[s.set];
+  if (s.m === "index") return n.toFixed(2) + " / " + INDEX_MAX;
   return (
     Number(n.toFixed(2)) +
     (low(s) ? " ms" : profile(s) === "tools" ? "%" : profile(s) === "custom" ? " / 100" : " tok/s")

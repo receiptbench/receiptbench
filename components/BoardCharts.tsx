@@ -9,6 +9,7 @@ import {
   label,
   isCyberFrost,
   low,
+  methodHref,
   name,
   outcomes,
   profile,
@@ -26,6 +27,7 @@ import {
 import { day } from "@/lib/format";
 import { engineLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
 
@@ -73,7 +75,7 @@ function RankedBars({ s, c, change }: Chart) {
   const timed = s.m === "timed";
   const tools = profile(s) === "tools";
   const fixed = tools || profile(s) === "custom";
-  const max = fixed ? 100 : Math.max(1, ...c.measured.map((r) => c.score(r)!));
+  const max = s.m === "index" ? INDEX_MAX : fixed ? 100 : Math.max(1, ...c.measured.map((r) => c.score(r)!));
   const second = tools ? "Draftable speed" : "Tool points";
   return (
     <div className="rb-bars" data-timed={timed}>
@@ -372,7 +374,7 @@ function Frontier({ s, c, change }: Chart) {
   const tool = profile(s) === "tools";
   const xView = tool ? { ...s, m: "c1" as const } : s;
   const yView = tool ? s : { ...s, m: "points" as const };
-  const xTitle = label(xView);
+  const xTitle = scoreHeading(xView);
   const yTitle = label(yView);
   const points = c.chartRows.flatMap((r) => {
     const x = tool ? r.metrics.c1_draftable_toks : c.score(r);
@@ -465,7 +467,7 @@ function MetricChart(props: Chart) {
       <div className="rb-row spread">
         <h2>
           {s.tradeoffs
-            ? (tool ? "Draftable speed" : label(s)) + " vs. " + (s.m === "passes" ? "full passes" : "tool points")
+            ? (tool ? "Draftable speed" : scoreHeading(s)) + " vs. " + (s.m === "passes" ? "full passes" : "tool points")
             : low(s) ? "Time to first token" : tool ? "Tool use" : profile(s) === "custom" ? "ReceiptIndex" : "Output speed"}
         </h2>
         <Toggle
@@ -479,14 +481,16 @@ function MetricChart(props: Chart) {
       <figcaption className="rb-note">
         <Mark k="info" />
         <span>
-          {profile(s) === "custom"
-            ? "ReceiptIndex uses fixed assumptions for missing data."
-            : low(s)
-              ? "Shorter waits are better. The first token can include reasoning."
-              : tool
-                ? "Tool points include partial credit. Full passes require a completely correct result."
-                : "Tokens per second include the initial wait. Token sizes vary by model."}{" "}
-          <Link className="rb-link" href={profile(s) === "custom" ? "/standard#ranking" : "/standard#workloads"}>
+          {s.m === "index"
+            ? "Only full passes earn task points in ReceiptIndex. The separate Tool points percentage includes partial credit."
+            : profile(s) === "custom"
+              ? "ReceiptIndex v0.3 uses fixed assumptions for missing data."
+              : low(s)
+                ? "Shorter waits are better. The first token can include reasoning."
+                : tool
+                  ? "Tool points include partial credit. Full passes require a completely correct result."
+                  : "Tokens per second include the initial wait. Token sizes vary by model."}{" "}
+          <Link className="rb-link" href={methodHref(s)}>
             Method
           </Link>
         </span>
@@ -551,6 +555,7 @@ export function Ticket({ s, c, change }: Chart) {
     t = outcomes(r, s),
     all = totals(r, s);
   const warning = all?.warnings;
+  const index = s.m === "index" ? provisionalIndex(r) : null;
   const bySubmitter = s.submitter === r.submitter;
   const pinned = c.pins.includes(r),
     full = c.pins.length === 3 && !pinned;
@@ -618,6 +623,23 @@ export function Ticket({ s, c, change }: Chart) {
             : label(s)}
         </p>
       </div>
+      {index && (
+        <details>
+          <summary className="rb-link cursor-pointer">How the score adds up</summary>
+          <dl className="mt-2 tabular-nums">
+            {INDEX_PARTS.map(({ key, label, max }) => (
+              <div key={key} className="rb-row spread">
+                <dt>{label}</dt>
+                <dd>{index[key].toFixed(2)} / {max}</dd>
+              </div>
+            ))}
+            <div className="rb-row spread">
+              <dt>Long prompts</dt>
+              <dd>{INDEX_PENDING} pending</dd>
+            </div>
+          </dl>
+        </details>
+      )}
       <div className="rb-columns">
         {timed && t ? (
           <>

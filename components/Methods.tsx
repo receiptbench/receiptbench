@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { HARNESSES } from "@/lib/harnesses";
-import { datasetUrl } from "@/lib/site";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING } from "@/lib/receipt-index";
+import { datasetUrl, SITE } from "@/lib/site";
 
 const references = [
   [
@@ -146,9 +147,9 @@ export function Attribution() {
         MIT.
       </p>
       <p>
-        ReceiptBench signs and checks receipts. We chose the deadlines, counting rules and display order for the
-        on-time pilot. We also maintain ReceiptIndex. Our results do not imply upstream endorsement or
-        certification by another benchmark.
+        ReceiptBench signs and checks receipts. We chose the ReceiptIndex weights, speed targets and timing
+        rules. We also chose the deadlines for the on-time pilot. Our results do not imply upstream endorsement
+        or certification by another benchmark.
       </p>
       <p>
         Thanks to{" "}
@@ -225,9 +226,113 @@ export function References() {
   );
 }
 
+const indexMeasures = {
+  tools: "Fully correct tool tasks, with more weight on hard tasks",
+  timing: "How quickly the run finished those correct tasks",
+  solo: "Time to the first token and output speed in one conversation",
+  shared: "Total output speed for four and eight simultaneous requests",
+  stability: "How closely repeated speed measurements agree",
+};
+
+function IndexMethod() {
+  return (
+    <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
+      <h2 id="ranking">ReceiptIndex v0.4 · Provisional</h2>
+      <p>
+        The default Balanced score gives <strong>65 of {INDEX_MAX} points</strong> for completing tool tasks
+        correctly and quickly. A fast mistake earns no task points. Compare setups on the same hardware.
+      </p>
+      <dl className="divide-y divide-line">
+        {INDEX_PARTS.map(({ key, label, max }) => (
+          <div key={key} className="grid gap-1 py-2 sm:grid-cols-[13rem_1fr]">
+            <dt className="font-semibold">{label} · {max} pts</dt>
+            <dd className="text-muted">{indexMeasures[key]}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        <strong>Long prompts · {INDEX_PENDING} points pending.</strong> Some runs measured waiting time. None
+        graded how well the model understood the document. We leave these points out for everyone and keep
+        the score out of {INDEX_MAX}. The proposed split is 6 for understanding, 2 for the first wait and 2 for the replay.
+      </p>
+      <details>
+        <summary>How we calculate each score</summary>
+        <div className="rb-stack">
+          <p>
+            We use all 109 Tool-Eval tasks with thinking off. Only full passes earn task points.
+            Partial, failed and ungraded tasks stay in the denominator and earn zero. Each hard task
+            carries about 1.51 times the weight of a core task.
+          </p>
+          <p>
+            For each task, a pass scores 1 for correctness. A pass within 2 seconds also earns full timing
+            credit. After that, timing credit falls gradually. A pass in 17 seconds earns full correctness
+            credit and half the timing credit, even if the <a href="#on-time" className="rb-link">On time tab</a>{" "}
+            counts it as late.
+          </p>
+          <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
+            <code>{`weighted(x) = (40 × sum(x on 69 core tasks) / 69
+             + 35 × sum(x on 40 hard tasks) / 40) / 75
+pass = 1 for a full pass, otherwise 0
+time = pass / (1 + max(seconds − 2, 0) / 15)
+
+Tool use      = 50 × weighted(pass)
+On time       = 15 × weighted(time)
+
+clamp(x) = min(1, max(0, x))
+L(rate, target) = clamp(ln(1 + rate) / ln(1 + target))
+
+One user      = 5 × clamp((3000 − firstTokenMs) / 2700)
+              + 2.5 × L(C1 draftable, 100)
+              + 2.5 × L(C1 adversarial, 80)
+Shared server = 5 × L(C4, 200) + 5 × L(C8, 300)
+Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
+          </pre>
+          <p>
+            Add the five results before rounding. Divide recorded hundredths of a second by 100 for task times. The first-token
+            wait is the median in milliseconds. Throughput uses tokens per second for one stream (C1) or the
+            combined rate for four (C4) and eight (C8). Gains shrink as speeds approach each target.
+          </p>
+          <p>
+            For each of two prompt sets at each of three loads, find the largest absolute difference between
+            a repeat speed and its group mean. Divide by the mean and multiply by 100. Use the highest of the
+            six percentages. Up to 3% earns all 5 stability points. At 10% or more, it earns zero.
+          </p>
+          <a className="rb-link" href={SITE.repo + "/blob/main/lib/receipt-index.ts"}>Read the scoring code</a>
+        </div>
+      </details>
+      <details>
+        <summary>Why the score is provisional and when a run goes unranked</summary>
+        <div className="rb-stack">
+          <p>
+            ReceiptBench chose these weights and targets after seeing the initial results. Each tool task ran
+            once per mode. Close ranks can change on a rerun. The choices still need testing on fresh tasks and independent runs. A higher score
+            describes this workload and hardware. It cannot establish which model will finish a complex project.
+          </p>
+          <p>
+            A score requires validated thinking-off task results and times, both single-stream rates,
+            both shared rates, the first-token wait and all six sets of repeats. The five reported rates and waits
+            must match the medians of their repeats to the recorded precision. Missing or inconsistent evidence
+            leaves the score unavailable. Certification, the signed receipt and the published Tool-Eval grade stay unchanged.
+          </p>
+          <p>
+            We rank the filtered runs by unrounded total. Exact ties share a place. At least two scored runs
+            are needed for a rank.
+          </p>
+        </div>
+      </details>
+      <div className="rb-row">
+        <Link className="rb-link" href="/?m=index">View ReceiptIndex</Link>
+        <a href="#ranking-v03" className="rb-link">Previous v0.3 scores</a>
+        <a href="#attribution" className="rb-link">Measurement credits</a>
+      </div>
+    </section>
+  );
+}
+
 export function Methods() {
   return (
     <div className="rb rb-stack">
+      <IndexMethod />
       <section className="rb-card rb-pad rb-stack" aria-labelledby="on-time">
         <h2 id="on-time">
           How many tasks finished on time? <span className="rb-tag">Pilot</span>
@@ -238,14 +343,14 @@ export function Methods() {
           and 10.01 is late.
         </p>
         <p>
-          We start with all 109 tasks, thinking off, and a 10-second deadline. The default view uses two DGX Sparks
-          when timing data exists for that class. Change the hardware or deadline to see how the order changes.
+          On time starts with all 109 tasks, thinking off and a 10-second limit per task. Change the limit to
+          see how the order changes. <a className="rb-link" href="#ranking">ReceiptIndex</a> always uses the same timing formula.
         </p>
         <div className="rb-row">
-          <Link className="rb-btn primary" href="/?hw=spark-2x&limit=10">
+          <Link className="rb-btn primary" href="/?hw=spark-2x&m=timed&limit=10">
             Try 10 seconds
           </Link>
-          <Link className="rb-btn" href="/?hw=spark-2x&limit=30">
+          <Link className="rb-btn" href="/?hw=spark-2x&m=timed&limit=30">
             Try 30 seconds
           </Link>
         </div>
@@ -360,11 +465,9 @@ export function Methods() {
           <summary>Long prompts and ReceiptIndex</summary>
           <p>
             One first request and one replay are observations. Reported length alone cannot prove cache state,
-            retrieval quality or repeatability. The legacy 32K field name describes a target. ReceiptIndex uses the{" "}
-            <a href="#ranking" className="rb-link">
-              v0.3 formula
-            </a>{" "}
-            with a shared reference pool.
+            retrieval quality or repeatability. The legacy 32K field name describes a target. Long prompts
+            are pending in <a href="#ranking" className="rb-link">v0.4</a>. Only the{" "}
+            <a href="#ranking-v03" className="rb-link">v0.3 presets</a> assign points for the 32K probe.
           </p>
         </details>
       </section>

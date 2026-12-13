@@ -98,7 +98,7 @@ try {
     assert.equal((await get("/run/" + C)).status, 404, "a hidden run has no page");
     const status = await get("/submit");
     assert.equal(status.status, 200);
-    for (const label of ["Ranked", "Accepted · unranked", "Open · waiting for validation", "Closed · no public receipt"]) assert.ok(status.text.includes(label), label);
+    for (const label of ["Listed on leaderboard", "Accepted · unranked", "Open · waiting for validation", "Closed · no public receipt"]) assert.ok(status.text.includes(label), label);
     assert.ok(status.text.includes(`/run/${A}`) && status.text.includes(`/run/${B}`));
     assert.ok(!status.text.includes(`/run/${C}`), "hidden receipts stay hidden in submission status");
     const lookup = await get("/submit?pr=1");

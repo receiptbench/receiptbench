@@ -109,7 +109,7 @@ export const RANK_TILTS: {
     splitLabel: "40/25/20/15",
     alpha: 0.45,
     qualityExponent: QUALITY_EXPONENT,
-    summary: "Default 100-point ReceiptIndex: Quality & Fidelity (32 Tool-Eval + 8 Fidelity), Decode (25), Concurrency (20), and Latency, 32K Context & Stability (15).",
+    summary: "The v0.3 Balanced preset assigns 40 points to quality and fidelity, 25 to decode, 20 to concurrency and 15 to latency, long prompts and stability.",
   },
   {
     value: "quality",
