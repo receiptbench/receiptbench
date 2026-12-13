@@ -608,7 +608,11 @@ test("rank is independent of table order, selection and model grouping", () => {
   assert.deepEqual(result.rows.map(r=>r.pr),[3,1,2,4]);
   assert.equal(board([a,d],defaults).rank(a),null);
   assert.equal(board([a,b],{...defaults,m:"cold"}).rank(a),null);
-  assert.deepEqual(board(runs,{...defaults,group:true,reverse:true,pins:b.run_id,sel:d.run_id}).rows.map(r=>r.pr),[1,2,4]);
+  const grouped = board(runs,{...defaults,group:true,reverse:true,pins:b.run_id,sel:d.run_id});
+  assert.deepEqual(grouped.rows,[a]);
+  assert.deepEqual(grouped.pins,[b]);
+  assert.equal(grouped.pick,a);
+  assert.deepEqual(grouped.all,[a,b,c,d]);
   const pinned=board(runs,{...defaults,pins:"test-2,test-2,test-1",q:"#3"});
   assert.deepEqual(pinned.pins,[b,a]);
   assert.deepEqual(pinned.pool,[c]);
@@ -627,13 +631,36 @@ test("chart and table share ordering, grouped rows and stable tied ranks", () =>
   assert.deepEqual(result.chartRows, [b, c, a]);
   assert.deepEqual(result.rows.map(result.rank), [2, 2, 1, null]);
   const grouped = board(runs, { ...s, group: true, sel: c.run_id });
-  assert.deepEqual(grouped.chartRows, [c, a]);
+  assert.deepEqual(grouped.chartRows, [a]);
   assert.equal(grouped.rank(c), 2);
-  assert.equal(grouped.pick, c);
+  assert.equal(grouped.pick, a);
   assert.equal(board([a], s).rank(a), null);
   for (const sort of ["points", "warnings", "name"]) {
     assert.equal(board([d, a], { ...s, sort }).rows.at(-1), d);
   }
+});
+
+test("best per model hides selected and pinned duplicates while keeping the same model in focus", () => {
+  const top = { ...timedRun(1), model_repo: "org/GLM-5.3-Flash" };
+  const best = { ...timedRun(2), model_repo: "org/DeepSeek-V4.1-Flash-FP8" };
+  const other = { ...timedRun(3, 12), model_repo: "org/DeepSeek-V4.1-Flash-EXL3" };
+  const missing = { ...timedRun(4), model_repo: "org/Qwen4-35B", evidence: undefined };
+  const runs = [other, missing, best, top];
+  const s = { ...defaults, group: true, sort: "name", sel: other.run_id, pins: other.run_id };
+  const result = board(runs, s);
+  assert.deepEqual(result.visibleMeasured, [top, best]);
+  assert.deepEqual(result.rows, [best, top, missing]);
+  assert.deepEqual(result.chartRows, [best, top]);
+  assert.equal(result.pick, best);
+  assert.equal(result.hasSelection, true);
+  assert.deepEqual(result.pins, [other]);
+  const filtered = board(runs, { ...s, model: "DeepSeek" });
+  assert.deepEqual(filtered.rows, [best]);
+  assert.deepEqual(filtered.visibleMeasured, [best]);
+  assert.equal(filtered.pick, best);
+  assert.equal(board(runs, { ...s, group: false }).pick, other);
+  assert.equal(board(runs, { ...s, model: "Unknown" }).pick, undefined);
+  assert.equal(board(runs, { ...s, model: "GLM" }).hasSelection, false);
 });
 
 test("missing or corrupt pilot evidence cannot imply a score or a clean warning report", () => {

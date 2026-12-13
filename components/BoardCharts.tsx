@@ -121,7 +121,7 @@ function RankedBars({ s, c, change }: Chart) {
                 </span>
               )}
             </button>
-            {s.sel === r.run_id && <SelectedLink r={r} />}
+            {c.hasSelection && c.pick === r && <SelectedLink r={r} />}
           </div>
         );
       })}
@@ -214,7 +214,7 @@ function Curve({ s, c, change }: Chart) {
           </button>
         ))}
       </div>
-      {s.sel === c.pick.run_id && <SelectedLink r={c.pick} />}
+      {c.hasSelection && <SelectedLink r={c.pick} />}
       <small>
         Up to 8 receipts. The curve stops at {max} s. Counts use {deadline(s)}.
       </small>
@@ -223,9 +223,9 @@ function Curve({ s, c, change }: Chart) {
 }
 
 function Tasks({ s, c, change }: Chart) {
-  const [a, b] = c.measured;
+  const [a, b] = c.visibleMeasured;
   const overall = (r: Run) => outcomes(r, { ...s, limit: 0 })!.met;
-  const best = a && c.measured.reduce((x, y) => (overall(y) > overall(x) ? y : x), a);
+  const best = a && c.visibleMeasured.reduce((x, y) => (overall(y) > overall(x) ? y : x), a);
   const other = best === a ? b : best;
   const tie = b && c.score(a) === c.score(b);
   return (
@@ -290,7 +290,9 @@ function Tasks({ s, c, change }: Chart) {
       )}
       <figcaption className="rb-small">
         {!b ? (
-          "One observation. No head-to-head ranking."
+          c.measured.length > 1
+            ? "One model has timing data. Select All runs to compare receipts."
+            : "One observation. No head-to-head ranking."
         ) : (
           <>
             <strong>

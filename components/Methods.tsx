@@ -320,8 +320,9 @@ export function Methods() {
           hardware is exploratory.
         </p>
         <p>
-          Sorting the table preserves rank. By model groups names heuristically, keeping the top eligible receipt
-          per family plus pinned and selected receipts. Compare revisions before treating setups as equivalent.
+          Choose a model family to hide other families. Best per model shows one top run for each model
+          based on its repository name. Pins stay available for comparison. Grouping and sorting preserve
+          each run’s rank among all matching receipts. Check revisions before treating setups as equivalent.
         </p>
         <details>
           <summary>One user, shared server and tool use</summary>

@@ -32,15 +32,16 @@ const xml = (v: string) =>
 type Props = {
   s: View;
   runs: Run[];
+  matches?: Run[];
   score: (r: Run) => number | null;
   rank: (r: Run) => number | null;
   dataset: string;
   path?: string;
 };
-function Export({ s, runs, score, rank, dataset, path }: Props) {
-  // Search text is private. Share matching IDs instead of the original text.
+function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) {
+  // A redacted search link needs the full ranking pool. Downloads use the displayed rows.
   const locked = !!s.q;
-  const view = { ...s, q: "", ids: locked ? runs.map((r) => r.run_id).join(",") : s.ids };
+  const view = { ...s, q: "", ids: locked ? matches.map((r) => r.run_id).join(",") : s.ids };
   const url = window.location.origin + (path ?? "/?" + query(view));
   const blocked = locked && (!runs.length || view.ids.length > 4000);
   const title = [

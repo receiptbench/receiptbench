@@ -41,7 +41,7 @@ import { ChartPanel, detail, Ticket } from "./BoardCharts";
 import { Share } from "./BoardShare";
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
-function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
+function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[] }) {
   const col = (k: View["sort"], n: string) => {
     const asc = (k === "name" || k === "warnings" || (k === "rank" && low(s))) !== s.reverse;
     return (
@@ -54,17 +54,18 @@ function ReceiptTable({ s, c, change }: Controls & { c: Result }) {
   };
   return (
     <div className="rb-stack">
-      <div className="rb-row spread">
+      <div className="rb-row" role="group" aria-label="Detailed receipt filters">
         <Toggle
           title="Group results"
           options={[
-            ["all", "All receipts"],
-            ["model", "By model"],
+            ["all", "All runs"],
+            ["model", "Best per model"],
           ]}
           value={s.group ? "model" : "all"}
           onChange={(k) => change({ group: k === "model" })}
         />
-        {s.group && <small>{c.rows.length} shown · best per model plus selected and pinned receipts</small>}
+        <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />
+        {s.group && <small>Ranks include all matching runs.</small>}
         {(s.reverse || s.sort !== "rank") && (
           <span className="rb-small">
             Sorting changes the order in both views. Ranks stay the same.{" "}
@@ -197,7 +198,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   const s = parseView(new URLSearchParams(params), runs);
   const [undo, setUndo] = useState<View | null>(null);
   const c = board(runs, s),
-    { pool, measured, excluded, pick, pins, missing } = c;
+    { pool, measured, excluded, pick, pins } = c;
+  const unmeasured = c.rows.length - c.chartRows.length;
   const intro = useRef<HTMLHeadingElement>(null);
   const pending = useRef(false);
   useLayoutEffect(() => {
@@ -303,7 +305,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               Undo
             </button>
           )}
-          <Share s={s} runs={c.all} score={c.score} rank={c.rank} dataset={dataset} />
+          <Share s={s} runs={c.rows} matches={c.all} score={c.score} rank={c.rank} dataset={dataset} />
         </div>
       </div>
       <Workload {...props} />
@@ -345,7 +347,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             >
               <Mark k="pin" size={14} />
               {ref(r)} <span className="rb-pin-name">{name(r)}</span>{" "}
-              {!pool.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
+              {!c.rows.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
             </button>
           ))}
           {pins.length > 0 && (
@@ -378,7 +380,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         </p>
       )}
       <div role="status" className="sr-only">
-        {count(pool.length, "matching receipt")}. {label(s)}.{" "}
+        {count(pool.length, "matching receipt")}. {s.group && c.rows.length + " shown. "}{label(s)}.{" "}
         {pick && ref(pick) + " selected · " + display(c.score(pick), s)} {count(pins.length, "pin")}.
       </div>
       {!!measured.length ? (
@@ -426,10 +428,13 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
                 disabled={!measured.length}
                 onClick={() => change({ table: !s.table })}
               >
-                <Mark k={show ? "down" : "right"} /> Detailed receipts <span>{pool.length}</span>
+                <Mark k={show ? "down" : "right"} /> Detailed receipts <span>{c.rows.length}{s.group && " of " + pool.length}</span>
               </button>
               {reason}
-              {!!missing.length && <small>{missing.length} unmeasured</small>}
+              {!!unmeasured && <small>{unmeasured} unmeasured</small>}
+              {s.group && !show && (
+                <button className="rb-link" onClick={() => change({ group: false })}>Show all runs</button>
+              )}
             </div>
             <Link
               className="rb-link"
@@ -445,7 +450,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             </Link>
           </div>
           <div hidden={!show} id="rb-results">
-            {show && <ReceiptTable {...props} />}
+            {show && <ReceiptTable {...props} runs={runs} />}
           </div>
         </>
       )}
