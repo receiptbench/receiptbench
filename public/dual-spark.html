@@ -245,7 +245,7 @@ td:first-child{overflow-wrap:anywhere}
 </div>
 </section>
 <div id="comparison" role="status" hidden>
-<div>Latest C8 result<strong id="latestRate"></strong></div>
+<div>Latest C8 result<strong id="latestRate"></strong><span id="fastestRate"></span></div>
 <div><span id="gapLabel"></span><strong id="targetGap"></strong></div>
 <div><span id="paceLabel"></span><strong id="pace"></strong></div>
 <div><span id="budgetLabel"></span><strong id="targetTime"></strong></div>
@@ -492,9 +492,9 @@ function compareTarget({goal,committed,budget}){
   return;
  }
  set('latestRate',rate(baseline.c8)+' tok/s');
- set('gapLabel',goal+' tok/s vs. C8');
+ set('gapLabel',goal+' tok/s vs. latest');
  set('targetGap',gap(goal,baseline.c8));
- set('paceLabel',format(committed)+' tokens at C8');
+ set('paceLabel',format(committed)+' tokens at latest rate');
  set('pace','≈ '+ms(atPace(committed,baseline.c8)));
  set('budgetLabel',format(committed)+' tokens at target');
  set('targetTime',ms(budget));
@@ -629,6 +629,7 @@ function renderSelection(message){
   ref.replaceChildren(linkToRun(latest,'Open latest receipt ↗'));
   const rates=rows.map(row=>row.c8);
   const count=rows.length;
+  set('fastestRate',count>1?'Fastest listed · '+rate(Math.max(...rates))+'\u00a0tok/s':'Only result');
   const span=count>1?' The '+count+' listed results range from '+rate(Math.min(...rates))+' to '+rate(Math.max(...rates))+' tok/s.':'';
   const current=latest.range,prior=rows[1]?.range;
   const overlap=current&&prior&&current.min<=prior.max&&prior.min<=current.max;
