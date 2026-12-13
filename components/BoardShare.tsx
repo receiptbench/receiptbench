@@ -9,6 +9,7 @@ import {
   name,
   outcomes,
   profile,
+  publicReceiptPath,
   query,
   ref,
   rig,
@@ -51,7 +52,8 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
   const index = profile(s) === "custom";
   const receiptIndex = s.m === "index"
     ? {
-        version: "0.4",
+        version: s.indexVersion,
+        throughputCurve: s.indexVersion === "0.4" ? "log1p" : "square-root",
         provisional: true,
         mode: "no_think",
         maxPoints: INDEX_MAX,
@@ -78,7 +80,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       all = totals(r, s);
     const reading = measures(r,s);
     return {
-      source: "https://receiptbench.dev/run/" + r.run_id,
+      source: "https://receiptbench.dev" + publicReceiptPath(r,s),
       id: r.run_id,
       receipt: ref(r),
       sha256: r.bundle_sha256,
@@ -91,7 +93,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       rank: rank(r),
       value: score(r),
       result: display(score(r), s),
-      indexBreakdown: s.m === "index" ? provisionalIndex(r) : undefined,
+      indexBreakdown: s.m === "index" ? provisionalIndex(r, s.indexVersion) : undefined,
       overview: s.m === "index" && s.table && !path ? {
         correct: reading.correct, hardPasses: reading.hard, withinLimit: reading.met,
         singleChatTokensPerSecond: reading.solo, eightChatsTokensPerSecond: reading.eight,
@@ -112,7 +114,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
   function svg() {
     const lines = runs
       .map((r, i) => {
-        const url = "https://receiptbench.dev/run/" + r.run_id;
+        const url = "https://receiptbench.dev" + publicReceiptPath(r,s);
         const row = [
           "Receipt " + ref(r),
           name(r).slice(0, 40),

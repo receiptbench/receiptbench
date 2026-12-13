@@ -25,7 +25,7 @@ export function peer(r: Run) {
   return {
     id: r.run_id,
     model: modelKey(r),
-    rank: provisionalIndex(r)?.total ?? null,
+    totals: { "0.4": provisionalIndex(r,"0.4")?.total ?? null, "0.5": provisionalIndex(r,"0.5")?.total ?? null },
     solo: r.metrics.c1_draftable_toks ?? null,
     first: r.metrics.ttft_ms_p50 ?? null,
     eight: r.metrics.c8_agg_toks ?? null,
@@ -42,6 +42,7 @@ export function highlights(peers: Peer[], s: View) {
     const passes = p[s.mode];
     return {
       ...p,
+      rank: p.totals[s.indexVersion],
       hard: p.hard[s.mode === "think" ? 1 : 0],
       correct: passes?.length ?? null,
       met: passes?.filter((t) => !s.limit || t <= Math.round(s.limit * 100)).length ?? null,
@@ -55,7 +56,7 @@ export function highlights(peers: Peer[], s: View) {
     leaders.set(k, { value: best, tied: nums.filter((n) => n === best).length > 1 });
   }
   return (r: Run) => {
-    const index = provisionalIndex(r);
+    const index = provisionalIndex(r, s.indexVersion);
     const metrics = { rank: index?.total ?? null, ...measures(r, s) };
     const tags: Tag[] = [];
     const marks: Partial<Record<Key, number>> = {};
@@ -82,7 +83,9 @@ export function highlights(peers: Peer[], s: View) {
     }
     if (index && index.spreadPct <= 3) tags.push({ tone: "info", label: "≤3% spread" });
     if (metrics.replay != null) tags.push({ tone: "info", label: "Replay measured" });
-    const same = peers.filter((p) => p.model === modelKey(r) && p.rank != null);
+    const scored = values.filter(p => p.rank != null);
+    const same = scored.filter((p) => p.model === modelKey(r));
+    const place = inGroup && index && scored.length > 1 ? 1 + scored.filter(p => p.rank! > index.total).length : null;
     const position =
       inGroup && index && same.length > 1 ? 1 + same.filter((p) => p.rank! > index.total).length : null;
     return {
@@ -91,6 +94,7 @@ export function highlights(peers: Peer[], s: View) {
       tags: tags.slice(0, 2),
       index,
       position,
+      place, rigCount: scored.length, tied: place != null && scored.some(p=>p.id!==r.run_id && p.rank===index?.total),
       count: same.length,
       maxSolo: leaders.get("solo")?.value,
       maxEight: leaders.get("eight")?.value,

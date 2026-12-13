@@ -3,9 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, query, reasons, runVariants, totals, value } from "../lib/board.ts";
+import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "../lib/receipt-index.ts";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
@@ -609,7 +609,7 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   const home = parseView(new URLSearchParams(), runs);
   assert.equal(home.m, "index");
   assert.equal(profile(home), "custom");
-  assert.match(label(home), /ReceiptIndex v0.4 · Provisional/);
+  assert.match(label(home), /ReceiptIndex v0.5 · Provisional/);
   assert.equal(methodHref(home), "/standard#ranking");
   assert.equal(home.group, true);
   assert.equal(home.table, true);
@@ -639,7 +639,7 @@ test("explicit workload links take priority over legacy timing shortcuts", () =>
   assert.equal(read("limit=-5").m, "index");
 });
 
-test("v0.4 caps at 90 and reserves 10 for everyone, independent of filters and long-prompt timings", () => {
+test("v0.5 caps at 90 and reserves 10 for everyone, independent of filters and long-prompt timings", () => {
   const r = indexRun(1);
   const b = provisionalIndex(r);
   assert.deepEqual([INDEX_MAX, INDEX_PENDING, b.total], [90, 10, 90]);
@@ -657,7 +657,7 @@ test("v0.4 caps at 90 and reserves 10 for everyone, independent of filters and l
   }
 });
 
-test("v0.4 gives timing credit only for full passes and keeps hard, partial and ungraded denominators fixed", () => {
+test("v0.5 gives timing credit only for full passes and keeps hard, partial and ungraded denominators fixed", () => {
   const r = indexRun(1, 17);
   assert.equal(provisionalIndex(r).timing, 7.5);
   r.evidence.no_think.points.splice(67, 3, 1, 0, -1);
@@ -689,12 +689,56 @@ test("v0.4 uses the worst of all six speed grids, bounded wait and logarithmic t
     grid[set + "_4"].speed.fill(100);
     grid[set + "_8"].speed.fill(999);
   }
-  const b = provisionalIndex(r);
+  const b = provisionalIndex(r, "0.4");
   assert.ok(Math.abs(b.solo - (2.5 + 2.5 * Math.log1p(10) / Math.log1p(100))) < 1e-12);
   assert.ok(Math.abs(b.shared - 5 * (1 + Math.log1p(100) / Math.log1p(200))) < 1e-12);
 });
 
-test("v0.4 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {
+test("v0.5 changes only four capped throughput terms and retains previous scores", () => {
+  for (const target of [80,100,200,300]) {
+    for (const fraction of [0,0.01,0.25,0.5,0.9,1,1.5,2]) {
+      assert.equal(speedCredit(target*fraction, target, "0.5"), Math.sqrt(Math.min(1,fraction)));
+      assert.equal(speedCredit(target*fraction, target, "0.4"), Math.min(1, Math.log1p(target*fraction)/Math.log1p(target)));
+    }
+  }
+  const r = indexRun(41, 9);
+  for (const key of ["c1_draftable_toks","c1_adversarial_toks","c4_agg_toks","c8_agg_toks"]) {
+    r.metrics[key] /= 2;
+    r.repeat_values[key].fill(r.metrics[key]);
+  }
+  for (const key of loadKeys) r.evidence.grid[key].speed = r.evidence.grid[key].speed.map(x=>x/2);
+  const current = provisionalIndex(r), previous = provisionalIndex(r, "0.4");
+  assert.ok(Math.abs(current.solo - (5+5*Math.SQRT1_2)) < 1e-12);
+  assert.ok(Math.abs(current.shared - 10*Math.SQRT1_2) < 1e-12);
+  for (const key of ["tools","timing","stability","hardPasses","corePasses","spreadPct"])
+    assert.equal(current[key],previous[key]);
+  assert.ok(previous.total > current.total);
+  for (const version of ["0.5","0.4"]) {
+    const view = {...defaults, indexVersion:version};
+    const score = provisionalIndex(r,version).total;
+    assert.equal(board([r],view).score(r), score);
+    assert.equal(highlights([peer(r)],view)(r).metrics.rank,score);
+    assert.equal(value(r,view,[r]),score);
+    assert.equal(parseView(new URLSearchParams(query(view)),[r]).indexVersion,version);
+  }
+});
+
+test("Live Index visits use v0.5, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
+  const read = q => parseView(new URLSearchParams(q), []);
+  for(const q of ["","m=index","v=2&m=timed","v=2&m=index&indexVersion=0.5","m=index&indexVersion=bad"])
+    assert.equal(read(q).indexVersion,"0.5");
+  const old = read("v=2&m=index&limit=5&set=all&hw=spark-2x&group=1");
+  assert.equal(old.indexVersion,"0.4");
+  assert.equal(methodHref(old),"/standard#ranking-v04");
+  assert.equal(label(old),"ReceiptIndex v0.4 · Provisional");
+  assert.deepEqual(read(query(old)),old);
+  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.5");
+  const path = publicReceiptPath(indexRun(1), {...old,m:"balanced",q:"private",pins:"hidden",mode:"think",set:"hard"});
+  const params = new URLSearchParams(path.split("?")[1]);
+  assert.deepEqual(Object.fromEntries(params), {indexVersion:"0.4",m:"balanced",limit:"5",set:"hard",mode:"think"});
+});
+
+test("v0.5 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {
   const a = indexRun(1), b = indexRun(2), c = indexRun(3, 4), missing = timedRun(4);
   missing.hardware.hardware_class = "spark-2x";
   const runs = [missing, c, a, b];

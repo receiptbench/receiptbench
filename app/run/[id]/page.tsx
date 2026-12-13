@@ -3,16 +3,18 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { loadKeys } from "@/lib/evidence";
 import { ReceiptCompare, SetupCheck, LegacyIndex } from "@/components/TaskEvidence";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
-import { board, defaults, name, ref } from "@/lib/board";
+import { name, ref } from "@/lib/board";
 import { peer } from "@/lib/highlights";
 import { ReceiptNav, ReceiptView } from "@/components/ReceiptView";
 import { RunCommand } from "@/components/RunCommand";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
+import ReceiptLoading from "@/components/ReceiptLoading";
 import { Receipt } from "@/components/Receipt";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
@@ -29,11 +31,6 @@ import { delta, range, rankWithTies, reference, repeatRange, type Better } from 
 import type { Run } from "@/lib/types";
 
 export const revalidate = 60;
-export const dynamicParams = true;
-
-export async function generateStaticParams() {
-  return (await getRuns()).map((r) => ({ id: r.run_id }));
-}
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
@@ -129,6 +126,13 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const run = await getRun((await params).id);
   if (!run) notFound();
+  // Resolve missing receipts before a loading boundary can stream a 200.
+  return <Suspense fallback={<ReceiptLoading />}><RunDetails run={run} /></Suspense>;
+}
+
+async function RunDetails({run}: {run: Run}) {
+  // Honor the requested scoring version on first paint, including old shared links.
+  await connection();
   const all = await getRuns();
   const pool = all.filter((r) => isRanked(r.cert_level));
   const m = run.metrics;
@@ -143,10 +147,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
   // Use the leaderboard's exact ranks in this hardware class, independent of a visitor's filters.
 
-  const cohort = board(pool.filter((r) => r.hardware.hardware_class === hw.hardware_class), { ...defaults, m: "index" });
-  const row = cohort.measured.find((r) => r.run_id === run.run_id);
-  const place = row ? cohort.rank(row) : null;
-  // Keep the receipt statically renderable so unknown runs get a real 404.
+  const cohort = pool.filter(r => r.hardware.hardware_class === hw.hardware_class);
   // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
@@ -407,7 +408,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.4 measures stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
+                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.5 and v0.4 measure stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -499,8 +500,10 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <RunProofTabs
         receiptJson={receiptJson}
-        markdown={mdText}
-        post={oneLinePost}
+        messages={{
+          "0.5": {markdown: mdText, post: oneLinePost},
+          "0.4": {markdown: markdownReceipt(run, "0.4"), post: postText(run, "0.4")},
+        }}
         verifyCmd={verifyCmd}
         bundleUrl={bundleUrl}
       />
@@ -563,7 +566,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
               Download .rbz
             </a>
           ) : (
-            <CopyButton text={mdText} label="Copy Markdown" primary={!run.recipe_url} />
+            <a className="btn-secondary" href={ranked ? "#evidence" : "#proof-h"}>Evidence</a>
           )}
           {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
         </div>
@@ -573,9 +576,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         <Suspense fallback={<p>Loading measurements…</p>}>
           <ReceiptView
             r={run} bundleUrl={bundleUrl}
-            place={place} count={cohort.measured.length}
-            tied={place !== null && cohort.measured.some((r) => r !== row && cohort.rank(r) === place)}
-            peers={cohort.pool.map(peer)}
+            peers={cohort.map(peer)}
             setup={setup} evidence={evidence}
             validation={<div className="card flex flex-wrap items-center justify-between gap-3 text-sm">
               <span>{engineFullLabel(sw.engine,sw.engine_version)} · {hw.parallelism || "Parallelism unknown"} · {run.quant}</span>

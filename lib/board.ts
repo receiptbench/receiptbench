@@ -3,7 +3,7 @@ import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { overallScore } from "./ranking.ts";
-import { INDEX_MAX, provisionalIndex } from "./receipt-index.ts";
+import { CURRENT_INDEX, INDEX_MAX, indexMethod, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
@@ -26,7 +26,7 @@ export const labels = {
   replay: "Replay wait",
   cold: "First request",
   strict: "Exactly 32,768 tokens",
-  index: "Balanced · v0.4 provisional",
+  index: "Balanced · v0.5 provisional",
   balanced: "Balanced",
   speed: "Speed",
   quality: "Quality",
@@ -34,6 +34,7 @@ export const labels = {
 type Metric = keyof typeof labels;
 export type View = {
   m: Metric;
+  indexVersion: IndexVersion;
   limit: number;
   set: "all" | "core" | "hard";
   mode: Mode;
@@ -64,6 +65,7 @@ export type View = {
   ids: string;
 };
 export const defaults: View = {
+  indexVersion: CURRENT_INDEX,
   m: "index",
   limit: 10,
   set: "all",
@@ -104,7 +106,7 @@ export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
 export const scoreHeading = (s: View) =>
   s.m === "index" ? "ReceiptIndex" : s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
 export const methodHref = (s: View) =>
-  s.m === "index" ? "/standard#ranking" : profile(s) === "custom" ? "/standard#ranking-v03"
+  s.m === "index" ? indexMethod(s.indexVersion) : profile(s) === "custom" ? "/standard#ranking-v03"
     : s.m === "timed" ? "/standard#on-time" : "/standard#workloads";
 export const modeName = (s: View) =>
   s.mode === "think" ? "Thinking on · 16,384 tokens" : "Thinking off · 4,096 tokens";
@@ -164,12 +166,17 @@ export const engineId = (r: Run) =>
 export const engine = (r: Run) => engineLabel(r.software.engine, r.software.engine_version);
 export function label(s: View) {
   if (s.m === "timed") return s.limit ? "Tasks completed on time" : "Full passes at any duration";
-  if (s.m === "index") return "ReceiptIndex v0.4 · Provisional";
+  if (s.m === "index") return "ReceiptIndex v" + s.indexVersion + " · Provisional";
   return profile(s) === "custom" ? "ReceiptIndex v0.3 · " + labels[s.m] : labels[s.m];
 }
 
 export function parseView(p: URLSearchParams, runs: Run[]): View {
   const s = { ...defaults };
+  // v=2 describes the URL schema. Before indexVersion, saved Index views used v0.4.
+  // Plain / and ?m=index are live entry points. Generated links always pin their formula.
+  const version = p.get("indexVersion");
+  if (version === "0.4" || (version == null && p.get("m") === "index" && p.get("v") === "2"))
+    s.indexVersion = "0.4";
   const old = p.get("sort");
   const alias: Record<string, string> = {
     overall: p.get("tilt") || "balanced",
@@ -224,7 +231,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
   const hardware = p.get("hw") || p.get("rig") || p.get("family");
   const preferSpark = !hardware && !legacy && runs.some((r) =>
-    r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r) : r.evidence?.no_think),
+    r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r, s.indexVersion) : r.evidence?.no_think),
   );
   s.hw = (hardware || (preferSpark ? "spark-2x" : "all")).slice(0, 240);
   if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
@@ -235,11 +242,18 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
 }
 
 export function query(s: View) {
-  const p = new URLSearchParams({ v: "2", hw: s.hw, m: s.m, mode: s.mode, limit: String(s.limit), set: s.set });
+  const p = new URLSearchParams({ v: "2", indexVersion: s.indexVersion, hw: s.hw, m: s.m, mode: s.mode, limit: String(s.limit), set: s.set });
   for (const k of Object.keys(s) as (keyof View)[]) {
     if (s[k] !== defaults[k]) p.set(k === "sort" ? "order" : k, typeof s[k] === "boolean" ? String(Number(s[k])) : String(s[k]));
   }
   return p.toString();
+}
+// Share only public display settings, never search terms, selections or pins.
+export function publicReceiptPath(r: Run, s: View) {
+  const params = new URLSearchParams({
+    indexVersion:s.indexVersion, m:s.m, limit:String(s.limit), set:s.set, mode:s.mode,
+  });
+  return "/run/" + encodeURIComponent(r.run_id) + "?" + params;
 }
 export function compareHref(rs: Run[], s: View) {
   const p = new URLSearchParams(query(s));
@@ -316,7 +330,7 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
     case "points":
       return totals(r, s)?.[s.m] ?? null;
     case "index":
-      return provisionalIndex(r)?.total ?? null;
+      return provisionalIndex(r, s.indexVersion)?.total ?? null;
     case "balanced":
     case "speed":
     case "quality":
@@ -449,7 +463,7 @@ export function board(runs: Run[], s: View) {
   const peers = s.m === "index"
     ? runs.filter(r => classes.size === 1 && classes.has(r.hardware.hardware_class))
     : pool;
-  const rankScores = peers === pool ? scores : new Map(peers.map(r => [r, scores.has(r) ? score(r) : provisionalIndex(r)?.total ?? null]));
+  const rankScores = peers === pool ? scores : new Map(peers.map(r => [r, scores.has(r) ? score(r) : provisionalIndex(r, s.indexVersion)?.total ?? null]));
   const ranked = peers === pool ? measured : peers.filter(r => rankScores.get(r) != null)
     .sort((a,b) => rankScores.get(b)! - rankScores.get(a)!);
   let place = 0;

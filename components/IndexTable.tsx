@@ -14,7 +14,7 @@ import {
 import { engineLabel } from "@/lib/hardware";
 import { highlights, peer, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
-import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { Mark, Select, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, Tags } from "./RunSummary";
@@ -97,11 +97,14 @@ export function IndexTable({ s, c, change, runs }: Props) {
     <div className="result-board">
       <div className="rb-row spread rb-small result-key">
         <span>
-          <Link href="/standard#ranking" className="rb-link">
-            ReceiptIndex v0.4
+          <Link href={indexMethod(s.indexVersion)} className="rb-link">
+            ReceiptIndex v{s.indexVersion}
           </Link>{" "}
-          · Provisional /{INDEX_MAX} · {INDEX_PENDING} pending · Task columns use thinking{" "}
-          {s.mode === "think" ? "on" : "off"}
+          · Provisional /{INDEX_MAX} · {INDEX_PENDING} pending · Thinking{" "}
+          {s.mode === "think" ? "on for task columns" : "off"}{" · "}
+          <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
+            {s.indexVersion === "0.4" ? "Use v0.5" : "View v0.4"}
+          </button>
         </span>
         <div className="rb-row">
           {!mixed && (

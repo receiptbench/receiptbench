@@ -3,9 +3,10 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { outcomes, parseView, query, ref, type View } from "@/lib/board";
+import { outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
-import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { ReceiptVersion } from "./RunProofTabs";
+import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
@@ -16,9 +17,6 @@ import { Select, type Controls } from "./BoardControls";
 type Props = {
   r: Run;
   peers: Peer[];
-  place: number | null;
-  count: number;
-  tied: boolean;
   options: Record<string, string>;
   bundleUrl: string | null;
   setup: ReactNode;
@@ -46,7 +44,6 @@ function subscribe(notify: () => void) {
 }
 const hash = () => location.hash.slice(1);
 const empty = () => "";
-const search = () => location.search;
 
 export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }) {
   const params = useSearchParams(),
@@ -59,7 +56,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
     )
       ? "#" + section
       : "";
-  const shared = new URLSearchParams({ m: s.m, limit: String(s.limit), set: s.set, mode: s.mode });
+
   return (
     <nav className="rb rb-row spread" aria-label="Receipt navigation">
       <span>
@@ -78,7 +75,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
               router.push("/run/" + encodeURIComponent(id) + "?" + query({ ...s, sel: id }) + location.hash);
           }}
         />
-        <CopyButton text={SITE.url + "/run/" + r.run_id + "?" + shared + safeSection} label="Copy link" />
+        <CopyButton text={SITE.url + publicReceiptPath(r,s) + safeSection} label="Copy link" />
       </div>
     </nav>
   );
@@ -282,17 +279,13 @@ function Strip({ s, data }: { s: View; data: Summary }) {
 export function ReceiptView({
   r,
   peers,
-  place,
-  count,
-  tied,
   bundleUrl,
   setup,
   evidence,
   legacy,
   validation,
 }: Omit<Props, "options">) {
-  // Render the unfiltered overview in static HTML, then honor shared view settings.
-  const params = useSyncExternalStore(subscribe, search, empty);
+  const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
   const data = highlights(peers, s)(r);
   const fragment = useSyncExternalStore(subscribe, hash, empty);
@@ -319,12 +312,12 @@ export function ReceiptView({
     window.history.replaceState(null, "", "?" + query({ ...s, ...patch }) + location.hash);
     window.dispatchEvent(new Event("receiptchange"));
   };
-  const { index, metrics, marks } = data;
+  const { index, metrics, marks, place, tied, rigCount: count } = data;
   return (
     <div className="receipt-view space-y-4">
       <div className="rb rb-stack">
         <div className="rb-row spread run-context">
-          <Tags data={data} />
+          <div className="rb-row"><span className="rb-small">ReceiptIndex v{s.indexVersion} · Tasks with thinking {s.mode === "think"?"on":"off"}</span><Tags data={data} /></div>
           <div className="rb-row">
             {place != null && (
               <strong>
@@ -356,7 +349,7 @@ export function ReceiptView({
               <div className="rb-row spread">
                 <div>
                   <h2>ReceiptIndex</h2>
-                  <small>v0.4 · Provisional</small>
+                  <small>v{s.indexVersion} · Provisional</small>
                 </div>
                 <strong>
                   {index ? (
@@ -374,9 +367,12 @@ export function ReceiptView({
                 {INDEX_PENDING} long-prompt points pending for everyone. The time filter changes the task count
                 only. Scores use unrounded values.
               </p>
-              <Link href="/standard#ranking" className="rb-link">
-                How scoring works →
-              </Link>
+              <div className="rb-row spread">
+                <Link href={indexMethod(s.indexVersion)} className="rb-link">How scoring works →</Link>
+                <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
+                  {s.indexVersion==="0.4"?"Use v0.5":"View v0.4"}
+                </button>
+              </div>
             </section>
             <TaskMap {...{ r, s, change }} />
             <Measurements {...{ r, data }} />
@@ -389,7 +385,7 @@ export function ReceiptView({
       {view === "warnings" && <TaskEvidence r={r} bundleUrl={bundleUrl} warnings />}
       <div hidden={view !== "setup"}>{setup}</div>
       <div hidden={view !== "evidence"} className="space-y-4">
-        {evidence}
+        <ReceiptVersion.Provider value={s.indexVersion}>{evidence}</ReceiptVersion.Provider>
       </div>
     </div>
   );

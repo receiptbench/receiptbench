@@ -26,6 +26,7 @@ import {
   waits,
   waitScope,
   profile,
+  publicReceiptPath,
   type View,
 } from "@/lib/board";
 import { engineFullLabel } from "@/lib/hardware";
@@ -261,7 +262,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const all = rs.map((r) => totals(r, s));
   const matches = sharedPasses(selected);
   const mixed = new Set(rs.map(rig)).size > 1;
-  const indexes = rs.map(provisionalIndex);
+  const indexes = rs.map(r => provisionalIndex(r, s.indexVersion));
   const indexTotal = numberRow(
     label({ ...s, m: "index" }),
     indexes.map((index) => index?.total ?? null),
@@ -495,7 +496,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       ? [{
           id: "index",
           title: "Index points",
-          hint: "v0.4 · Totals use unrounded points",
+          hint: "v" + s.indexVersion + " · Totals use unrounded points",
           rows: indexRows,
         }]
       : []),
@@ -561,15 +562,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     ["Difference", ...deltas].join(" | "),
     ...[...overview, ...indexRows, ...tasks, ...grades, ...speed].map((row) => {
       const scope = indexRows.includes(row)
-        ? "ReceiptIndex v0.4 points"
+        ? "ReceiptIndex v" + s.indexVersion + " points"
         : grades.includes(row) && !row.title.startsWith("ReceiptIndex") ? "All 109 tasks" : "";
       return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].join(" | ");
     }),
     "",
     ...rs.map(
       (r) =>
-        "https://receiptbench.dev/run/" +
-        r.run_id +
+        "https://receiptbench.dev" + publicReceiptPath(r,s) +
         " · @" +
         r.submitter +
         " · " +
@@ -721,7 +721,11 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             <Timing s={s} change={(v) => update(ids, v)} />
           ) : (
             <div>
-              <h2>{title}</h2>
+              <div className="rb-row spread"><h2>{title}</h2>
+                {s.m === "index" && <button className="rb-link" onClick={()=>update(ids,{indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
+                  {s.indexVersion==="0.4"?"Use v0.5":"View v0.4"}
+                </button>}
+              </div>
               <p className="rb-small">
                 {s.m === "index"
                   ? `Scores are out of ${INDEX_MAX}. All runs have ${INDEX_PENDING} long-prompt points pending.`

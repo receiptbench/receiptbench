@@ -555,7 +555,7 @@ export function Ticket({ s, c, change }: Chart) {
     t = outcomes(r, s),
     all = totals(r, s);
   const warning = all?.warnings;
-  const index = s.m === "index" ? provisionalIndex(r) : null;
+  const index = s.m === "index" ? provisionalIndex(r, s.indexVersion) : null;
   const bySubmitter = s.submitter === r.submitter;
   const pinned = c.pins.includes(r),
     full = c.pins.length === 3 && !pinned;
