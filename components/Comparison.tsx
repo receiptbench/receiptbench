@@ -7,6 +7,7 @@ import {
   corpusName,
   deadline,
   label,
+  methodHref,
   modeName,
   low,
   modelFamily,
@@ -31,6 +32,7 @@ import { engineFullLabel } from "@/lib/hardware";
 import { day } from "@/lib/format";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
@@ -140,7 +142,7 @@ function ResultsGroup({
               )}
             </th>
             {rs.map((r, i) => {
-              const leading = leaders.includes(i) && !same;
+              const leading = !incomplete && !same && leaders.includes(i);
               const flagged = warning && Number(values[i]) > 0;
               return (
                 <td role="cell" key={r.run_id} data-leading={leading} data-flagged={!!flagged}>
@@ -187,8 +189,9 @@ function numberRow(
   direction?: Direction,
   unit = "",
   hint?: string,
+  format = (x: number) => String(Number(x.toFixed(2))),
 ): Row {
-  const text = values.map((x) => (x == null ? "Not measured" : Number(x.toFixed(2)) + unit));
+  const text = values.map((x) => (x == null ? "Not measured" : format(x) + unit));
   // If two unequal results round to the same label, show the reported precision.
   const precise = text.map((v, i) =>
     text.some((t, j) => v === t && values[i] !== values[j]) ? values[i] + unit : v,
@@ -258,6 +261,27 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const all = rs.map((r) => totals(r, s));
   const matches = sharedPasses(selected);
   const mixed = new Set(rs.map(rig)).size > 1;
+  const indexes = rs.map(provisionalIndex);
+  const indexTotal = numberRow(
+    label({ ...s, m: "index" }),
+    indexes.map((index) => index?.total ?? null),
+    "higher",
+    " / " + INDEX_MAX,
+    "Thinking off · " + INDEX_PENDING + " long-prompt points pending",
+    (x) => x.toFixed(2),
+  );
+  const indexRows =
+    s.m === "index"
+      ? INDEX_PARTS.map(({ key, label, max }) =>
+          numberRow(
+            label,
+            indexes.map((index) => index?.[key] ?? null),
+            "higher",
+            " / " + max,
+            key === "timing" ? "Faster full passes earn more. No cutoff." : undefined,
+          ),
+        )
+      : [];
   const correct = (limit: boolean) =>
     numberRow(
       limit ? "Correct within " + deadline(s) : "Correct with no time limit",
@@ -266,19 +290,21 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       " / " + taskCount(s),
     );
   const primary =
-    s.m === "timed"
-      ? correct(!!s.limit)
-      : numberRow(
-          title,
-          rs.map(score),
-          low(s) ? "lower" : "higher",
-          low(s) ? " ms" : profile(s) === "tools" ? "%" : profile(s) === "custom" ? " / 100" : " tok/s",
-          profile(s) === "tools"
-            ? "All 109 tasks"
-            : profile(s) === "custom"
-              ? "Uses thinking off"
-              : undefined,
-        );
+    s.m === "index"
+      ? indexTotal
+      : s.m === "timed"
+        ? correct(!!s.limit)
+        : numberRow(
+            title,
+            rs.map(score),
+            low(s) ? "lower" : "higher",
+            low(s) ? " ms" : profile(s) === "tools" ? "%" : profile(s) === "custom" ? " / 100" : " tok/s",
+            profile(s) === "tools"
+              ? "All 109 tasks"
+              : profile(s) === "custom"
+                ? "Uses thinking off"
+                : undefined,
+          );
   const summary = compareReadings(primary.values, primary.direction);
   const leader = summary.leaders.length === 1 ? rs[summary.leaders[0]] : null;
   const overview = [
@@ -388,11 +414,12 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             "%",
           ),
         ]),
+    ...(s.m === "index" ? [] : [indexTotal]),
     ...(["quality", "balanced", "speed"] as const)
       .filter((m) => s.m !== m)
       .map((m) =>
         numberRow(
-          "ReceiptIndex · " + m[0].toUpperCase() + m.slice(1),
+          label({ ...s, m }),
           rs.map((r) => value(r, { ...s, m }, runs)),
           "higher",
           " / 100",
@@ -464,6 +491,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   if (s.m === "points") primary.text = toolPoints.text;
   const groups: Group[] = [
     { id: "results", title: "Key results", rows: overview },
+    ...(indexRows.length
+      ? [{
+          id: "index",
+          title: "Index points",
+          hint: "v0.4 · Totals use unrounded points",
+          rows: indexRows,
+        }]
+      : []),
     { id: "tasks", title: "Task totals", hint: setName[s.set] + " · " + deadline(s), rows: tasks },
     { id: "scores", title: "Scores", hint: "All 109 tasks · ReceiptIndex uses thinking off", rows: grades },
     {
@@ -510,12 +545,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     return magnitude + " " + unit + " than A";
   };
   const deltas = rs.map(difference);
-  const explain =
-    s.m === "timed"
-      ? "/standard#on-time"
-      : profile(s) === "custom"
-        ? "/standard#ranking"
-        : "/standard#workloads";
+  const explain = methodHref(s);
   const md = [
     "### ReceiptBench · " + title,
     "Task settings · " + deadline(s) + " · " + setName[s.set] + " · " + modeName(s),
@@ -529,10 +559,13 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     ].join(" | "),
     ["---", ...rs.map(() => "---")].join(" | "),
     ["Difference", ...deltas].join(" | "),
-    ...[...overview, ...tasks, ...grades, ...speed].map((row) => {
-      const scope = grades.includes(row) && !row.title.startsWith("ReceiptIndex") ? "All 109 tasks" : "";
+    ...[...overview, ...indexRows, ...tasks, ...grades, ...speed].map((row) => {
+      const scope = indexRows.includes(row)
+        ? "ReceiptIndex v0.4 points"
+        : grades.includes(row) && !row.title.startsWith("ReceiptIndex") ? "All 109 tasks" : "";
       return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].join(" | ");
     }),
+    "",
     ...rs.map(
       (r) =>
         "https://receiptbench.dev/run/" +
@@ -690,11 +723,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             <div>
               <h2>{title}</h2>
               <p className="rb-small">
-                {low(s) ? "Lower is faster." : "Higher scores lead."} The time limit applies only to the timed
-                task count.
+                {s.m === "index"
+                  ? `Scores are out of ${INDEX_MAX}. All runs have ${INDEX_PENDING} long-prompt points pending.`
+                  : profile(s) === "custom"
+                    ? "The previous scoring method uses a 100-point scale."
+                    : (low(s) ? "Lower is faster." : "Higher scores lead.") + " The time limit applies only to the timed task count."}
               </p>
               {profile(s) === "custom" && (
-                <small>Preset scores always use thinking off. Task settings affect the other results.</small>
+                <small>ReceiptIndex always uses thinking off. Task settings affect the other results.</small>
               )}
               <details>
                 <summary>
@@ -849,8 +885,9 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
             <p className="rb-small">
               Each task has one trial. Two points for a correct answer, one for partial credit. Tool grades
               use scored tasks. The full pass rate counts every scheduled task. Changing the time limit leaves
-              grades and speed measurements unchanged. First output can include reasoning. Long prompts have
-              one observed pair per run. Setup differences can affect the entire result.
+              grades and speed measurements unchanged. First output can include reasoning. Some runs report
+              a single pair of long-prompt waits. These waits cannot establish comprehension.
+              Setup differences can affect the entire result.
             </p>
           </section>
         </>

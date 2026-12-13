@@ -10,13 +10,34 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "receiptindex-v04",
+    version: "ReceiptIndex v0.4",
+    date: "2026-12-13",
+    title: "The leaderboard opens on a provisional score out of 90",
+    scopes: ["site", "standard"],
+    items: [
+      {
+        scope: "standard",
+        text: "Tool use earns up to 50 points, completion time on correct tasks 15, single-user performance 10, shared throughput 10 and stability 5. Hard tasks carry more weight.",
+      },
+      {
+        scope: "standard",
+        text: "The 10 long-prompt points are pending for everyone. Only some runs measured the waits and none graded document understanding. A missing required measurement for the other five categories leaves the score unavailable.",
+      },
+      {
+        scope: "site",
+        text: "Saved links to v0.3 still show the original 100-point presets. The new ranking leaves signed receipts, certification and published Tool-Eval grades unchanged.",
+      },
+    ],
+  },
+  {
     id: "on-time-pilot",
     version: "Site · Pilot 1",
     date: "2026-12-13",
     title: "Tasks completed on time and workload comparisons",
     scopes: ["site", "standard"],
     items: [
-      {scope:"site", text:"The board opens on ReceiptIndex with the Balanced preset. The On time tab starts at 10 seconds per task. In the original two-Spark results with thinking off, #12 led at 10 seconds and #11 at 30 seconds."},
+      {scope:"site", text:"The On time tab starts at 10 seconds per task. In the original two-Spark results with thinking off, #12 led at 10 seconds and #11 at 30 seconds."},
       {scope:"standard", text:"The timing pilot uses full passes and scheduled tasks. It leaves the published Tool-Eval grade, certification and ReceiptIndex v0.3 intact. Exact ties share a place on the board."},
       {scope:"site", text:"The repeat chart separates first-token waits from throughput checks. Comparisons show missing setup details and link back to the original receipts."},
     ],

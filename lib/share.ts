@@ -3,6 +3,7 @@ import { engineLabel, hardwareLabel } from "./hardware";
 import { FIDELITY_META, resolveFidelity } from "./fidelity";
 import { modelName, num, shortSha } from "./format";
 import { LEVELS } from "./levels";
+import { INDEX_MAX, INDEX_PENDING, provisionalIndex } from "./receipt-index";
 import type { Run } from "./types";
 
 export function runUrl(run: Run) {
@@ -14,10 +15,18 @@ function v(n: number | null | undefined, digits = 0, unit = "") {
   return s === null ? "n/a" : s + unit;
 }
 
+function indexLine(run: Run) {
+  const score = provisionalIndex(run);
+  return score
+    ? `ReceiptIndex v0.4 provisional · ${score.total.toFixed(2)}/${INDEX_MAX} · ${INDEX_PENDING} long-prompt points pending`
+    : "";
+}
+
 export function postText(run: Run) {
   const m = run.metrics;
   const line = [
     `${modelName(run)} (${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class)}`,
+    indexLine(run),
     `C1 ${v(m.c1_draftable_toks, 0, " tok/s")}`,
     `Estimated C4 ${v(m.c4_agg_toks, 0, " tok/s")}`,
     `TTFT ${v(m.ttft_ms_p50, 0, " ms")}`,
@@ -31,6 +40,7 @@ export function postText(run: Run) {
 
 export function markdownReceipt(run: Run) {
   const m = run.metrics;
+  const index = indexLine(run);
   const hw = hardwareLabel(run.hardware.hardware_class);
   const eng = `${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}`;
   const fid = resolveFidelity(run);
@@ -45,6 +55,7 @@ export function markdownReceipt(run: Run) {
   return [
     `### ReceiptBench — ${modelName(run)} (${eng})`,
     "",
+    ...(index ? [`[${index}](${SITE.url}/standard#ranking)`, ""] : []),
     "| Hardware | Engine / Quant | C1 tok/s | Est. C4 tok/s | TTFT ms | Tool-Eval | Cert |",
     "| --- | --- | ---: | ---: | ---: | ---: | --- |",
     `| ${hw} | ${eng} | ${v(m.c1_draftable_toks, 1)} | ${v(m.c4_agg_toks, 1)} | ${v(m.ttft_ms_p50, 0)} | ${v(m.quality_score, 1)} | ${LEVELS[run.cert_level].label} |`,

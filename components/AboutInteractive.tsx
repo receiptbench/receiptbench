@@ -96,7 +96,7 @@ export function TrustLadderInteractive() {
               <div className="mt-2">
                 <Badge level={lvl} />
               </div>
-              <p className="mt-2 text-xs text-muted">{m.ranked ? "Ranked on leaderboard" : "Legacy level · unranked"}</p>
+              <p className="mt-2 text-xs text-muted">{m.ranked ? "Eligible for ranking" : "Legacy level · unranked"}</p>
             </button>
           );
         })}

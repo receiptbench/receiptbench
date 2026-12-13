@@ -2,7 +2,7 @@ import type { Level } from "./types";
 
 export const LEVELS: Record<Level, { label: string; icon: string; tier: number; meaning: string; you: string }> = {
   submitted: { label: "Submitted", icon: "○", tier: 0, meaning: "A historical receipt accepted under the previous checks. It is public and unranked.", you: "See the pull request for its validation history." },
-  valid: { label: "Harness-valid", icon: "✓", tier: 1, meaning: "The bot checks passed. The receipt is publicly ranked.", you: "Open the receipt link posted on your pull request." },
+  valid: { label: "Harness-valid", icon: "✓", tier: 1, meaning: "The bot checks passed. The receipt is eligible for ranking where it has the required measurements.", you: "Open the receipt link posted on your pull request." },
   verified: { label: "Verified", icon: "✓✓", tier: 2, meaning: "A different account re-ran it and matched within tolerance. A maintainer records this by hand; hardware is not checked.", you: "Nothing. A maintainer records it." },
   reference: { label: "Reference", icon: "★", tier: 3, meaning: "Maintainers ran it on reference hardware, checked by an outside verifier.", you: "Nothing. Maintainers do it." },
 };

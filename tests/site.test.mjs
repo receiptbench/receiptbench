@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, matchesSearch, modelFamily, modelOptions, name, outcomes, paired, parseView, query, reasons, runVariants, totals, value } from "../lib/board.ts";
+import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, query, reasons, runVariants, totals, value } from "../lib/board.ts";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
@@ -576,17 +577,44 @@ function timedRun(n, seconds = 10) {
   return r;
 }
 
-test("fresh visits open Balanced ReceiptIndex and rank by its score", () => {
-  const fast = timedRun(1), accurate = timedRun(2, 11);
-  accurate.metrics.quality_score = 95;
+function indexRun(n, seconds = 2, variation = 0) {
+  const r = timedRun(n, seconds);
+  const repeat = (v) => [v, v, v];
+  Object.assign(r.metrics, {
+    quality_score: 100, tool_eval_hard_score: { no_think: 100 },
+    c1_draftable_toks: 100, c1_adversarial_toks: 80, c4_agg_toks: 200, c8_agg_toks: 300, ttft_ms_p50: 300,
+  });
+  const grid = Object.fromEntries(loadKeys.map(key => {
+    const speed = key.endsWith("_8") ? 300 : key.endsWith("_4") ? 200 : key === "draftable_1" ? 100 : 80;
+    return [key, { speed: repeat(speed), wait: repeat(300) }];
+  }));
+  grid.adversarial_8.speed = [300 - variation, 300, 300 + variation];
+  r.repeat_values = {
+    c1_draftable_toks: repeat(100), c1_adversarial_toks: repeat(80), ttft_ms_p50: repeat(300),
+    c4_agg_toks: repeat(200), c8_agg_toks: [300 - variation / 2, 300, 300 + variation / 2],
+  };
+  r.evidence = readEvidence(r, {
+    version: 1, grid,
+    no_think: { points: Array(109).fill(2), centiseconds: Array(109).fill(seconds * 100), warnings: [] },
+  });
+  return r;
+}
+
+test("fresh visits rank by provisional ReceiptIndex while a timed link uses its own winner", () => {
+  const fast = indexRun(1, 10), accurate = indexRun(2, 11);
+  fast.evidence.no_think.points.fill(0, 99);
+  fast.metrics.tool_eval_hard_score.no_think = 91;
   const runs = [fast, accurate];
   const home = parseView(new URLSearchParams(), runs);
-  assert.equal(home.m, "balanced");
+  assert.equal(home.m, "index");
+  assert.equal(profile(home), "custom");
+  assert.match(label(home), /ReceiptIndex v0.4 · Provisional/);
+  assert.equal(methodHref(home), "/standard#ranking");
   assert.equal(home.group, false);
   assert.equal(home.table, true);
   assert.equal(board(runs, home).pick, accurate);
-  assert.equal(board(runs, home).score(accurate), overallScore(accurate, "balanced", runs));
-  assert.equal(parseView(new URLSearchParams("model=Qwen"), runs).m, "balanced");
+  assert.equal(board(runs, home).score(accurate), provisionalIndex(accurate).total);
+  assert.equal(parseView(new URLSearchParams("model=Qwen"), runs).m, "index");
   assert.deepEqual(parseView(new URLSearchParams(query(home)), runs), home);
   const timed = parseView(new URLSearchParams("m=timed"), runs);
   assert.equal(board(runs, timed).pick, fast);
@@ -600,14 +628,95 @@ test("explicit workload links take priority over legacy timing shortcuts", () =>
     assert.equal(s.m, "timed");
     assert.equal(s.limit, limit);
   }
-  for (const m of ["balanced", "speed", "quality", "timed", "adv", "c8", "passes", "cold"]) {
+  for (const m of ["index", "balanced", "speed", "quality", "timed", "adv", "c8", "passes", "cold"]) {
     assert.equal(read("m=" + m + "&limit=10&set=hard&curve=1").m, m);
   }
   assert.equal(read("sort=overall&tilt=speed&limit=10").m, "speed");
   assert.equal(read("sort=quality").m, "points");
   assert.equal(read("set=hard").m, "timed");
   assert.equal(read("curve=1").m, "timed");
-  assert.equal(read("limit=-5").m, "balanced");
+  assert.equal(read("limit=-5").m, "index");
+});
+
+test("v0.4 caps at 90 and reserves 10 for everyone, independent of filters and long-prompt timings", () => {
+  const r = indexRun(1);
+  const b = provisionalIndex(r);
+  assert.deepEqual([INDEX_MAX, INDEX_PENDING, b.total], [90, 10, 90]);
+  assert.deepEqual(INDEX_PARTS.map(p => b[p.key]), [50, 15, 10, 10, 5]);
+  assert.equal(display(b.total, defaults), "90.00 / 90");
+  Object.assign(r.metrics, { cold_32k_ttft_ms: 45, replay_32k_ttft_ms: 5, prefill_32k_toks: 50000 });
+  r.evidence.prompt_tokens = 32768;
+  assert.deepEqual(provisionalIndex(r), b);
+  assert.equal(value(r, { ...defaults, mode: "think", set: "hard", limit: 1 }, []), 90);
+  for (const m of ["balanced", "speed", "quality"]) {
+    const legacy = parseView(new URLSearchParams("m=" + m), [r]);
+    assert.equal(value(r, legacy, [r]), overallScore(r, m, [r]));
+    assert.equal(methodHref(legacy), "/standard#ranking-v03");
+    assert.match(display(value(r, legacy, [r]), legacy), /\/ 100$/);
+  }
+});
+
+test("v0.4 gives timing credit only for full passes and keeps hard, partial and ungraded denominators fixed", () => {
+  const r = indexRun(1, 17);
+  assert.equal(provisionalIndex(r).timing, 7.5);
+  r.evidence.no_think.points.splice(67, 3, 1, 0, -1);
+  r.evidence.no_think.centiseconds[69] = 0;
+  r.metrics.tool_eval_hard_score.no_think = 99;
+  const b = provisionalIndex(r);
+  const fraction = (40 * 67 / 69 + 35 * 39 / 40) / 75;
+  assert.deepEqual([b.corePasses, b.hardPasses], [67, 39]);
+  assert.equal(b.tools, 50 * fraction);
+  assert.equal(b.timing, 7.5 * fraction);
+  r.evidence.no_think.centiseconds[67] = 1;
+  assert.deepEqual(provisionalIndex(r), b);
+  r.evidence.no_think.centiseconds[70] = 1701;
+  assert.ok(provisionalIndex(r).timing < b.timing);
+  assert.equal(provisionalIndex(r).tools, b.tools);
+});
+
+test("v0.4 uses the worst of all six speed grids, bounded wait and logarithmic throughput", () => {
+  assert.equal(provisionalIndex(indexRun(1, 2, 9)).stability, 5);
+  assert.ok(Math.abs(provisionalIndex(indexRun(2, 2, 19.5)).stability - 2.5) < 1e-9);
+  assert.equal(provisionalIndex(indexRun(3, 2, 33)).stability, 0);
+  const r = indexRun(4);
+  Object.assign(r.metrics, { ttft_ms_p50: 3000, c1_draftable_toks: 10, c4_agg_toks: 100, c8_agg_toks: 999 });
+  for (const key of Object.keys(r.repeat_values)) r.repeat_values[key].fill(r.metrics[key]);
+  const grid = r.evidence.grid;
+  grid.draftable_1.wait.fill(3000);
+  grid.draftable_1.speed.fill(10);
+  for (const set of ["draftable", "adversarial"]) {
+    grid[set + "_4"].speed.fill(100);
+    grid[set + "_8"].speed.fill(999);
+  }
+  const b = provisionalIndex(r);
+  assert.ok(Math.abs(b.solo - (2.5 + 2.5 * Math.log1p(10) / Math.log1p(100))) < 1e-12);
+  assert.ok(Math.abs(b.shared - 5 * (1 + Math.log1p(100) / Math.log1p(200))) < 1e-12);
+});
+
+test("v0.4 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {
+  const a = indexRun(1), b = indexRun(2), c = indexRun(3, 4), missing = timedRun(4);
+  missing.hardware.hardware_class = "spark-2x";
+  const runs = [missing, c, a, b];
+  const read = () => parseView(new URLSearchParams(), runs);
+  assert.equal(read().hw, "all");
+  const ranked = board(runs, read());
+  assert.deepEqual(ranked.rows.map(ranked.rank), [1, 1, 3, null]);
+  assert.deepEqual(ranked.chartRows, [a, b, c]);
+  assert.equal(board([a, missing], defaults).rank(a), null);
+  a.hardware.hardware_class = "spark-2x";
+  assert.equal(read().hw, "spark-2x");
+  for (const edit of [
+    r => { delete r.evidence.no_think; }, r => { r.evidence.no_think.centiseconds[0] = 0; },
+    r => { delete r.evidence.grid.adversarial_8; }, r => { r.repeat_values.c4_agg_toks[1] = 0; },
+    r => { r.example = true; }, r => { r.cert_level = "submitted"; },
+    r => { r.metrics.c8_agg_toks = null; }, r => { r.metrics.c1_adversarial_toks = Infinity; },
+    r => { r.metrics.ttft_ms_p50 = -1; }, r => { delete r.metrics.c4_agg_toks; },
+    r => { r.metrics.c8_agg_toks = 301; }, r => { r.metrics.ttft_ms_p50 = 250; },
+  ]) {
+    const invalid = structuredClone(a);
+    edit(invalid);
+    assert.equal(provisionalIndex(invalid), null);
+  }
 });
 
 test("pilot uses inclusive centiseconds, separate sets, full passes and scheduled denominators", () => {
@@ -761,7 +870,7 @@ test("wait limits are specific to concurrency, prompt set and every repeat media
 test("shared URLs round-trip active limits and preserve TensorFold aliases", () => {
   const s={...defaults,m:"timed",limit:5.25,set:"hard",mode:"think",pins:"test-1,test-2",sel:"test-2",sort:"warnings",reverse:true,table:true,hw:"spark-2x"};
   assert.deepEqual(parseView(new URLSearchParams(query(s)),[]),s);
-  assert.equal(parseView(new URLSearchParams("m=constructor&limit=-5"),[]).m,"balanced");
+  assert.equal(parseView(new URLSearchParams("m=constructor&limit=-5"),[]).m,"index");
   const r=timedRun(1);
   r.software={engine:"other",engine_version:"TensorFold 1.3.0"};
   assert.deepEqual(reasons(r,{...defaults,engine:"tensorfold"}),[]);

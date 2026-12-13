@@ -3,6 +3,7 @@ import {
   deadline,
   display,
   label,
+  methodHref,
   modeName,
   name,
   outcomes,
@@ -16,6 +17,7 @@ import {
   waits,
   type View,
 } from "@/lib/board";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { Mark, Pop } from "./BoardControls";
@@ -44,6 +46,20 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
   const view = { ...s, q: "", ids: locked ? matches.map((r) => r.run_id).join(",") : s.ids };
   const url = window.location.origin + (path ?? "/?" + query(view));
   const blocked = locked && (!runs.length || view.ids.length > 4000);
+  const method = "https://receiptbench.dev" + methodHref(s);
+  const index = profile(s) === "custom";
+  const receiptIndex = s.m === "index"
+    ? {
+        version: "0.4",
+        provisional: true,
+        mode: "no_think",
+        maxPoints: INDEX_MAX,
+        pending: { longPrompts: INDEX_PENDING },
+        parts: INDEX_PARTS,
+      }
+    : index
+      ? { version: "0.3", preset: s.m, mode: "no_think", maxPoints: 100 }
+      : undefined;
   const title = [
     label(s),
     s.m === "timed"
@@ -51,7 +67,8 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       : profile(s) === "shared"
         ? waitScope(s)
         : "",
-    modeName(s),
+    s.m === "index" ? `Out of ${INDEX_MAX} · ${INDEX_PENDING} long-prompt points pending` : "",
+    index ? "Thinking off" : modeName(s),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -72,6 +89,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       rank: rank(r),
       value: score(r),
       result: display(score(r), s),
+      indexBreakdown: s.m === "index" ? provisionalIndex(r) : undefined,
       warnings: all?.warnings ?? null,
       toolPointsPct: all?.points ?? null,
       tasks: t && {
@@ -99,7 +117,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       })
       .join("");
     download(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="23" fill="#91b1ff">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · receiptbench.dev/standard</text></g></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="23" fill="#91b1ff">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings${index ? " (" + xml(modeName(s)) + ")" : ""} · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}" font-size="13">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · ${xml(method)}</text></g></svg>`,
       "svg",
     );
   }
@@ -134,7 +152,8 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
                   title,
                   dataset,
                   license: "https://creativecommons.org/licenses/by/4.0/",
-                  method: "https://receiptbench.dev/standard",
+                  method,
+                  receiptIndex,
                   view,
                   derivedResults: data,
                 },

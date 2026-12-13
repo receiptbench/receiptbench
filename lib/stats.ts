@@ -1,4 +1,4 @@
-import { hardwareLabel } from "./hardware";
+import { hardwareLabel } from "./hardware.ts";
 import type { Run } from "./types";
 
 export type Better = "asc" | "desc";

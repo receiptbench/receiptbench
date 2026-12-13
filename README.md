@@ -75,7 +75,7 @@ Before uploading, the CLI prints every file in the bundle and the full text of `
 
 ## Certification levels
 
-| Level | Meaning | Ranked |
+| Level | Meaning | Eligible for ranking |
 | --- | --- | --- |
 | Submitted | Public historical receipt accepted under the previous checks. | No |
 | Harness-valid | The automated bot checks passed and the bot published the receipt. | Yes |
@@ -86,14 +86,21 @@ The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for b
 
 ## How ReceiptIndex ranks runs
 
-The default leaderboard ranks runs with an open, additive 0-100 **ReceiptIndex** across four pillars (full formula at [receiptbench.dev/standard#ranking](https://receiptbench.dev/standard#ranking)):
+The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.4 · Provisional**. The score is out of **90 points**, with 10 long-prompt points pending for every run.
 
-- **Quality & Fidelity (40 pts Balanced · 25 Speed · 70 Quality):** Tool-Eval Hard (32 / 20 / 60 pts, with a `^4` curve on Quality tilt) plus precision Fidelity (8 / 5 / 10 pts: `Lossless` 100%, `Calibrated` 80%, `Lossy` 45%, adjusted up to `+10%` / `-25%` by same-family teacher-forced `ΔNLL` when prompt logprobs are recorded). Raw NLL is never compared across different model families because tokenizers differ. Runs below 70 Tool-Eval trigger a quadratic quality gate on fidelity, speed, TTFT, and 32K context.
-- **Decode (25 Balanced · 35 Speed · 10 Quality):** 60% single-stream C1 draftable (`>= 100 tok/s` anchor) + 40% C1 adversarial (`>= 80 tok/s`).
-- **Concurrency (20 Balanced · 25 Speed · 10 Quality):** 50% C4 aggregate (`>= 200 tok/s`) + 50% C8 aggregate (`>= 300 tok/s`).
-- **Latency, 32K Context & Stability (15 Balanced · 15 Speed · 10 Quality):** 40% short-prompt TTFT p50 (`<= 50 ms`, halves at `+500 ms`), 30% 32K cold prefill (`>= 3,000 tok/s`) and warm 32K prefix-cache replay TTFT (`<= 250 ms`, halves at `+1,500 ms`; legacy pre-v0.3 or `<34K` runs without 32K telemetry receive conservative 35% base credit), and 30% Stability (`<= 3%` repeat spread, 0 request errors, 0 thermal throttling).
+| Component | Points | What earns credit |
+| --- | ---: | --- |
+| Tool use | 50 | Full passes on 69 core and 40 hard tasks with thinking off |
+| On time | 15 | Faster completion of those full passes, independent of the selected deadline |
+| One user | 10 | First-token wait and both single-stream output rates |
+| Shared server | 10 | Combined output rates at four and eight concurrent requests |
+| Stability | 5 | Consistency across repeats in all six throughput groups |
 
-Why Fidelity and 32K Replay are scored: higher-precision checkpoints read more memory bytes per decode token (lowering raw tok/s on bandwidth-bound local hardware), and real coding/agent sessions depend heavily on 32K prefix caching. Scoring both prevents aggressive `<4 bpw` lossy quants from beating cleaner checkpoints for free while keeping every raw metric 1-click sortable.
+Each hard task counts about 1.51 times as much as a core task. Partial, failed and ungraded tasks remain in the denominator and earn zero. Runs missing required evidence for any of the five components show an unavailable score. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
+
+Long-prompt timings cover only some runs, and the current probe does not grade document understanding. The planned 6 points for understanding and 2 each for initial and replay waits are excluded from both the score and its maximum. We chose weights and targets after seeing initial results. Independent validation is still needed.
+
+See the [formula and limitations](https://receiptbench.dev/standard#ranking), [scoring code](lib/receipt-index.ts) and [harness credits](https://receiptbench.dev/standard#attribution). Existing links to the [v0.3 presets](https://receiptbench.dev/standard#ranking-v03) retain their original 100-point scoring. Compare scores within the same version and preset.
 
 ## How a submission is checked
 
@@ -105,7 +112,7 @@ flowchart LR
   D -- passes --> E[Bot commits the verified bundle and row to main as Harness-valid]
   D -- fails --> F[Pull request closed with the failed checks]
   E --> G[Bot posts the receipt link and closes the pull request]
-  E --> H[Ranked on receiptbench.dev]
+  E --> H[Listed on receiptbench.dev]
 ```
 
 - The [Check submissions](.github/workflows/submissions.yml) workflow is scheduled at :20 and :50 UTC each hour. GitHub can delay scheduled jobs.

@@ -10,7 +10,7 @@ const MAX_LISTED = 20;
 function SubmissionItem({ submission, receipts }: { submission: Submission; receipts: Run[] | null }) {
   const { num, title, author, status, createdAt, url } = submission;
   const accepted = receipts?.filter((receipt) => receipt.pr === num) ?? [];
-  const label = accepted.some((receipt) => isRanked(receipt.cert_level)) ? "Ranked"
+  const label = accepted.some((receipt) => isRanked(receipt.cert_level)) ? "Listed on leaderboard"
     : accepted.length ? "Accepted · unranked"
     : receipts === null ? `PR ${status} · ranking status unavailable`
     : status === "open" ? "Open · waiting for validation"

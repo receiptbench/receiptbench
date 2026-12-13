@@ -20,6 +20,7 @@ import type { Run } from "@/lib/types";
 import { Timing, Select, Mark } from "./BoardControls";
 import { Track } from "./BoardCharts";
 import { parseTilt, type IndexBreakdown, type RankTilt } from "@/lib/ranking";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, type provisionalIndex } from "@/lib/receipt-index";
 import { IndexDetails } from "./IndexBreakdown";
 
 type PresetScore = {
@@ -29,32 +30,93 @@ type PresetScore = {
   count: number;
 };
 
-export function ReceiptIndex({
-  run,
-  hardware,
-  onFrontier,
-  scores,
-}: {
+type LegacyIndexProps = {
   run: Run;
   hardware: string;
   onFrontier: boolean;
   scores: Record<RankTilt, PresetScore>;
+};
+
+export function ReceiptIndex({
+  current,
+  place,
+  count,
+  tied,
+  ...legacy
+}: LegacyIndexProps & {
+  current: ReturnType<typeof provisionalIndex>;
+  place: number | null;
+  count: number;
+  tied: boolean;
 }) {
   const view = useSearchParams();
   const selected = view.get("m") ?? view.get("tilt");
+  return (
+    <section aria-label="ReceiptIndex" className="card rb-index">
+      <details open={!selected || selected === "index"}>
+        <summary className="cursor-pointer text-lg font-semibold">
+          ReceiptIndex v0.4 · Provisional{" "}
+          <span className="whitespace-nowrap font-mono text-gold">
+            {current ? current.total.toFixed(2) + " / " + INDEX_MAX : "Unscored"}
+          </span>
+        </summary>
+        {current ? (
+          <>
+            <p className="mt-2 text-sm">
+              {place !== null && (
+                <strong>{tied ? "Tied at " : "Rank "}#{place} of {count} scored runs on {legacy.hardware} across all models.{" "}</strong>
+              )}
+              With thinking off, this run passed {current.corePasses} of 69 core tasks and {current.hardPasses} of 40 hard tasks.
+              Faster full passes earn more points. Changing the time limit below leaves this score unchanged.
+            </p>
+            <dl className="my-3 grid gap-x-4 gap-y-1 border-y border-line py-3 sm:grid-cols-5">
+              {INDEX_PARTS.map(({ key, label, max }) => (
+                <div key={key} className="flex items-baseline justify-between gap-2 sm:block">
+                  <dt className="text-sm text-muted">{label}</dt>
+                  <dd className="whitespace-nowrap font-mono font-semibold">
+                    {current[key].toFixed(2)} <span className="text-sm font-normal text-muted">/ {max}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <p className="my-2 text-sm">Scoring requires a ranked run with validated task times and repeated speed measurements at 1, 4 and 8 streams.</p>
+        )}
+        <p className="text-sm text-muted">
+          <strong className="text-ink">Long prompts · {INDEX_PENDING} points pending.</strong>{" "}
+          We exclude these points for everyone until we can grade how well models understand long documents.{" "}
+          <Link className="prose-link" href="/standard#ranking">How scoring works</Link>
+        </p>
+      </details>
+      <LegacyIndex {...legacy} selected={selected} />
+    </section>
+  );
+}
+
+function LegacyIndex({
+  selected,
+  run,
+  hardware,
+  onFrontier,
+  scores,
+}: LegacyIndexProps & { selected: string | null }) {
   const [choice, choose] = useState<{ from: string | null; value: RankTilt } | null>(null);
   const tilt = choice?.from === selected ? choice.value : parseTilt(selected);
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
   const { breakdown, rankAll, rankRig, count } = scores[tilt];
+  const active = selected === parseTilt(selected);
   return (
-    <details className="card rb-index" open={selected === parseTilt(selected)}>
+    <details className="mt-3 border-t border-line pt-3" open={active}>
       <summary className="cursor-pointer font-semibold">
-        ReceiptIndex v0.3 · {preset}{" "}
-        {breakdown ? "· " + Number(breakdown.total.toFixed(2)) + " / 100" : "· Unavailable"}
+        Previous scores · ReceiptIndex v0.3
+        {active && (
+          <> · {preset} · {breakdown ? Number(breakdown.total.toFixed(2)) + " / 100" : "Unavailable"}</>
+        )}
       </summary>
       <p className="mt-3 text-sm">
         This score combines tool quality, output speed, capacity and wait time. The preset changes their
-        weights. It uses the thinking-off grade and ignores the time limit above.
+        weights. It uses the thinking-off grade and ignores the time limit.
       </p>
       <div className="rb rb-row spread mt-3">
         <div className="rb-switch" role="group" aria-label="ReceiptIndex preset">
@@ -69,7 +131,7 @@ export function ReceiptIndex({
             </button>
           ))}
         </div>
-        <Link className="rb-link" href="/standard#ranking">
+        <Link className="rb-link" href="/standard#ranking-v03">
           Formula and assumptions
         </Link>
       </div>
