@@ -1,5 +1,6 @@
 import { modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
 import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
+import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { overallScore } from "./ranking.ts";
 import type { Mode, Run } from "./types";
@@ -36,6 +37,7 @@ export type View = {
   mode: Mode;
   corpus: "draftable" | "adversarial" | "both";
   hw: string;
+  model: string;
   engine: string;
   quant: string;
   fidelity: string;
@@ -66,6 +68,7 @@ export const defaults: View = {
   mode: "no_think",
   corpus: "both",
   hw: "all",
+  model: "",
   engine: "",
   quant: "",
   fidelity: "",
@@ -110,7 +113,44 @@ export const isCyberFrost = (r: Run) =>
   modelBaseFamily(r.model_repo)?.baseModel === "Qwen/Qwen4-35B-A3B";
 export const name = (r: Run) =>
   isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
+// Browsing spans versions. Ranking, grouping and fidelity still use the exact tested model.
+export function modelFamily(r: Run) {
+  const title = name(r);
+  if (/^DeepSeek(?=[\d ._-]|$)/i.test(title)) return "DeepSeek";
+  if (/^Qwen(?=[\d ._-]|$)/i.test(title)) return "Qwen";
+  if (/^(?:Chat)?GLM(?=[\d ._-]|$)/i.test(title)) return "GLM";
+  return title;
+}
+export const matchesModel = (r: Run, model: string) =>
+  !model || modelFamily(r).toLowerCase() === model.toLowerCase();
+
+export function modelOptions(runs: Run[], selected = "") {
+  const labels = new Map<string, string>();
+  for (const family of [...runs.map(modelFamily), selected]) {
+    const key = family.toLowerCase();
+    if (key && !labels.has(key)) labels.set(key, family);
+  }
+  return [...labels.values()].sort();
+}
 export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
+// Keep duplicate recipes distinguishable across the board and Compare, even after filtering.
+export function runVariants(runs: Run[]) {
+  const counts = new Map<string, number>();
+  const key = (r: Run) => name(r) + "/" + r.quant;
+  for (const r of runs) {
+    const recipe = key(r);
+    for (const k of [recipe, recipe + "/" + r.metrics.c1_draftable_toks]) {
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  return (r: Run) => {
+    const recipe = key(r);
+    if (counts.get(recipe) === 1) return r.quant;
+    const speed = r.metrics.c1_draftable_toks;
+    if (speed != null && counts.get(recipe + "/" + speed) === 1) return "1 user · " + speed + " tok/s";
+    return "rev " + r.model_revision.slice(0, 8);
+  };
+}
 export const engineId = (r: Run) =>
   r.software.engine === "other" && /^tensorfold\b/i.test(r.software.engine_version ?? "")
     ? "tensorfold"
@@ -137,8 +177,13 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   };
   const metric = p.get("m") ?? (old && Object.hasOwn(alias, old) ? alias[old] : old) ?? p.get("tilt");
   if (metric && Object.hasOwn(labels, metric)) s.m = metric as Metric;
-  for (const key of ["engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
+  for (const key of ["model", "engine", "fidelity", "quant", "submitter", "spec", "q", "sel", "pins", "ids"] as const)
     s[key] = (p.get(key) || "").slice(0, key === "ids" ? 4000 : key === "pins" ? 320 : 160);
+  if (s.model) {
+    s.model = s.model.trim();
+    const match = s.model && runs.find((r) => matchesModel(r, s.model));
+    if (match) s.model = modelFamily(match);
+  }
   const legacy =
     [
       "family",
@@ -301,6 +346,7 @@ export function reasons(r: Run, s: View) {
   const out: string[] = [];
   const match = (k: string, v: string) => !k || k.split(",").includes(v);
   const h = r.hardware.hardware_class;
+  if (!matchesModel(r, s.model)) out.push("Model filter requires " + s.model);
   if (s.hw !== "all" && !match(s.hw, h) && !match(s.hw, HARDWARE[h].family)) out.push(rig(r));
   for (const [k, v] of [
     [s.engine, engineId(r)],
@@ -332,36 +378,33 @@ export function reasons(r: Run, s: View) {
       out.push(w.length ? waitScope(s) + " · up to " + Math.max(...w) + " ms" : "No repeat waits");
   }
   if (!match(s.ids, r.run_id)) out.push("Outside shared selection");
-  if (s.q.trim()) {
-    const hay = [
-      r.model_repo,
-      modelBaseFamily(r.model_repo)?.label,
-      isCyberFrost(r) ? "Qwen 4 35B Cyberfrost" : "",
-      name(r),
-      ref(r),
-      r.run_id,
-      r.quant,
-      r.model_revision,
-      r.submitter,
-      engine(r),
-      r.software.engine_version,
-      rig(r),
-      h,
-      h.replace("-", " "),
-      h === "spark-2x" ? "dual two sparks 2 sparks 2x" : h === "spark-1x" ? "single 1x" : "",
-    ]
-      .join(" ")
-      .toLowerCase();
-    if (
-      !s.q
-        .trim()
-        .toLowerCase()
-        .split(/\s+/)
-        .every((q) => (/^#\d+$/.test(q) ? ref(r) === q : hay.includes(q)))
-    )
-      out.push("Search mismatch");
-  }
+  if (!matchesSearch(r, s.q)) out.push("Search mismatch");
   return out;
+}
+
+export function matchesSearch(r: Run, search: string) {
+  if (!search.trim()) return true;
+  const h = r.hardware.hardware_class;
+  const hay = [
+    r.model_repo,
+    isCyberFrost(r) ? "Qwen 4 35B Cyberfrost " + modelBaseFamily(r.model_repo)?.label : "",
+    name(r),
+    ref(r),
+    r.run_id,
+    r.quant,
+    r.model_revision,
+    "@" + r.submitter,
+    day(r.submitted_at),
+    r.metrics.c1_draftable_toks,
+    engine(r),
+    r.software.engine_version,
+    rig(r),
+    h,
+    h.replace("-", " "),
+    h === "spark-2x" ? "dual two sparks 2 sparks 2x" : h === "spark-1x" ? "single 1x" : "",
+  ].join(" ").toLowerCase();
+  return search.trim().toLowerCase().split(/\s+/)
+    .every((q) => /^#\d+$/.test(q) ? ref(r) === q : hay.includes(q));
 }
 
 export function board(runs: Run[], s: View) {
@@ -417,7 +460,7 @@ export function board(runs: Run[], s: View) {
     });
   // Grouping and sorting change which rows are drawn, never their comparison pool or ranks.
   const chartRows = rows.filter((r) => score(r) != null);
-  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins };
+  return { pool, excluded, measured, missing, rank, score, all, rows, chartRows, pick, pins, variant: runVariants(runs) };
 }
 export type Result = ReturnType<typeof board>;
 

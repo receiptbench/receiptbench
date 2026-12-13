@@ -5,6 +5,7 @@ import {
   compareHref,
   deadline,
   display,
+  engineId,
   label,
   isCyberFrost,
   low,
@@ -22,6 +23,8 @@ import {
   type Result,
   type View,
 } from "@/lib/board";
+import { day } from "@/lib/format";
+import { engineLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
@@ -50,7 +53,7 @@ function RunLabel({ r, c }: { r: Run; c: Result }) {
       )}
       <span className="rb-run-name">
         <span className="rb-run-label" title={name(r)}>{name(r)}</span>
-        <small>{r.example && "Example · "}Receipt {ref(r)}</small>
+        <small>{r.example && "Example · "}{c.variant(r)} · {ref(r)}</small>
       </span>
       {r === c.pick && <Mark k="tick" size={16} />}
     </span>
@@ -548,6 +551,7 @@ export function Ticket({ s, c, change }: Chart) {
     t = outcomes(r, s),
     all = totals(r, s);
   const warning = all?.warnings;
+  const bySubmitter = s.submitter === r.submitter;
   const pinned = c.pins.includes(r),
     full = c.pins.length === 3 && !pinned;
   const url = detail(r, s);
@@ -571,9 +575,26 @@ export function Ticket({ s, c, change }: Chart) {
             </a>
           </p>
         )}
-        <p>
-          {rig(r)} · {r.quant}
+        <p className="text-balance">
+          {rig(r)} · {engineLabel(engineId(r), r.software.engine_version)} · {r.quant}
         </p>
+        {!r.example && (
+          <p className="rb-row spread">
+            <span>
+              Submitted by{" "}
+              <button
+                className="rb-link"
+                aria-label={"Filter by contributor @" + r.submitter}
+                aria-pressed={bySubmitter}
+                title={bySubmitter ? "Clear contributor filter" : "Filter by this contributor"}
+                onClick={() => change({ submitter: bySubmitter ? "" : r.submitter })}
+              >
+                @{r.submitter}
+              </button>
+            </span>
+            <time dateTime={r.submitted_at}>{day(r.submitted_at)}</time>
+          </p>
+        )}
       </div>
       <div className="rb-total">
         <div className="rb-row spread">
