@@ -38,6 +38,15 @@ The review caught an incorrect preset on receipt navigation, missing wait units,
 
 To reproduce the project checks, run `sfw npm run check` and `node tests/e2e-hostile.mjs` sequentially. The latter uses a temporary directory inside the build output. Run the Python suite with `PYTHONPATH=cli` and `python -B -m unittest discover -s cli/tests` in a noninteractive shell. Browser scans and the independent timing tally were local review checks outside those suites.
 
+## Follow-up review of the comparison and receipt screens
+
+The second review covered the default-open detail table, clearer model names, the per-task time control and the new comparison layout. The site changes in `b0c9dc6` retain the v0.3 scoring formula. See the [ReceiptIndex evaluation note](receiptindex-next.md) for the tradeoffs and proposed complex-work protocol.
+
+- Site checks passed with 30 tests, typecheck and a production build. Lint retained the existing image warning. The simulated Hub test passed.
+- Chromium returned no automated violations or page overflow in 144 page checks and 28 expanded-state checks. WebKit and Firefox each passed 30 layout checks. Inspected the highlighted table in grayscale and tested keyboard and mobile controls.
+- In the #12, #11 and #9 comparison at 10 seconds with thinking off, all three passed 67 shared tasks on time. The exclusive counts were 7, 6 and 1. The paired points analysis identifies which two runs it compares. The export names the scope of the all-task grade and the thinking-off index.
+- At 1,200 CSS pixels in dark mode, the chart and additional measurements on #12 have a 16-pixel gap. The receipt and verification history also have a 16-pixel gap. The metric units fit at 320, 375, 390, 768, 960 and 1,280 CSS pixels.
+
 ## Remaining validation
 
 Automated scans cannot establish accessibility conformance or usability for people with ADHD. Test with screen readers, physical phones and participants who use attention supports. Have participants find the best result at 10 seconds, change to 30 seconds, explain the reversal and return to the prior selection. Observe where they lose their place or need to remember a value across screens.
