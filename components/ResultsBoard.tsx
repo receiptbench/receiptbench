@@ -265,10 +265,18 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
     <div className="rb rb-stack rb-home">
       <div className="rb-row spread rb-intro">
         <div>
-          <h1 tabIndex={-1} ref={intro}>
-            Local AI leaderboard
-          </h1>
-          <RunSource runs={pool} dataset={dataset} />
+          <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1">
+            <h1 className="col-span-full min-[520px]:col-span-1" tabIndex={-1} ref={intro}>
+              Local AI leaderboard
+            </h1>
+            <p className="col-start-1 row-start-2 text-sm text-muted min-[520px]:col-span-full min-[520px]:text-[15px]">
+              Compare speed and accuracy on 109 tool tasks.
+            </p>
+            <Link className="rb-btn primary col-start-2 row-start-2 whitespace-nowrap min-[520px]:row-start-1" href="/submit">
+              Submit your run <Mark k="arrow" size={16} />
+            </Link>
+          </div>
+          <RunSource runs={pool} total={runs.filter(r => !r.example).length} dataset={dataset} />
         </div>
         <div className="rb-row rb-tools">
           <Select
