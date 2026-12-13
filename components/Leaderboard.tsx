@@ -97,7 +97,7 @@ const PRIMARY_SORTS: SortDef[] = [
     field: "overall",
     best: "desc",
     digits: 1,
-    tip: "0-100 additive ReceiptIndex combining Quality, Decode, Concurrency, and Latency & Stability against fixed anchors (Balanced 40/25/20/15, Speed 25/35/25/15, Quality 70/10/10/10). Switch tilt above the table.",
+    tip: "0-100 additive ReceiptIndex combining Quality & Fidelity (Tool-Eval + tier/ΔNLL), Decode, Concurrency, and Latency/32K Context/Stability against fixed anchors (Balanced 40/25/20/15, Speed 25/35/25/15, Quality 70/10/10/10). Switch tilt above the table.",
   },
   {
     key: "c1",
@@ -233,14 +233,14 @@ function readState(): State {
   };
 }
 
-function metricValue(r: Run, def: SortDef, tilt: RankTilt): number | null | undefined {
-  if (def.field === "overall") return overallScore(r, tilt);
+function metricValue(r: Run, def: SortDef, tilt: RankTilt, pool?: Run[]): number | null | undefined {
+  if (def.field === "overall") return overallScore(r, tilt, pool);
   return r.metrics[def.field];
 }
 
 function overallTip(tilt: RankTilt): string {
   const t = RANK_TILTS.find((x) => x.value === tilt) ?? RANK_TILTS[1];
-  return `ReceiptIndex (${t.label}, ${t.splitLabel}): Quality ${t.weights.quality} · Decode ${t.weights.decode} · Concurrency ${t.weights.concurrency} · Latency & Stability ${t.weights.latency} against fixed hardware anchors, with a <70 Tool-Eval quality gate. ${t.summary}`;
+  return `ReceiptIndex (${t.label}, ${t.splitLabel}): Quality & Fidelity ${t.weights.quality} (${t.weights.toolEval} Tool-Eval + ${t.weights.fidelity} Fidelity) · Decode ${t.weights.decode} · Concurrency ${t.weights.concurrency} · Latency, 32K Context & Stability ${t.weights.latency} against fixed anchors, with a <70 Tool-Eval quality gate. ${t.summary}`;
 }
 
 /** URL is the source of truth. history.replaceState only, so nothing remounts and focus stays on the control. */
@@ -735,8 +735,8 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           const ar = isRanked(a.cert_level) ? 0 : 1;
           const br = isRanked(b.cert_level) ? 0 : 1;
           if (ar !== br) return ar - br;
-          const av = metricValue(a, sortDef, state.tilt);
-          const bv = metricValue(b, sortDef, state.tilt);
+          const av = metricValue(a, sortDef, state.tilt, pool);
+          const bv = metricValue(b, sortDef, state.tilt, pool);
           if (av == null && bv == null) return 0;
           if (av == null) return 1;
           if (bv == null) return -1;
@@ -781,34 +781,34 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
   const frontierSet = useMemo(() => (tableRows.length >= 2 ? frontierIds(tableRows) : new Set<string>()), [tableRows]);
   const rankMap = useMemo(() => {
     if (sortDef.field === "overall") {
-      const measured = rankedRows.filter((r) => overallScore(r, state.tilt) !== null);
-      const ranks = rankOverallWithTies(measured, state.tilt);
+      const measured = rankedRows.filter((r) => overallScore(r, state.tilt, pool) !== null);
+      const ranks = rankOverallWithTies(measured, state.tilt, pool);
       return new Map(measured.map((r, i) => [r.run_id, ranks[i]]));
     }
     const field = sortDef.field;
     const measured = rankedRows.filter((r) => typeof r.metrics[field] === "number");
     const ranks = rankWithTies(measured, field);
     return new Map(measured.map((r, i) => [r.run_id, ranks[i]]));
-  }, [rankedRows, sortDef.field, state.tilt]);
+  }, [rankedRows, sortDef.field, state.tilt, pool]);
   // Single best value in every other column (ranked runs only).
   const bestOf = useMemo(() => {
     const out = new Map<SortKey, number | null>();
     for (const def of ALL_SORTS) {
       const vals = rankedRows
-        .map((r) => metricValue(r, def, state.tilt))
+        .map((r) => metricValue(r, def, state.tilt, pool))
         .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
       out.set(def.key, vals.length > 1 ? (def.best === "asc" ? Math.min(...vals) : Math.max(...vals)) : null);
     }
     return out;
-  }, [rankedRows, state.tilt]);
+  }, [rankedRows, state.tilt, pool]);
   const cell = (r: Run, def: SortDef) => {
-    const v = metricValue(r, def, state.tilt);
+    const v = metricValue(r, def, state.tilt, pool);
     const replaySuffix =
       def.key === "replay_32k" && typeof v === "number" && typeof r.metrics.replay_32k_speedup_x === "number"
         ? <span className="ml-1 text-xs text-muted">({num(r.metrics.replay_32k_speedup_x, 0)}x)</span>
         : null;
     const wrap = (inner: React.ReactNode) =>
-      def.key === "overall" ? <IndexScoreCell run={r} tilt={state.tilt}>{inner}</IndexScoreCell> : inner;
+      def.key === "overall" ? <IndexScoreCell run={r} tilt={state.tilt} pool={pool}>{inner}</IndexScoreCell> : inner;
     if (!isRanked(r.cert_level)) return wrap(<><Value v={v} digits={def.digits} />{replaySuffix}</>);
     if (def.key === sortDef.key) {
       const rank = rankMap.get(r.run_id)?.rank;
@@ -845,15 +845,15 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
           return acc === null ? v : Math.max(acc, v);
         }, null);
         const bestOverall = items.reduce<number | null>((acc, r) => {
-          const s = overallScore(r, state.tilt);
+          const s = overallScore(r, state.tilt, pool);
           if (s === null) return acc;
           return acc === null ? s : Math.max(acc, s);
         }, null);
         const rankedItems = items.filter((r) => isRanked(r.cert_level));
         let groupRanks: Map<string, { rank: number; tied: boolean }>;
         if (sortDef.field === "overall") {
-          const measured = rankedItems.filter((r) => overallScore(r, state.tilt) !== null);
-          const rk = rankOverallWithTies(measured, state.tilt);
+          const measured = rankedItems.filter((r) => overallScore(r, state.tilt, pool) !== null);
+          const rk = rankOverallWithTies(measured, state.tilt, pool);
           groupRanks = new Map(measured.map((r, i) => [r.run_id, rk[i]]));
         } else {
           const field = sortDef.field;
@@ -872,7 +872,7 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
         if (ob !== oa) return ob - oa;
         return a.title.localeCompare(b.title);
       });
-  }, [rows, sortDef.field, state.tilt]);
+  }, [rows, sortDef.field, state.tilt, pool]);
 
   const newest = rows.length ? [...rows].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime())[0] : null;
   const rigCounts = useMemo(() => {
@@ -1254,8 +1254,8 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                             </th>
                             <td className="td whitespace-nowrap">{hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)}</td>
                             <td className="td text-right font-mono font-semibold">
-                              <IndexScoreCell run={r} tilt={state.tilt}>
-                                <Value v={overallScore(r, state.tilt)} digits={1} />
+                              <IndexScoreCell run={r} tilt={state.tilt} pool={pool}>
+                                <Value v={overallScore(r, state.tilt, pool)} digits={1} />
                               </IndexScoreCell>
                             </td>
                             <td className="td text-right font-mono"><Value v={r.metrics.c1_draftable_toks} digits={0} /></td>
@@ -1481,13 +1481,13 @@ export function Leaderboard({ runs, submittedCount = 0, datasetBase }: { runs: R
                 <span className="sr-only">: C1 adversarial, C8, 32K Prefill, and 32K Replay</span>
               </button>
               <p className="mt-3 text-sm text-muted">
-                Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. ReceiptIndex scores runs 0-100 across Quality, Decode, Concurrency, and Latency &amp; Stability (<Link href="/standard#ranking" className="prose-link">ranking method</Link>). Ties marked = fall within the runs&apos; repeat noise.
+                Submitters declare the model, hardware, engine and quant. Tool-Eval measures results from the submitted harness reports. ReceiptIndex scores runs 0-100 across Quality &amp; Fidelity, Decode, Concurrency, and Latency, 32K Context &amp; Stability (<Link href="/standard#ranking" className="prose-link">ranking method</Link>). Ties marked = fall within the runs&apos; repeat noise.
               </p>
             </div>
           </>
         )}
       </div>
-      <ReceiptDrawer key={inspected?.run_id} run={inspected} tilt={state.tilt} datasetBase={datasetBase} onClose={() => setInspected(null)} />
+      <ReceiptDrawer key={inspected?.run_id} run={inspected} pool={pool} tilt={state.tilt} datasetBase={datasetBase} onClose={() => setInspected(null)} />
     </div>
   );
 }

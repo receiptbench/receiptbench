@@ -129,13 +129,16 @@ function makeRun(id, metrics, extra = {}) {
     ...good(),
     run_id: id,
     cert_level: extra.cert_level ?? "valid",
+    model_repo: extra.model_repo ?? good().model_repo,
+    quant: extra.quant ?? good().quant,
+    fidelity_tier: extra.fidelity_tier,
     metrics: { ...metrics },
     repeat_values: extra.repeat_values,
     thermal: extra.thermal,
   };
 }
 
-test("ranking: anchor run scores exact 100.0 on every tilt with 40/25/20/15 pillar sum", () => {
+test("ranking: lossless 32K anchor run scores exact 100.0 on every tilt with 40/25/20/15 pillar sum", () => {
   const anchor = makeRun(
     "anchor",
     {
@@ -144,34 +147,48 @@ test("ranking: anchor run scores exact 100.0 on every tilt with 40/25/20/15 pill
       c4_agg_toks: 200,
       c8_agg_toks: 300,
       ttft_ms_p50: 50,
+      prefill_32k_toks: 3000,
+      replay_32k_ttft_ms: 250,
       quality_score: 100,
       error_count: 0,
     },
-    { repeat_values: { c1_draftable_toks: [99.5, 100, 100.5] } },
+    {
+      quant: "BF16",
+      fidelity_tier: "lossless",
+      repeat_values: { c1_draftable_toks: [99.5, 100, 100.5] },
+    },
   );
   for (const tilt of ["speed", "balanced", "quality"]) {
     const b = indexBreakdown(anchor, tilt);
     assert.ok(b, tilt);
     assert.equal(b.gate, 1);
     assert.ok(Math.abs(b.total - 100) < 1e-9, `${tilt} total=${b.total}`);
+    assert.ok(Math.abs(b.toolEval + b.fidelity - b.quality) < 1e-9, tilt);
+    assert.ok(Math.abs(b.ttft + b.context32k + b.stability - b.latency) < 1e-9, tilt);
     assert.ok(Math.abs(b.quality + b.decode + b.concurrency + b.latency - b.total) < 1e-9, tilt);
     assert.ok(Math.abs(overallScore(anchor, tilt) - 100) < 1e-9, tilt);
   }
   const bal = indexBreakdown(anchor, "balanced");
-  assert.deepEqual(bal.weights, { quality: 40, decode: 25, concurrency: 20, latency: 15 });
+  assert.deepEqual(bal.weights, { quality: 40, toolEval: 32, fidelity: 8, decode: 25, concurrency: 20, latency: 15 });
 
-  // Omitting repeat_values gives conservative 70% stability credit (3.5/5 -> 98.5 total)
-  const noRepeats = makeRun("anchor-norep", anchor.metrics);
-  assert.ok(Math.abs(overallScore(noRepeats, "balanced") - 98.5) < 1e-9);
+  // Omitting repeat_values gives conservative 70% stability credit (3.15/4.5 -> 98.65 total)
+  const noRepeats = makeRun("anchor-norep", anchor.metrics, { quant: "BF16", fidelity_tier: "lossless" });
+  assert.ok(Math.abs(overallScore(noRepeats, "balanced") - 98.65) < 1e-9);
 
-  // Thermal slowdown halves stability; request errors zero stability
+  // Thermal slowdown halves stability (4.5 -> 2.25); request errors zero stability
   const throttled = makeRun("anchor-throt", anchor.metrics, {
+    quant: "BF16",
+    fidelity_tier: "lossless",
     repeat_values: anchor.repeat_values,
     thermal: { thermal_slowdown: true, worst_spread_pct: 1.0 },
   });
-  assert.ok(Math.abs(indexBreakdown(throttled, "balanced").stability - 2.5) < 1e-9);
+  assert.ok(Math.abs(indexBreakdown(throttled, "balanced").stability - 2.25) < 1e-9);
 
-  const errored = makeRun("anchor-err", { ...anchor.metrics, error_count: 2 }, { repeat_values: anchor.repeat_values });
+  const errored = makeRun("anchor-err", { ...anchor.metrics, error_count: 2 }, {
+    quant: "BF16",
+    fidelity_tier: "lossless",
+    repeat_values: anchor.repeat_values,
+  });
   assert.equal(indexBreakdown(errored, "balanced").stability, 0);
 });
 
@@ -229,10 +246,73 @@ test("ranking: missing, zero, legacy partial, and hostile metrics never produce 
   // Quality above 100 is clamped to 100.
   const clamped = makeRun(
     "over100",
-    { c1_draftable_toks: 100, c1_adversarial_toks: 80, c4_agg_toks: 200, c8_agg_toks: 300, ttft_ms_p50: 40, quality_score: 150, error_count: 0 },
-    { repeat_values: { c1_draftable_toks: [100, 100, 100] } },
+    {
+      c1_draftable_toks: 100,
+      c1_adversarial_toks: 80,
+      c4_agg_toks: 200,
+      c8_agg_toks: 300,
+      ttft_ms_p50: 40,
+      prefill_32k_toks: 4000,
+      replay_32k_ttft_ms: 100,
+      quality_score: 150,
+      error_count: 0,
+    },
+    { quant: "BF16", fidelity_tier: "lossless", repeat_values: { c1_draftable_toks: [100, 100, 100] } },
   );
   assert.ok(Math.abs(overallScore(clamped, "balanced") - 100) < 1e-9);
+});
+
+test("ranking: fidelity tiers, same-family delta NLL, and 32K prefill/replay score accurately", () => {
+  const baseMetrics = {
+    c1_draftable_toks: 80,
+    c1_adversarial_toks: 60,
+    c4_agg_toks: 150,
+    c8_agg_toks: 200,
+    ttft_ms_p50: 100,
+    quality_score: 88,
+    error_count: 0,
+  };
+  const lossless = makeRun("fid-bf16", baseMetrics, { model_repo: "org/Alpha-70B", quant: "BF16", fidelity_tier: "lossless" });
+  const calibrated = makeRun("fid-fp8", baseMetrics, { model_repo: "org/Alpha-70B-FP8", quant: "FP8", fidelity_tier: "calibrated" });
+  const lossy = makeRun("fid-2b", baseMetrics, { model_repo: "org/Alpha-70B-EXL3", quant: "EAQ-2.16bpw", fidelity_tier: "lossy" });
+
+  // Strict tier ordering at identical throughput and Tool-Eval.
+  assert.ok(overallScore(lossless, "balanced") > overallScore(calibrated, "balanced"));
+  assert.ok(overallScore(calibrated, "balanced") > overallScore(lossy, "balanced"));
+  assert.ok(overallScore(lossless, "quality") - overallScore(lossy, "quality") > overallScore(lossless, "speed") - overallScore(lossy, "speed"));
+
+  // Same-family ΔNLL rewards tight quants and penalizes degraded quants, never cross-model raw NLL.
+  const refNll = makeRun("nll-ref", { ...baseMetrics, fidelity_nll: 1.4 }, { model_repo: "org/Alpha-70B", quant: "BF16", fidelity_tier: "lossless" });
+  const tightQuant = makeRun("nll-tight", { ...baseMetrics, fidelity_nll: 1.403 }, { model_repo: "org/Alpha-70B-FP8", quant: "FP8", fidelity_tier: "calibrated" });
+  const degradedQuant = makeRun("nll-bad", { ...baseMetrics, fidelity_nll: 1.52 }, { model_repo: "org/Alpha-70B-Q4", quant: "Q4_K_M", fidelity_tier: "calibrated" });
+  const otherModel = makeRun("nll-other", { ...baseMetrics, fidelity_nll: 0.7 }, { model_repo: "org/Beta-32B", quant: "BF16", fidelity_tier: "lossless" });
+  const pool = [refNll, tightQuant, degradedQuant, otherModel];
+
+  const bTight = indexBreakdown(tightQuant, "balanced", pool);
+  const bBad = indexBreakdown(degradedQuant, "balanced", pool);
+  assert.ok(bTight.deltaNll !== null && Math.abs(bTight.deltaNll - 0.003) < 1e-6);
+  assert.ok(bBad.deltaNll !== null && Math.abs(bBad.deltaNll - 0.12) < 1e-6);
+  assert.ok(bTight.fidelity > indexBreakdown(calibrated, "balanced", pool).fidelity);
+  assert.ok(bBad.fidelity < indexBreakdown(calibrated, "balanced", pool).fidelity);
+
+  // 32K prefill & warm prefix replay beat conservative unmeasured baseline (35%); uncached 32K falls below it.
+  const cached32k = makeRun("ctx-fast", { ...baseMetrics, prefill_32k_toks: 3200, replay_32k_ttft_ms: 150 });
+  const legacyNo32k = makeRun("ctx-legacy", baseMetrics);
+  const uncached32k = makeRun("ctx-slow", { ...baseMetrics, prefill_32k_toks: 600, replay_32k_ttft_ms: 25000 });
+  assert.ok(indexBreakdown(cached32k, "balanced").context32k > indexBreakdown(legacyNo32k, "balanced").context32k);
+  assert.ok(indexBreakdown(legacyNo32k, "balanced").context32k > indexBreakdown(uncached32k, "balanced").context32k);
+  assert.equal(indexBreakdown(legacyNo32k, "balanced").context32kMeasured, false);
+  assert.equal(indexBreakdown(cached32k, "balanced").context32kMeasured, true);
+
+  // Lossless BF16 toy model with Tool-Eval 30 is still crushed by the <70 quality gate.
+  const toyBf16 = makeRun(
+    "toy-bf16",
+    { c1_draftable_toks: 350, c1_adversarial_toks: 300, c4_agg_toks: 900, c8_agg_toks: 1400, ttft_ms_p50: 15, prefill_32k_toks: 8000, replay_32k_ttft_ms: 50, quality_score: 30 },
+    { quant: "BF16", fidelity_tier: "lossless" },
+  );
+  for (const tilt of ["speed", "balanced", "quality"]) {
+    assert.ok(overallScore(lossy, tilt) > overallScore(toyBf16, tilt), `lossy real run should beat toy-bf16 on ${tilt}`);
+  }
 });
 
 test("ranking: Pareto frontierIds matches Speed vs Tool-Eval non-dominance and respects cert level", () => {

@@ -136,12 +136,12 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
   const ranked = isRanked(run.cert_level);
 
-  const hasOverall = overallScore(run, "balanced") !== null;
+  const hasOverall = overallScore(run, "balanced", pool) !== null;
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
   const overallPool = hasOverall
     ? pool
-        .filter((r) => overallScore(r, "balanced") !== null)
-        .sort((a, b) => overallScore(b, "balanced")! - overallScore(a, "balanced")!)
+        .filter((r) => overallScore(r, "balanced", pool) !== null)
+        .sort((a, b) => overallScore(b, "balanced", pool)! - overallScore(a, "balanced", pool)!)
     : pool
         .filter((r) => typeof r.metrics.c1_draftable_toks === "number")
         .sort((a, b) => b.metrics.c1_draftable_toks! - a.metrics.c1_draftable_toks!);
@@ -149,7 +149,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const rankOf = (rows: Run[]) => {
     const idx = rows.findIndex((r) => r.run_id === run.run_id);
     if (idx < 0) return undefined;
-    return hasOverall ? rankOverallWithTies(rows, "balanced")[idx] : rankWithTies(rows, "c1_draftable_toks")[idx];
+    return hasOverall ? rankOverallWithTies(rows, "balanced", pool)[idx] : rankWithTies(rows, "c1_draftable_toks")[idx];
   };
   const rankAll = rankOf(overallPool);
   const rankRig = rankOf(rig);
@@ -245,9 +245,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       ? `${num(m.replay_32k_ttft_ms, 0)} ms${typeof m.replay_32k_speedup_x === "number" ? ` (${num(m.replay_32k_speedup_x, 1)}x)` : ""}`
       : null;
   const extra: [string, string | null, string][] = [
-    ["ReceiptIndex (Balanced)", num(overallScore(run, "balanced"), 1), "/100"],
-    ["ReceiptIndex (Speed tilt)", num(overallScore(run, "speed"), 1), "/100"],
-    ["ReceiptIndex (Quality tilt)", num(overallScore(run, "quality"), 1), "/100"],
+    ["ReceiptIndex (Balanced)", num(overallScore(run, "balanced", pool), 1), "/100"],
+    ["ReceiptIndex (Speed tilt)", num(overallScore(run, "speed", pool), 1), "/100"],
+    ["ReceiptIndex (Quality tilt)", num(overallScore(run, "quality", pool), 1), "/100"],
     ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
     ["Fidelity tier", `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`, ""],
@@ -368,7 +368,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <section aria-labelledby="index-breakdown">
         <h2 id="index-breakdown" className="sr-only">ReceiptIndex breakdown</h2>
-        <IndexBreakdownCard run={run} tilt="balanced" />
+        <IndexBreakdownCard run={run} tilt="balanced" pool={pool} />
       </section>
 
       <section aria-labelledby="metrics">

@@ -1,4 +1,5 @@
 import { num } from "@/lib/format";
+import { FIDELITY_META } from "@/lib/fidelity";
 import { INDEX_ANCHORS, indexBreakdown, RANK_TILTS, type IndexBreakdown, type RankTilt } from "@/lib/ranking";
 import type { Run } from "@/lib/types";
 
@@ -9,8 +10,12 @@ const PILLAR_COLORS = {
   latency: "bg-violet-500",
 } as const;
 
+function fmtMax(v: number) {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
 export function IndexMiniBar({ b }: { b: IndexBreakdown }) {
-  const title = `Qual ${b.quality.toFixed(1)}/${b.weights.quality} · Dec ${b.decode.toFixed(1)}/${b.weights.decode} · Conc ${b.concurrency.toFixed(1)}/${b.weights.concurrency} · Lat ${b.latency.toFixed(1)}/${b.weights.latency}`;
+  const title = `Qual+Fid ${b.quality.toFixed(1)}/${b.weights.quality} · Dec ${b.decode.toFixed(1)}/${b.weights.decode} · Conc ${b.concurrency.toFixed(1)}/${b.weights.concurrency} · Lat+32K ${b.latency.toFixed(1)}/${b.weights.latency}`;
   return (
     <span
       className="mt-1 flex h-1.5 w-16 overflow-hidden rounded-full bg-line"
@@ -28,15 +33,17 @@ export function IndexMiniBar({ b }: { b: IndexBreakdown }) {
 export function IndexScoreCell({
   run,
   tilt,
+  pool,
   children,
 }: {
   run: Run;
   tilt: RankTilt;
+  pool?: Run[];
   children: React.ReactNode;
 }) {
-  const b = indexBreakdown(run, tilt);
+  const b = indexBreakdown(run, tilt, pool);
   if (!b) return <>{children}</>;
-  const tip = `ReceiptIndex ${b.total.toFixed(1)}/100 (${b.weights.quality}/${b.weights.decode}/${b.weights.concurrency}/${b.weights.latency}): Qual ${b.quality.toFixed(1)} · Dec ${b.decode.toFixed(1)} · Conc ${b.concurrency.toFixed(1)} · Lat/Stab ${b.latency.toFixed(1)}${b.gate < 1 ? ` · Quality gate x${b.gate.toFixed(2)}` : ""}`;
+  const tip = `ReceiptIndex ${b.total.toFixed(1)}/100 (${b.weights.quality}/${b.weights.decode}/${b.weights.concurrency}/${b.weights.latency}): Qual ${b.toolEval.toFixed(1)}+Fid ${b.fidelity.toFixed(1)} · Dec ${b.decode.toFixed(1)} · Conc ${b.concurrency.toFixed(1)} · TTFT ${b.ttft.toFixed(1)}+32K ${b.context32k.toFixed(1)}+Stab ${b.stability.toFixed(1)}${b.gate < 1 ? ` · Quality gate x${b.gate.toFixed(2)}` : ""}`;
   return (
     <span className="inline-flex flex-col items-end" title={tip}>
       <span>{children}</span>
@@ -48,13 +55,15 @@ export function IndexScoreCell({
 export function IndexBreakdownCard({
   run,
   tilt = "balanced",
+  pool,
   compact = false,
 }: {
   run: Run;
   tilt?: RankTilt;
+  pool?: Run[];
   compact?: boolean;
 }) {
-  const b = indexBreakdown(run, tilt);
+  const b = indexBreakdown(run, tilt, pool);
   if (!b) return null;
 
   const tiltDef = RANK_TILTS.find((t) => t.value === tilt) ?? RANK_TILTS[1];
@@ -63,6 +72,7 @@ export function IndexBreakdownCard({
   const offset = circ * (1 - Math.min(1, b.total / 100));
   const cold = run.hardware.start_state === "cold";
   const m = run.metrics;
+  const fidLabel = FIDELITY_META[b.fidelityTier].label;
 
   return (
     <div className="rounded-xl border border-line bg-panel2/60 p-3.5 space-y-3">
@@ -75,6 +85,9 @@ export function IndexBreakdownCard({
             <span className="font-mono text-xs text-muted">{tiltDef.splitLabel}</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="rounded border border-line-strong bg-panel px-1.5 py-0.5 font-mono text-ink">
+              {FIDELITY_META[b.fidelityTier].glyph} {fidLabel}
+            </span>
             {cold ? (
               <span className="rounded border border-line-strong bg-panel px-1.5 py-0.5 font-mono text-emerald-500">
                 Cold start ✓
@@ -116,13 +129,15 @@ export function IndexBreakdownCard({
       <dl className={"grid gap-2 text-xs " + (compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
         <div className="rounded-lg border border-line bg-panel p-2.5 space-y-0.5">
           <dt className="flex items-center justify-between font-semibold text-ink">
-            <span>Quality</span>
+            <span>Quality &amp; Fid</span>
             <span className={"h-2 w-2 rounded-sm " + PILLAR_COLORS.quality} aria-hidden="true" />
           </dt>
           <dd className="font-mono text-sm font-bold text-ink">
             {b.quality.toFixed(1)}<span className="text-xs font-normal text-muted">/{b.weights.quality}</span>
           </dd>
-          <dd className="text-[11px] text-muted">Tool-Eval {num(m.quality_score, 1)}/100</dd>
+          <dd className="text-[11px] text-muted">
+            {b.toolEval.toFixed(1)}/{fmtMax(b.toolEvalMax)} TE + {b.fidelity.toFixed(1)}/{fmtMax(b.fidelityMax)} fid
+          </dd>
         </div>
 
         <div className="rounded-lg border border-line bg-panel p-2.5 space-y-0.5">
@@ -157,24 +172,27 @@ export function IndexBreakdownCard({
 
         <div className="rounded-lg border border-line bg-panel p-2.5 space-y-0.5">
           <dt className="flex items-center justify-between font-semibold text-ink">
-            <span>Lat &amp; Stab</span>
+            <span>Lat &amp; 32K</span>
             <span className={"h-2 w-2 rounded-sm " + PILLAR_COLORS.latency} aria-hidden="true" />
           </dt>
           <dd className="font-mono text-sm font-bold text-ink">
             {b.latency.toFixed(1)}<span className="text-xs font-normal text-muted">/{b.weights.latency}</span>
           </dd>
           <dd className="text-[11px] text-muted">
-            {b.ttft.toFixed(1)}/{Number.isInteger(b.ttftMax) ? b.ttftMax : b.ttftMax.toFixed(1)} TTFT + {b.stability.toFixed(1)}/{Number.isInteger(b.stabilityMax) ? b.stabilityMax : b.stabilityMax.toFixed(1)} stab
+            {b.ttft.toFixed(1)}/{fmtMax(b.ttftMax)} TTFT + {b.context32k.toFixed(1)}/{fmtMax(b.context32kMax)} 32K + {b.stability.toFixed(1)}/{fmtMax(b.stabilityMax)} stab
           </dd>
         </div>
       </dl>
 
       <div className="space-y-0.5 font-mono text-[11px] text-muted">
         <p>
-          Decode: {num(m.c1_draftable_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c1Draft} draft · {num(m.c1_adversarial_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c1Adv} adv
+          Quality: Tool-Eval {num(m.quality_score, 1) ?? "n/a"}/100 · Fidelity {fidLabel} ({Math.round(b.fidelityFactor * 100)}%{b.deltaNll !== null ? `, ΔNLL ${b.deltaNll >= 0 ? "+" : ""}${b.deltaNll.toFixed(4)}` : ""})
         </p>
         <p>
-          Conc: {num(m.c4_agg_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c4} C4 · {num(m.c8_agg_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c8} C8 · Stab: {b.spreadPct !== null ? `${b.spreadPct.toFixed(1)}% spread` : "spread n/a"} · {b.errors} err
+          Decode: {num(m.c1_draftable_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c1Draft} draft · {num(m.c1_adversarial_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c1Adv} adv · Conc: {num(m.c4_agg_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c4} C4 · {num(m.c8_agg_toks, 1) ?? "n/a"}/{INDEX_ANCHORS.c8} C8
+        </p>
+        <p>
+          32K: {b.context32kMeasured ? `${num(m.prefill_32k_toks, 0) ?? "n/a"}/${INDEX_ANCHORS.prefill32kToks} prefill · ${num(m.replay_32k_ttft_ms, 0) ?? "n/a"} ms replay` : "unmeasured (35% base)"} · Stab: {b.spreadPct !== null ? `${b.spreadPct.toFixed(1)}% spread` : "spread n/a"} · {b.errors} err
         </p>
       </div>
     </div>

@@ -23,7 +23,7 @@ type Metric = {
   id: string;
   label: string;
   short: string;
-  get: (r: Run) => number | null | undefined;
+  get: (r: Run, pool?: Run[]) => number | null | undefined;
   digits?: number;
   better: "asc" | "desc";
   unit: string;
@@ -31,7 +31,7 @@ type Metric = {
 };
 
 const METRICS: Metric[] = [
-  { id: "overall", label: "ReceiptIndex (Balanced)", short: "Index", get: (r) => overallScore(r, "balanced"), digits: 1, better: "desc", unit: "" },
+  { id: "overall", label: "ReceiptIndex (Balanced)", short: "Index", get: (r, pool) => overallScore(r, "balanced", pool), digits: 1, better: "desc", unit: "" },
   { id: "c1", label: "C1 decode", short: "C1 tok/s", get: (r) => r.metrics.c1_draftable_toks, better: "desc", unit: "tok/s", hero: true },
   { id: "c1_adv", label: "C1 adversarial", short: "C1 adv", get: (r) => r.metrics.c1_adversarial_toks, better: "desc", unit: "tok/s" },
   { id: "c4", label: "C4 aggregate estimate", short: "C4 tok/s", get: (r) => r.metrics.c4_agg_toks, better: "desc", unit: "tok/s", hero: true },
@@ -53,7 +53,7 @@ function fmtContext(ctx: number | null | undefined) {
   return ctx >= 1024 ? `${Math.round(ctx / 1024)}k (${ctx.toLocaleString("en-US")})` : ctx.toLocaleString("en-US");
 }
 
-function buildMarkdownDiff(a: Run, b: Run) {
+function buildMarkdownDiff(a: Run, b: Run, pool: Run[]) {
   const nameA = `${modelName(a)} (${a.quant})`;
   const nameB = `${modelName(b)} (${b.quant})`;
   const rigA = hardwareLabel(a.hardware.hardware_class, a.hardware.gpus);
@@ -73,8 +73,8 @@ function buildMarkdownDiff(a: Run, b: Run) {
   ];
 
   for (const m of METRICS) {
-    const va = m.get(a);
-    const vb = m.get(b);
+    const va = m.get(a, pool);
+    const vb = m.get(b, pool);
     const d = typeof va === "number" && typeof vb === "number" ? delta(vb, va, m.better) : null;
     const abs = typeof va === "number" && typeof vb === "number" ? vb - va : null;
     const diffStr =
@@ -180,7 +180,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
 
         {a && b ? (
           <CompareActions
-            markdown={buildMarkdownDiff(a, b)}
+            markdown={buildMarkdownDiff(a, b, runs)}
             swapHref={`/compare?a=${encodeURIComponent(b.run_id)}&b=${encodeURIComponent(a.run_id)}`}
           />
         ) : null}
@@ -275,8 +275,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
           {/* 4-Card Head-to-Head Hero Metrics */}
           <section aria-label="Headline metric deltas" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {METRICS.filter((m) => m.hero).map((m) => {
-              const va = m.get(a);
-              const vb = m.get(b);
+              const va = m.get(a, runs);
+              const vb = m.get(b, runs);
               const d = typeof va === "number" && typeof vb === "number" ? delta(vb, va, m.better) : null;
               const max = Math.max(va ?? 0, vb ?? 0, 1);
               const pctA = typeof va === "number" ? Math.max(4, (va / max) * 100) : 0;
@@ -403,8 +403,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                   </td>
                 </tr>
                 {METRICS.map((m) => {
-                  const va = m.get(a);
-                  const vb = m.get(b);
+                  const va = m.get(a, runs);
+                  const vb = m.get(b, runs);
                   const abs = typeof va === "number" && typeof vb === "number" ? vb - va : null;
                   return (
                     <tr key={m.id}>
@@ -446,8 +446,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
               { label: "Context", a: fmtContext(a.context_window), b: fmtContext(b.context_window), d: null },
               { label: "Spec decoding", a: a.software.spec_decoding ?? "none", b: b.software.spec_decoding ?? "none", d: null },
               ...METRICS.map((mm) => {
-                const va = mm.get(a);
-                const vb = mm.get(b);
+                const va = mm.get(a, runs);
+                const vb = mm.get(b, runs);
                 return {
                   label: mm.label,
                   a: fmt(va, mm.digits, mm.unit),

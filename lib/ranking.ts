@@ -1,9 +1,12 @@
-import type { MetricKey, Run } from "./types";
+import { computeDeltaNll, resolveFidelity } from "./fidelity.ts";
+import type { FidelityTier, MetricKey, Run } from "./types";
 
 export type RankTilt = "speed" | "balanced" | "quality";
 
 export type IndexWeights = {
   quality: number;
+  toolEval: number;
+  fidelity: number;
   decode: number;
   concurrency: number;
   latency: number;
@@ -15,6 +18,13 @@ export type IndexBreakdown = {
   gate: number;
   weights: IndexWeights;
   quality: number;
+  toolEval: number;
+  toolEvalMax: number;
+  fidelity: number;
+  fidelityMax: number;
+  fidelityTier: FidelityTier;
+  fidelityFactor: number;
+  deltaNll: number | null;
   decode: number;
   decodeDraft: number;
   decodeDraftMax: number;
@@ -28,6 +38,9 @@ export type IndexBreakdown = {
   latency: number;
   ttft: number;
   ttftMax: number;
+  context32k: number;
+  context32kMax: number;
+  context32kMeasured: boolean;
   stability: number;
   stabilityMax: number;
   spreadPct: number | null;
@@ -41,6 +54,12 @@ export const TTFT_HALF_MS = 500;
 export const SPEED_REF_TOKS = 100;
 export const MIN_QUALITY_OPTIONS = [70, 80, 85] as const;
 
+export const FIDELITY_TIER_FACTOR: Record<FidelityTier, number> = {
+  lossless: 1.0,
+  calibrated: 0.8,
+  lossy: 0.45,
+};
+
 export const INDEX_ANCHORS = {
   c1Draft: 100,
   c1Adv: 80,
@@ -48,6 +67,15 @@ export const INDEX_ANCHORS = {
   c8: 300,
   ttftFreeMs: 50,
   ttftHalfMs: TTFT_HALF_MS,
+  prefill32kToks: 3000,
+  replay32kFreeMs: 250,
+  replay32kHalfMs: 1500,
+  context32kMissingFactor: 0.35,
+  nllBonusMax: 0.1,
+  nllBonusFullDelta: 0.005,
+  nllPenaltyStartDelta: 0.03,
+  nllPenaltyMax: 0.25,
+  nllFactorFloor: 0.15,
   spreadFreePct: 3,
   spreadZeroPct: 10,
   qualityGate: 70,
@@ -67,31 +95,31 @@ export const RANK_TILTS: {
     value: "speed",
     label: "Speed",
     short: "Speed",
-    weights: { quality: 25, decode: 35, concurrency: 25, latency: 15 },
+    weights: { quality: 25, toolEval: 20, fidelity: 5, decode: 35, concurrency: 25, latency: 15 },
     splitLabel: "25/35/25/15",
     alpha: 0.6,
     qualityExponent: QUALITY_EXPONENT,
-    summary: "Throughput and concurrency lead (60 pts combined); <70 Tool-Eval quality gate still blocks low-accuracy speed hacks.",
+    summary: "Throughput and concurrency lead (60 pts combined); Tool-Eval + Fidelity (25) and the <70 quality gate still block low-accuracy speed hacks.",
   },
   {
     value: "balanced",
     label: "Balanced",
     short: "Balanced",
-    weights: { quality: 40, decode: 25, concurrency: 20, latency: 15 },
+    weights: { quality: 40, toolEval: 32, fidelity: 8, decode: 25, concurrency: 20, latency: 15 },
     splitLabel: "40/25/20/15",
     alpha: 0.45,
     qualityExponent: QUALITY_EXPONENT,
-    summary: "Default 100-point ReceiptIndex: Quality (40), Decode (25), Concurrency (20), and Latency & Stability (15).",
+    summary: "Default 100-point ReceiptIndex: Quality & Fidelity (32 Tool-Eval + 8 Fidelity), Decode (25), Concurrency (20), and Latency, 32K Context & Stability (15).",
   },
   {
     value: "quality",
     label: "Quality",
     short: "Quality",
-    weights: { quality: 70, decode: 10, concurrency: 10, latency: 10 },
+    weights: { quality: 70, toolEval: 60, fidelity: 10, decode: 10, concurrency: 10, latency: 10 },
     splitLabel: "70/10/10/10",
     alpha: 0.2,
     qualityExponent: 4,
-    summary: "Tool-Eval accuracy dominates (70 pts with ^4 separation) so higher-accuracy setups outrank faster lower-accuracy models while crawl speeds stay behind.",
+    summary: "Tool-Eval (^4 curve, 60 pts) and Fidelity (10 pts) dominate so higher-accuracy, higher-precision setups outrank faster lossy quants while crawl speeds stay behind.",
   },
 ];
 
@@ -174,16 +202,27 @@ function worstSpreadPct(run: Run): number | null {
 }
 
 /**
- * Additive 0-100 ReceiptIndex breakdown with fixed hardware anchors and a <70 Tool-Eval quality gate.
+ * Additive 0-100 ReceiptIndex breakdown with fixed anchors and a <70 Tool-Eval quality gate.
  *
- * Balanced (default): Quality 40 · Decode 25 (15 C1 draft + 10 C1 adv) · Concurrency 20 (10 C4 + 10 C8) · Latency & Stability 15 (10 TTFT + 5 stability).
- * Quality tilt: 70 / 10 / 10 / 10 (with ^4 quality curve).
- * Speed tilt: 25 / 35 / 25 / 15.
+ * Balanced (default):
+ *   Quality & Fidelity 40 (32 Tool-Eval + 8 Fidelity)
+ *   Decode 25 (15 C1 draft + 10 C1 adv)
+ *   Concurrency 20 (10 C4 + 10 C8)
+ *   Latency, 32K Context & Stability 15 (6 TTFT + 4.5 32K prefill/replay + 4.5 stability)
  *
- * Fixed anchors (C1=100, C1_adv=80, C4=200, C8=300, TTFT<=50ms, spread<=3%, 0 errors, 0 throttle)
- * keep scores comparable across models and rigs without shifting when new hardware is submitted.
+ * Quality tilt: 70 (60 Tool-Eval ^4 + 10 Fidelity) / 10 / 10 / 10 (4 TTFT + 3 32K + 3 stab).
+ * Speed tilt:   25 (20 Tool-Eval + 5 Fidelity) / 35 / 25 / 15 (6 TTFT + 4.5 32K + 4.5 stab).
+ *
+ * Fidelity uses the run's precision tier (Lossless 1.00, Calibrated 0.80, Lossy 0.45) plus
+ * an optional same-family ΔNLL adjustment when prompt logprobs are recorded (raw NLL is never
+ * compared across different model families). Legacy pre-v0.3 runs without 32K measurements
+ * receive conservative 35% partial credit on the 32K Context sub-score.
  */
-export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBreakdown | null {
+export function indexBreakdown(
+  run: Run,
+  tilt: RankTilt = "balanced",
+  pool?: Run[],
+): IndexBreakdown | null {
   const m = run.metrics;
   const qRaw = pos(m.quality_score);
   if (qRaw === null) return null;
@@ -198,9 +237,34 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
   const q = Math.min(qRaw, 100);
   const gate = q >= INDEX_ANCHORS.qualityGate ? 1 : Math.pow(q / INDEX_ANCHORS.qualityGate, 2);
 
-  // 1. Quality (linear on Speed/Balanced; ^4 separation on Quality tilt so Q=91 beats faster Q=84)
+  // 1. Quality & Fidelity (Tool-Eval + Fidelity tier & optional same-family ΔNLL)
   const qNorm = tilt === "quality" ? Math.pow(q / 100, 4) : q / 100;
-  const quality = w.quality * qNorm;
+  const toolEvalMax = w.toolEval;
+  const fidelityMax = w.fidelity;
+  const toolEval = toolEvalMax * qNorm;
+
+  const fidelityTier = resolveFidelity(run).tier;
+  const baseFidelity = FIDELITY_TIER_FACTOR[fidelityTier];
+  const hasNll = typeof m.fidelity_nll === "number" && Number.isFinite(m.fidelity_nll);
+  let deltaNll: number | null = null;
+  let fidelityFactor = baseFidelity;
+  if (hasNll) {
+    const info = pool && pool.length > 0 ? computeDeltaNll(run, pool) : { isRef: true, delta: 0, nll: m.fidelity_nll as number, refRunId: run.run_id };
+    const d = info ? info.delta : 0;
+    deltaNll = d;
+    let nllAdj = 0;
+    if (d <= INDEX_ANCHORS.nllBonusFullDelta) {
+      nllAdj = INDEX_ANCHORS.nllBonusMax;
+    } else if (d <= INDEX_ANCHORS.nllPenaltyStartDelta) {
+      const span = INDEX_ANCHORS.nllPenaltyStartDelta - INDEX_ANCHORS.nllBonusFullDelta;
+      nllAdj = INDEX_ANCHORS.nllBonusMax * (1 - (d - INDEX_ANCHORS.nllBonusFullDelta) / span);
+    } else {
+      nllAdj = -Math.min(INDEX_ANCHORS.nllPenaltyMax, (d - INDEX_ANCHORS.nllPenaltyStartDelta) * 2.5);
+    }
+    fidelityFactor = Math.min(1, Math.max(INDEX_ANCHORS.nllFactorFloor, baseFidelity + nllAdj));
+  }
+  const fidelity = fidelityMax * fidelityFactor * gate;
+  const quality = toolEval + fidelity;
 
   // 2. Decode (60% C1 draft / 100, 40% C1 adv / 80; legacy fallback if only one is recorded)
   let decodeDraftMax = w.decode * 0.6;
@@ -230,9 +294,10 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
   const c8Pts = c8 !== null ? c8Max * Math.min(1, c8 / INDEX_ANCHORS.c8) * gate : 0;
   const concurrency = c4Pts + c8Pts;
 
-  // 4. Latency & Stability (2/3 TTFT + 1/3 stability -> 10 TTFT + 5 stability when w.latency = 15)
-  const ttftMax = (w.latency * 2) / 3;
-  const stabilityMax = w.latency - ttftMax;
+  // 4. Latency, 32K Context & Stability (40% TTFT + 30% 32K prefill/replay + 30% stability)
+  const ttftMax = w.latency * 0.4;
+  const context32kMax = w.latency * 0.3;
+  const stabilityMax = w.latency - ttftMax - context32kMax;
   const ttftRaw = typeof m.ttft_ms_p50 === "number" && Number.isFinite(m.ttft_ms_p50) && m.ttft_ms_p50 >= 0 ? m.ttft_ms_p50 : null;
   const ttftFactor =
     ttftRaw === null
@@ -241,6 +306,32 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
         ? 1
         : 1 / (1 + (ttftRaw - INDEX_ANCHORS.ttftFreeMs) / INDEX_ANCHORS.ttftHalfMs);
   const ttft = ttftMax * ttftFactor * gate;
+
+  const p32 = pos(m.prefill_32k_toks);
+  const r32 =
+    typeof m.replay_32k_ttft_ms === "number" && Number.isFinite(m.replay_32k_ttft_ms) && m.replay_32k_ttft_ms >= 0
+      ? m.replay_32k_ttft_ms
+      : null;
+  const p32Factor = p32 !== null ? Math.min(1, p32 / INDEX_ANCHORS.prefill32kToks) : null;
+  const r32Factor =
+    r32 !== null
+      ? r32 <= INDEX_ANCHORS.replay32kFreeMs
+        ? 1
+        : 1 / (1 + (r32 - INDEX_ANCHORS.replay32kFreeMs) / INDEX_ANCHORS.replay32kHalfMs)
+      : null;
+  let context32kFactor: number;
+  let context32kMeasured = true;
+  if (p32Factor !== null && r32Factor !== null) {
+    context32kFactor = 0.5 * p32Factor + 0.5 * r32Factor;
+  } else if (p32Factor !== null) {
+    context32kFactor = p32Factor;
+  } else if (r32Factor !== null) {
+    context32kFactor = r32Factor;
+  } else {
+    context32kFactor = INDEX_ANCHORS.context32kMissingFactor;
+    context32kMeasured = false;
+  }
+  const context32k = context32kMax * context32kFactor * gate;
 
   const spreadPct = worstSpreadPct(run);
   const spreadFactor =
@@ -254,7 +345,7 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
   const throttled = run.thermal?.thermal_slowdown === true;
   const throtFactor = throttled ? 0.5 : 1;
   const stability = stabilityMax * spreadFactor * errFactor * throtFactor;
-  const latency = ttft + stability;
+  const latency = ttft + context32k + stability;
 
   const total = quality + decode + concurrency + latency;
   if (!Number.isFinite(total)) return null;
@@ -265,6 +356,13 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
     gate,
     weights: w,
     quality,
+    toolEval,
+    toolEvalMax,
+    fidelity,
+    fidelityMax,
+    fidelityTier,
+    fidelityFactor,
+    deltaNll,
     decode,
     decodeDraft,
     decodeDraftMax,
@@ -278,6 +376,9 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
     latency,
     ttft,
     ttftMax,
+    context32k,
+    context32kMax,
+    context32kMeasured,
     stability,
     stabilityMax,
     spreadPct,
@@ -287,8 +388,8 @@ export function indexBreakdown(run: Run, tilt: RankTilt = "balanced"): IndexBrea
 }
 
 /** Whole-package 0-100 ReceiptIndex score. Returns null if Tool-Eval or throughput is missing/non-positive. */
-export function overallScore(run: Run, tilt: RankTilt = "balanced"): number | null {
-  return indexBreakdown(run, tilt)?.total ?? null;
+export function overallScore(run: Run, tilt: RankTilt = "balanced", pool?: Run[]): number | null {
+  return indexBreakdown(run, tilt, pool)?.total ?? null;
 }
 
 /**
@@ -319,9 +420,9 @@ export function overallNoise(run: Run, tilt: RankTilt = "balanced"): number {
 }
 
 /** True when two runs' ReceiptIndex scores fall within their propagated repeat noise. */
-export function tiedOverall(a: Run, b: Run, tilt: RankTilt = "balanced"): boolean {
-  const x = overallScore(a, tilt);
-  const y = overallScore(b, tilt);
+export function tiedOverall(a: Run, b: Run, tilt: RankTilt = "balanced", pool?: Run[]): boolean {
+  const x = overallScore(a, tilt, pool);
+  const y = overallScore(b, tilt, pool);
   if (x === null || y === null) return false;
   const top = Math.max(Math.abs(x), Math.abs(y));
   if (top === 0) return true;
@@ -329,11 +430,16 @@ export function tiedOverall(a: Run, b: Run, tilt: RankTilt = "balanced"): boolea
 }
 
 /** Competition ranks over rows already sorted by ReceiptIndex. */
-export function rankOverallWithTies(rows: Run[], tilt: RankTilt = "balanced"): { rank: number; tied: boolean }[] {
+export function rankOverallWithTies(
+  rows: Run[],
+  tilt: RankTilt = "balanced",
+  pool?: Run[],
+): { rank: number; tied: boolean }[] {
+  const refPool = pool ?? rows;
   const out: { rank: number; tied: boolean }[] = [];
   let lead = 0;
   rows.forEach((r, i) => {
-    if (i > 0 && tiedOverall(rows[lead], r, tilt)) {
+    if (i > 0 && tiedOverall(rows[lead], r, tilt, refPool)) {
       out.push({ rank: lead + 1, tied: true });
       out[lead] = { rank: lead + 1, tied: true };
     } else {
