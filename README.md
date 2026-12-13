@@ -84,6 +84,17 @@ Before uploading, the CLI prints every file in the bundle and the full text of `
 
 The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for both thinking modes. The results remain self-reported until independently reproduced.
 
+## How ReceiptIndex ranks runs
+
+The default leaderboard ranks runs with an open, additive 0-100 **ReceiptIndex** across four pillars (full formula at [receiptbench.dev/standard#ranking](https://receiptbench.dev/standard#ranking)):
+
+- **Quality & Fidelity (40 pts Balanced · 25 Speed · 70 Quality):** Tool-Eval Hard (32 / 20 / 60 pts, with a `^4` curve on Quality tilt) plus precision Fidelity (8 / 5 / 10 pts: `Lossless` 100%, `Calibrated` 80%, `Lossy` 45%, adjusted up to `+10%` / `-25%` by same-family teacher-forced `ΔNLL` when prompt logprobs are recorded). Raw NLL is never compared across different model families because tokenizers differ. Runs below 70 Tool-Eval trigger a quadratic quality gate on fidelity, speed, TTFT, and 32K context.
+- **Decode (25 Balanced · 35 Speed · 10 Quality):** 60% single-stream C1 draftable (`>= 100 tok/s` anchor) + 40% C1 adversarial (`>= 80 tok/s`).
+- **Concurrency (20 Balanced · 25 Speed · 10 Quality):** 50% C4 aggregate (`>= 200 tok/s`) + 50% C8 aggregate (`>= 300 tok/s`).
+- **Latency, 32K Context & Stability (15 Balanced · 15 Speed · 10 Quality):** 40% short-prompt TTFT p50 (`<= 50 ms`, halves at `+500 ms`), 30% 32K cold prefill (`>= 3,000 tok/s`) and warm 32K prefix-cache replay TTFT (`<= 250 ms`, halves at `+1,500 ms`; legacy pre-v0.3 or `<34K` runs without 32K telemetry receive conservative 35% base credit), and 30% Stability (`<= 3%` repeat spread, 0 request errors, 0 thermal throttling).
+
+Why Fidelity and 32K Replay are scored: higher-precision checkpoints read more memory bytes per decode token (lowering raw tok/s on bandwidth-bound local hardware), and real coding/agent sessions depend heavily on 32K prefix caching. Scoring both prevents aggressive `<4 bpw` lossy quants from beating cleaner checkpoints for free while keeping every raw metric 1-click sortable.
+
 ## How a submission is checked
 
 ```mermaid

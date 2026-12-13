@@ -94,8 +94,8 @@ export function FrontierChart({
             <span className="text-muted">· {hardwareLabel(active.run.hardware.hardware_class)} · {engineLabel(active.run.software.engine, active.run.software.engine_version)} {active.run.quant}</span>
             <span className="font-mono font-semibold text-ink">{num(active.x, 0)} tok/s</span>
             <span className="font-mono text-good">{num(active.y, 1)} pts</span>
-            {overallScore(active.run, tilt) != null ? (
-              <span className="font-mono text-gold">Index {num(overallScore(active.run, tilt), 1)}</span>
+            {overallScore(active.run, tilt, runs) != null ? (
+              <span className="font-mono text-gold">Index {num(overallScore(active.run, tilt, runs), 1)}</span>
             ) : null}
             <Badge level={active.run.cert_level} />
           </div>

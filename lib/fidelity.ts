@@ -97,7 +97,7 @@ export function modelFamilyKey(modelRepo: string): string {
   const tail = (modelRepo.split("/").pop() ?? modelRepo).toLowerCase();
   return tail
     .replace(/[-_](?:1[0-2]\d{2}|0[1-9]\d{2})(?=[-_]|$)/g, "")
-    .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|tensorfold|eaq|mlx).*$/i, "")
+    .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|iq[1-4]|q[2-8]|tensorfold|eaq|mlx).*$/i, "")
     .replace(/[-_]+$/, "");
 }
 
@@ -106,7 +106,7 @@ export function modelFamilyTitle(modelRepo: string): string {
   const tail = modelRepo.split("/").pop() ?? modelRepo;
   const cleaned = tail
     .replace(/[-_](?:1[0-2]\d{2}|0[1-9]\d{2})(?=[-_]|$)/g, "")
-    .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|tensorfold|eaq|mlx).*$/i, "")
+    .replace(/[-_](exl[23]|exlr8|gguf|awq|gptq|nvfp4|mxfp4|mxfp8|fp8|fp16|bf16|int8|int4|iq[1-4]|q[2-8]|tensorfold|eaq|mlx).*$/i, "")
     .replace(/[-_]+$/, "");
   return cleaned || tail;
 }

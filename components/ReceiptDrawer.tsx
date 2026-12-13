@@ -38,11 +38,13 @@ function PaperLeader({ k, v }: { k: string; v: string }) {
 
 export function ReceiptDrawer({
   run,
+  pool,
   tilt = "balanced",
   datasetBase,
   onClose,
 }: {
   run: Run | null;
+  pool?: Run[];
   tilt?: RankTilt;
   datasetBase: string;
   onClose: () => void;
@@ -190,14 +192,14 @@ export function ReceiptDrawer({
 
           {tab === "receipt" ? (
             <div className="mt-4 space-y-4">
-              <IndexBreakdownCard run={run} tilt={tilt} compact />
+              <IndexBreakdownCard run={run} tilt={tilt} pool={pool} compact />
               <div className="paper">
                 <p className="paper-head">
                   RECEIPT #{run.run_id.replace(/[^a-z0-9]/gi, "").slice(0, 8).toUpperCase()} · {day(run.submitted_at).toUpperCase()}
                 </p>
                 <hr className="paper-rule" />
                 <dl className="space-y-1">
-                  <PaperLeader k="Index (bal)" v={overallScore(run, "balanced") != null ? `${num(overallScore(run, "balanced"), 1)} / 100` : "not recorded"} />
+                  <PaperLeader k="Index (bal)" v={overallScore(run, "balanced", pool) != null ? `${num(overallScore(run, "balanced", pool), 1)} / 100` : "not recorded"} />
                   <PaperLeader k="C1 tok/s" v={num(run.metrics.c1_draftable_toks, 1) ?? "not recorded"} />
                   {typeof run.metrics.c1_adversarial_toks === "number" ? (
                     <PaperLeader k="C1 adv tok/s" v={num(run.metrics.c1_adversarial_toks, 1) ?? "not recorded"} />

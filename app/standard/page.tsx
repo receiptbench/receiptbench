@@ -29,14 +29,14 @@ const RANKING_RATIONALE: {
 }[] = [
   {
     title: "Four explicit pillars on a 0-100 scale",
-    formula: "Quality 40 + Decode 25 + Concurrency 20 + Lat & Stab 15",
-    reason: "Every point is transparent and additive. Balanced (default) allocates 40 pts to Tool-Eval Hard, 25 pts to single-stream Decode (15 draftable + 10 adversarial), 20 pts to Concurrency (10 C4 + 10 C8), and 15 pts to Latency & Stability (10 TTFT + 5 repeat spread / error / thermal discipline).",
+    formula: "Quality & Fidelity 40 + Decode 25 + Concurrency 20 + Lat & 32K 15",
+    reason: "Every point is transparent and additive. Balanced (default) allocates 40 pts to Quality & Fidelity (32 Tool-Eval Hard + 8 Fidelity tier / same-family ΔNLL), 25 pts to Decode (15 draftable + 10 adversarial), 20 pts to Concurrency (10 C4 + 10 C8), and 15 pts to Latency, 32K Context & Stability (6 TTFT + 4.5 32K prefill/replay + 4.5 stability).",
     icon: "sliders",
   },
   {
-    title: "Fixed hardware anchors (scores never shift)",
-    formula: `C1=${INDEX_ANCHORS.c1Draft} · C1_adv=${INDEX_ANCHORS.c1Adv} · C4=${INDEX_ANCHORS.c4} · C8=${INDEX_ANCHORS.c8} tok/s`,
-    reason: "Unlike relative min-max leaderboards where a single new rig rewrites everyone else's score, ReceiptIndex normalizes each throughput pillar against fixed anchors. Full marks require >= 100 tok/s C1 draft, >= 80 tok/s C1 adv, >= 200 tok/s C4, >= 300 tok/s C8, <= 50 ms TTFT, <= 3% spread, 0 errors, and 0 throttling.",
+    title: "Fidelity & 32K replay reward real serving quality",
+    formula: "Lossless 100% · Calibrated 80% · Lossy 45% + same-family ΔNLL · 32K prefill/replay",
+    reason: "Higher-precision checkpoints read more memory per token and slow raw decode down, while aggressive <4 bpw quants run faster at higher quantization loss. Scoring Fidelity tier (plus same-family ΔNLL, never raw cross-model NLL) and 32K cold prefill / warm prefix replay ensures cleaner precision and fast multi-turn caches earn credit instead of being penalized.",
     icon: "trending-up",
   },
   {
@@ -356,15 +356,20 @@ export default function Standard() {
           </div>
           <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
             <code>{`gate        = Tool-Eval >= ${INDEX_ANCHORS.qualityGate} ? 1.0 : (Tool-Eval / ${INDEX_ANCHORS.qualityGate})^2
-Quality     = w_Q * (tilt == "quality" ? (Tool-Eval / 100)^4 : Tool-Eval / 100)
-Decode      = w_D * (0.6 * min(1, C1 / ${INDEX_ANCHORS.c1Draft}) + 0.4 * min(1, C1_adv / ${INDEX_ANCHORS.c1Adv})) * gate
-Concurrency = w_C * (0.5 * min(1, C4 / ${INDEX_ANCHORS.c4}) + 0.5 * min(1, C8 / ${INDEX_ANCHORS.c8})) * gate
-TTFT        = (2/3 * w_L) * (TTFT <= ${INDEX_ANCHORS.ttftFreeMs} ? 1 : 1 / (1 + (TTFT - ${INDEX_ANCHORS.ttftFreeMs}) / ${INDEX_ANCHORS.ttftHalfMs})) * gate
-Stability   = (1/3 * w_L) * spread_factor(<= ${INDEX_ANCHORS.spreadFreePct}% -> 1, ${INDEX_ANCHORS.spreadZeroPct}% -> 0) * (errors == 0 ? 1 : 0) * (throttled ? 0.5 : 1)
-Index       = Quality + Decode + Concurrency + TTFT + Stability`}</code>
+ToolEval    = w_TE * (tilt == "quality" ? (Tool-Eval / 100)^4 : Tool-Eval / 100)
+Fidelity    = w_F  * clamp(tier_base + same_family_delta_nll_adj, 0.15, 1.0) * gate
+              where tier_base = Lossless 1.00 | Calibrated 0.80 | Lossy 0.45
+              and ΔNLL adj (same model family only) = +0.10 (<= 0.005) .. 0 (0.03) .. -0.25
+Decode      = w_D  * (0.6 * min(1, C1 / ${INDEX_ANCHORS.c1Draft}) + 0.4 * min(1, C1_adv / ${INDEX_ANCHORS.c1Adv})) * gate
+Concurrency = w_C  * (0.5 * min(1, C4 / ${INDEX_ANCHORS.c4}) + 0.5 * min(1, C8 / ${INDEX_ANCHORS.c8})) * gate
+TTFT        = (0.4 * w_L) * (TTFT <= ${INDEX_ANCHORS.ttftFreeMs} ? 1 : 1 / (1 + (TTFT - ${INDEX_ANCHORS.ttftFreeMs}) / ${INDEX_ANCHORS.ttftHalfMs})) * gate
+Context32K  = (0.3 * w_L) * (0.5 * min(1, Prefill32K / ${INDEX_ANCHORS.prefill32kToks}) + 0.5 * replay_factor(<= ${INDEX_ANCHORS.replay32kFreeMs}ms -> 1, half +${INDEX_ANCHORS.replay32kHalfMs}ms)) * gate
+              (legacy / <34K runs without 32K telemetry receive ${Math.round(INDEX_ANCHORS.context32kMissingFactor * 100)}% base credit)
+Stability   = (0.3 * w_L) * spread_factor(<= ${INDEX_ANCHORS.spreadFreePct}% -> 1, ${INDEX_ANCHORS.spreadZeroPct}% -> 0) * (errors == 0 ? 1 : 0) * (throttled ? 0.5 : 1)
+Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + Stability`}</code>
           </pre>
           <p className="text-xs leading-relaxed text-muted">
-            Balanced (<code className="font-mono text-ink">40/25/20/15</code>) is the default. Speed (<code className="font-mono text-ink">25/35/25/15</code>) puts 60 points on throughput and concurrency; Quality (<code className="font-mono text-ink">70/10/10/10</code> with <code className="font-mono text-ink">(Tool-Eval/100)^4</code>) lets higher-accuracy frontier setups lead cleanly over faster lower-accuracy models. Legacy receipts omitting <code className="font-mono text-ink">C1_adv</code> or <code className="font-mono text-ink">C8</code> re-weight within that pillar, while missing <code className="font-mono text-ink">TTFT</code> or repeat arrays receive conservative partial credit (50% / 70%). Use the <code className="font-mono text-ink">By model</code> view to compare engines serving the same model family cleanly.
+            Balanced (<code className="font-mono text-ink">40/25/20/15</code>, with Quality split <code className="font-mono text-ink">32 Tool-Eval + 8 Fidelity</code>) is the default. Speed (<code className="font-mono text-ink">25/35/25/15</code>, <code className="font-mono text-ink">20 + 5</code>) puts 60 points on throughput and concurrency; Quality (<code className="font-mono text-ink">70/10/10/10</code>, <code className="font-mono text-ink">60 (^4) + 10</code>) lets higher-accuracy, higher-precision frontier setups lead cleanly over faster lossy quants. Raw NLL is <strong>never</strong> compared across different model families because tokenizers differ; only same-family ΔNLL adjusts Fidelity. Legacy receipts omitting <code className="font-mono text-ink">C1_adv</code> or <code className="font-mono text-ink">C8</code> re-weight within that pillar, while missing <code className="font-mono text-ink">TTFT</code>, <code className="font-mono text-ink">32K context</code>, or repeat arrays receive conservative partial credit (50% / 35% / 70%).
           </p>
         </div>
 
@@ -401,10 +406,10 @@ Index       = Quality + Decode + Concurrency + TTFT + Stability`}</code>
               <tr>
                 <td className="py-2.5 pr-3 font-semibold text-ink whitespace-nowrap">
                   <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500 align-middle" aria-hidden="true" />
-                  Quality
+                  Quality &amp; Fidelity
                 </td>
                 <td className="py-2.5 pr-3 text-muted">
-                  Tool-Eval Hard score (100/100 anchor). Linear on Speed/Balanced; <code className="font-mono text-ink">(score/100)^4</code> on Quality tilt. Runs under 70 trigger the quadratic gate on speed &amp; TTFT.
+                  Tool-Eval Hard (32/20/60 pts; <code className="font-mono text-ink">(score/100)^4</code> on Quality tilt) + Fidelity (8/5/10 pts: Lossless 100%, Calibrated 80%, Lossy 45%, adjusted by same-family ΔNLL when measured). Runs under 70 trigger the quadratic gate on fidelity, speed, TTFT, and 32K context.
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono">25</td>
                 <td className="py-2.5 px-2 text-right font-mono font-semibold text-ink">40</td>
@@ -437,10 +442,10 @@ Index       = Quality + Decode + Concurrency + TTFT + Stability`}</code>
               <tr>
                 <td className="py-2.5 pr-3 font-semibold text-ink whitespace-nowrap">
                   <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-violet-500 align-middle" aria-hidden="true" />
-                  Lat &amp; Stab
+                  Lat, 32K &amp; Stab
                 </td>
                 <td className="py-2.5 pr-3 text-muted">
-                  2/3 TTFT p50 (full credit <code className="font-mono text-ink">&lt;={INDEX_ANCHORS.ttftFreeMs} ms</code>, halves at +{INDEX_ANCHORS.ttftHalfMs} ms) + 1/3 Stability (full credit <code className="font-mono text-ink">&lt;={INDEX_ANCHORS.spreadFreePct}%</code> spread, 0 errors, 0 thermal throttle; halved if throttled; 0 on errors).
+                  40% short TTFT p50 (<code className="font-mono text-ink">&lt;={INDEX_ANCHORS.ttftFreeMs} ms</code>, halves at +{INDEX_ANCHORS.ttftHalfMs} ms) + 30% 32K Context (cold prefill <code className="font-mono text-ink">&gt;={INDEX_ANCHORS.prefill32kToks} tok/s</code> &amp; warm replay <code className="font-mono text-ink">&lt;={INDEX_ANCHORS.replay32kFreeMs} ms</code>; 35% base if omitted) + 30% Stability (<code className="font-mono text-ink">&lt;={INDEX_ANCHORS.spreadFreePct}%</code> spread, 0 errors, 0 thermal throttle).
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono">15</td>
                 <td className="py-2.5 px-2 text-right font-mono font-semibold text-ink">15</td>

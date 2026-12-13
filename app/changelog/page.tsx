@@ -10,6 +10,27 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "v0-3-1-index-fidelity-32k",
+    version: "Site · Standard",
+    date: "2026-12-12",
+    title: "ReceiptIndex v0.3: Fidelity tier, same-family ΔNLL, and 32K prefill/replay scoring",
+    scopes: ["site", "standard"],
+    items: [
+      {
+        scope: "standard",
+        text: "Folded precision fidelity into the Quality pillar (32 Tool-Eval + 8 Fidelity on Balanced, 20 + 5 on Speed, 60 + 10 on Quality): Lossless (100%), Calibrated (80%), and Lossy (45%), adjusted only by same-family teacher-forced ΔNLL (never raw NLL across different model families).",
+      },
+      {
+        scope: "standard",
+        text: "Folded 32K cold prefill (>= 3,000 tok/s anchor) and warm 32K prefix-cache replay TTFT (<= 250 ms anchor, halving at +1,500 ms) into the Latency pillar (40% TTFT / 30% 32K Context / 30% Stability), giving legacy pre-v0.3 or <34K receipts conservative 35% base credit.",
+      },
+      {
+        scope: "site",
+        text: "Updated the ReceiptIndex breakdown card, table tooltips, /compare, and /standard#ranking formula & rationale so higher-precision calibrated/lossless runs and working 32K prefix caches earn visible credit instead of losing purely on decode bandwidth.",
+      },
+    ],
+  },
+  {
     id: "v0-2-14-ranking",
     version: "Site · Standard",
     date: "2026-12-11",
