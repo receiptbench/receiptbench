@@ -87,13 +87,22 @@ try {
   try {
     const home = await get("/");
     assert.equal(home.status, 200);
+    assert.ok(home.text.includes("Submit your run"));
+    assert.ok(home.text.includes('href="https://huggingface.co/receiptbench"'));
+    assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
     assert.ok(home.text.includes("model-8B"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
     for (const bad of ["submitted-only", "hidden-one", "wrong-type", "rm -rf", "bad-verif", "DUPLICATE-HIJACK", "XSSNOTE", "COOLINGXSS"]) assert.ok(!home.text.includes(bad), "home must not contain " + bad);
     const runA = await get("/run/" + A);
     assert.equal(runA.status, 200);
+    const receipt = "https://receiptbench.dev/run/" + A;
+    assert.ok(runA.text.includes('rel="canonical" href="' + receipt + '"'));
+    assert.ok(runA.text.includes('property="og:url" content="' + receipt + '"'));
+    assert.ok(runA.text.includes('name="twitter:image" content="' + receipt + '/opengraph-image'));
+    assert.ok(!runA.text.includes("Within the 10% limit"), "summary data cannot establish a pass");
     for (const bad of ["XSSNOTE", "COOLINGXSS", "DUPLICATE-HIJACK", "<img src=x onerror"]) assert.ok(!runA.text.includes(bad), "run page must not contain " + bad);
     const runB = await get("/run/" + B);
     assert.equal(runB.status, 200, "a Submitted run still has a page");
+    assert.ok(!runB.text.includes('rel="canonical"'), "no canonical for unranked data");
     assert.match(runB.text, /noindex/, "a Submitted run page is noindex");
     assert.equal((await get("/run/" + C)).status, 404, "a hidden run has no page");
     const status = await get("/submit");
@@ -113,6 +122,7 @@ try {
     const cmp = await get("/compare?a=" + B + "&b=" + A);
     assert.ok(!cmp.text.includes("submitted-only"), "unranked runs are not offered in compare");
     const sm = await get("/sitemap.xml");
+    assert.ok(sm.text.includes("<loc>https://receiptbench.dev/dual-spark</loc>"));
     assert.ok(sm.text.includes(A) && !sm.text.includes(B) && !sm.text.includes(C), "sitemap lists ranked runs only");
     const ogB = await get("/run/" + B + "/opengraph-image");
     const ogNone = await get("/run/00000000-0000-4000-8000-000000000000/opengraph-image");

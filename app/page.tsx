@@ -7,6 +7,7 @@ import { isRanked } from "@/lib/levels";
 import { datasetUrl } from "@/lib/site";
 
 export const revalidate = 60;
+export const metadata = { alternates: { canonical: "/" } };
 
 export default async function Home() {
   await connection();

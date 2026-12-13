@@ -36,7 +36,17 @@ export const revalidate = 60;
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
   if (!run) return { title: "Run not found", robots: { index: false } };
-  return { title: modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class), robots: run.example || !isRanked(run.cert_level) ? { index: false, follow: true } : undefined };
+  const title = modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class);
+  if (run.example || !isRanked(run.cert_level)) return { title, robots: { index: false, follow: true } };
+  const url = "/run/" + encodeURIComponent(run.run_id);
+  const description = "Benchmark by @" + run.submitter + " · " + run.quant + ". See speed, tool results and signed evidence.";
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { type: "website", siteName: "ReceiptBench", title, description, url },
+    twitter: { card: "summary_large_image", title, description, images: [url + "/opengraph-image"] },
+  };
 }
 
 type Field =
