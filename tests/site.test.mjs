@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
+import { GET as sparkReceipts } from "../app/api/dual-spark/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
 import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
 import {
@@ -554,19 +555,103 @@ test("v0.3 & #39: checkRow accepts valid fidelity, 32K replay, env, and thermal 
   assert.equal(checkRow(badThermal), false);
 });
 
+const sparkRun = (id, changes = {}) => ({
+  ...good(),
+  run_id: id.toString(16).padStart(8, "0") + "-6a4d-4f7b-9c2e-1d5a7b8c9d0e",
+  accepted_at: "2026-12-09T11:00:00Z",
+  cert_level: "valid",
+  model_repo: "org/DeepSeek-V4.1-Flash-1017-EXL3-3bpw",
+  hardware: { hardware_class: "spark-2x" },
+  metrics: { c8_agg_toks: 200 },
+  ...changes,
+});
+
+test("dual Spark reads only the published index and emits only comparison fields", async (t) => {
+  const original = process.env;
+  process.env = { ...original, RECEIPTBENCH_DATASET: "example/preview", RECEIPTBENCH_EXAMPLES: "1" };
+  t.after(() => { process.env = original; });
+  const run = sparkRun(1, {
+    software: { engine: "other", engine_version: "tensorfold", launch_args: ["--private-option"] },
+    metrics: { c8_agg_toks: 210, tool_eval_hard_score: { think: 0 }, error_count: 0 },
+    quant: "EAQ-2.16bpw",
+    repeat_values: { c8_agg_toks: [220, 200, 210] },
+    notes: "omit", bundle_path: "omit", signer_key_id: "omit",
+  });
+  const rejected = [
+    { hidden: true }, { example: true }, { run_id: "test-fixture" }, { cert_level: "submitted" },
+    { hardware: { hardware_class: "spark-1x" } }, { model_repo: "org/DeepSeek-V4.1-Flash-Plus" },
+    { metrics: {} }, { metrics: { c8_agg_toks: 0 } }, { metrics: { c8_agg_toks: -1 } },
+    { metrics: { c8_agg_toks: "200" } }, { accepted_at: null }, { accepted_at: "bad" },
+    { run_id: "bad" }, { submitter: "<b>invalid</b>" },
+  ];
+  const lines = [run, sparkRun(1), ...rejected.map((changes, i) => sparkRun(i + 2, changes))];
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    new Response("bad json\n" + lines.map(r => JSON.stringify(r)).join("\n")));
+  const response = await sparkReceipts();
+  assert.equal(fetch.mock.callCount(), 1);
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, "https://huggingface.co/datasets/receiptbench/results/resolve/main/runs.jsonl");
+  assert.equal(options.credentials, "omit");
+  assert.equal(options.headers, undefined);
+  assert.equal(options.cache, "no-store");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /s-maxage=60/);
+  const { checkedAt, receipts } = await response.json();
+  assert.ok(Number.isFinite(Date.parse(checkedAt)));
+  assert.deepEqual(receipts, [{
+    id: run.run_id, acceptedAt: "2026-12-09T11:00:00.000Z", submitter: "alice",
+    engine: "TensorFold", quant: run.quant, level: "Harness-valid", fidelity: "Lossy (inferred)",
+    draftable: null, adversarial: null, c4: null, c8: 210, range: { min: 200, max: 220, count: 3 },
+    ttft: null, think: 0, noThink: null,
+  }]);
+});
+
+test("dual Spark follows acceptance time, additions, ties and removals without a rebuild", async (t) => {
+  const first = sparkRun(3);
+  const next = sparkRun(2, {
+    submitted_at: "2026-12-08T23:45:00Z", accepted_at: "2026-12-09T06:30:00-05:00",
+    metrics: { c8_agg_toks: 180 }, fidelity_tier: "lossless",
+  });
+  let rows = [first];
+  t.mock.method(globalThis, "fetch", async () => new Response(rows.map(r => JSON.stringify(r)).join("\n")));
+  const read = async () => (await (await sparkReceipts()).json()).receipts;
+  assert.equal((await read())[0].c8, 200);
+  rows.push(next);
+  const latest = await read();
+  assert.deepEqual(latest.map(r => r.c8), [180, 200]);
+  assert.equal(latest[0].fidelity, "Lossless");
+  rows.unshift(sparkRun(1, { accepted_at: "2026-12-09T11:30:00Z" }));
+  assert.deepEqual((await read()).map(r => r.id), [rows[0].run_id, next.run_id, first.run_id]);
+  rows = [{ ...next, hidden: true }, first];
+  assert.deepEqual((await read()).map(r => r.id), [first.run_id]);
+  rows = [{ ...first, cert_level: "submitted" }];
+  assert.deepEqual(await read(), []);
+});
+
+test("dual Spark fails closed on upstream failure and invalid content", async (t) => {
+  let status = 503;
+  t.mock.method(globalThis, "fetch", async () => new Response("unexpected upstream content", { status }));
+  for (status of [503, 200]) {
+    const response = await sparkReceipts();
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { error: "Public receipts unavailable" });
+  }
+});
+
 // Exercise the same self-contained math that runs on /dual-spark and offline.
 function calculator() {
   const html = readFileSync(new URL("../public/dual-spark.html", import.meta.url), "utf8");
   const script = html.match(/<script id="round-model">([\s\S]+?)<\/script>/);
   assert.ok(script);
-  return runInNewContext(script[1] + "\n({ model, defaults, receiptC8 })");
+  return runInNewContext(script[1] + "\n({ model, defaults, gap })");
 }
 
 test("dual Spark reference, bandwidth ceiling and target gaps", () => {
-  const { model, defaults, receiptC8 } = calculator();
+  const { model, defaults, gap } = calculator();
   const result = model(defaults, false);
-  assert.equal(receiptC8, 194.04);
-  assert.deepEqual([230, 280, 300].map((t) => ((t / receiptC8 - 1) * 100).toFixed(1)), ["18.5", "44.3", "54.6"]);
+  assert.deepEqual([230, 280, 300].map(t => gap(t, 194.04)), ["+18.5%", "+44.3%", "+54.6%"]);
+  assert.deepEqual([230, 280, 300].map(t => gap(t, 280)), ["-17.9%", "0.0%", "+7.1%"]);
   assert.equal(result.gb, 56.623104);
   assert.equal(result.speed.toFixed(1), "231.4");
   assert.equal(result.readMs.toFixed(1), "103.7");
