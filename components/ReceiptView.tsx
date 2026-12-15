@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { livePins, outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
@@ -9,7 +9,7 @@ import { ReceiptVersion } from "./RunProofTabs";
 import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 import { isRanked } from "@/lib/levels";
-import { useActiveView } from "./ViewNavigation";
+import { useActiveView, useViewFragment } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { Breakdown, Tags, Limit } from "./RunSummary";
@@ -34,26 +34,13 @@ const states = {
   Failed: ["×", "failed"],
   Ungraded: ["–", "ungraded"],
 };
-function subscribe(notify: () => void) {
-  window.addEventListener("receiptchange", notify);
-  window.addEventListener("hashchange", notify);
-  window.addEventListener("popstate", notify);
-  return () => {
-    window.removeEventListener("receiptchange", notify);
-    window.removeEventListener("hashchange", notify);
-    window.removeEventListener("popstate", notify);
-  };
-}
-const hash = () => location.hash.slice(1);
-const empty = () => "";
-
 export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }) {
   const params = useSearchParams(),
     router = useRouter();
   const s = parseView(new URLSearchParams(params), [r]);
   s.pins = livePins(s.pins, Object.keys(options)).join(",");
   useActiveView(isRanked(r.cert_level) ? "/run/" + r.run_id : null, query(s));
-  const section = useSyncExternalStore(subscribe, hash, empty);
+  const section = useViewFragment();
   const safeSection =
     /^(overview|evidence|setup|warnings|tasks(-(all|failed|passed|partial|late|ungraded|missed|warnings))?)$/.test(
       section,
@@ -306,7 +293,7 @@ export function ReceiptView({
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
   const data = highlights(peers, s)(r);
-  const fragment = useSyncExternalStore(subscribe, hash, empty);
+  const fragment = useViewFragment();
   const filter = /^tasks-(all|failed|passed|partial|late|ungraded|missed|warnings)$/.test(fragment)
     ? fragment.slice(6)
     : "";

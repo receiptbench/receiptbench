@@ -42,6 +42,7 @@ import { RunPicker, column } from "./RunPicker";
 import { detail } from "./BoardCharts";
 import { Share } from "./BoardShare";
 import { CaseList } from "./TaskEvidence";
+import { useViewFragment } from "./ViewNavigation";
 
 const inventory = (r: Run) => {
   const key = hardwareKey(r);
@@ -152,7 +153,7 @@ function ResultsGroup({
               return (
                 <td role="cell" key={r.run_id} data-leading={leading} data-flagged={!!flagged}>
                   {values[i] == null ? (
-                    <span className="rb-small">{setup ? "Not reported" : "Not measured"}</span>
+                    <span className="rb-small">{text[i]}</span>
                   ) : (
                     <>
                       <span className="rb-reading">{text[i]}</span>
@@ -220,6 +221,12 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const duplicate = new Set(rs).size !== rs.length;
   const missing = ids.some((id, i) => id && !selections[i]);
   const ready = !!selections[0] && !!selections[1] && !duplicate && !missing;
+  const fragment = useViewFragment();
+  const section = ["index", "tasks", "scores", "performance", "setup", "evidence"].includes(fragment) ? fragment : "";
+  if (section) s.full = true;
+  useLayoutEffect(() => {
+    if (ready && section) document.getElementById(section)?.scrollIntoView({ block: "start" });
+  }, [ready, section]);
   const headers = useRef<HTMLTableSectionElement>(null);
   const changedSlot = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -239,10 +246,15 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       if (id) p.set(keys[i], id);
     });
     window.history.replaceState(null, "", "/compare?" + p);
+    window.dispatchEvent(new Event("receiptchange"));
   };
   // Label the selected recipes consistently, independent of unselected runs.
-  const recipe = (r: Run) => rs.some(other => other !== r && name(other) === name(r) && other.quant === r.quant)
-    ? r.quant + " · rev " + r.model_revision.slice(0, 8) : r.quant;
+  const recipe = (r: Run) => {
+    const similar = rs.filter(other => other !== r && name(other) === name(r) && other.quant === r.quant);
+    if (!similar.length) return r.quant;
+    const revision = r.model_revision.slice(0, 8);
+    return r.quant + " · " + (similar.some(other => other.model_revision.startsWith(revision)) ? ref(r) : "rev " + revision);
+  };
   const changeRun = (id: string) => {
     if (slot === null) return;
     changedSlot.current = slot;
@@ -265,7 +277,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const setupRows: Row[] = [...parity, ...provenance].map(([title, get]) => {
     const values = rs.map((r) => get(r) || null);
     const text = get === inventory
-      ? rs.map((r, i) => values[i] ? rig(r) : "Custom rig · GPUs unknown")
+      ? rs.map((r, i) => values[i] ? rig(r) : rig(r) + " · Incomplete inventory")
       : values.map((x) => x ?? "Not reported");
     return { title, values, text };
   });
@@ -615,7 +627,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
           : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
         : summary.leaders.map((i) => identify(rs[i])).join(" and ") + " tied for the top result.";
   return (
-    <article className="rb rb-stack rb-home rb-compare" data-summary={!s.full}>
+    <article className="rb rb-stack rb-home rb-compare">
       <div className="rb-row spread rb-intro">
         <div>
           <h1>Compare runs</h1>
@@ -827,7 +839,10 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                             <span className="sr-only">Change run </span>
                             <b>{column(i)}</b>
                             <span className="rb-full-name">{name(r)}</span>
-                            <span className="rb-short-name">{modelFamily(r)}</span>
+                            <span className="rb-short-name">{
+                              rs.some(other => modelFamily(other) === modelFamily(r) && name(other) !== name(r))
+                                ? name(r) : modelFamily(r)
+                            }</span>
                             <Mark k="down" size={15} />
                           </span>
                           <small className="rb-full-name">
@@ -846,7 +861,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                     ))}
                   </tr>
                 </thead>
-                {groups.map((group) => (
+                {(s.full ? groups : groups.slice(0, 1)).map((group) => (
                   <ResultsGroup
                     key={group.id}
                     {...{ group, rs, s, primary }}
@@ -871,7 +886,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               </a>
             </div>
           </section>
-          <section className="rb-stack" id="evidence" aria-label="Task evidence">
+          {s.full && <section className="rb-stack" id="evidence" aria-label="Task evidence">
             {matches && (
               <p>
                 All selected runs passed {matches.common} of {taskCount(s)} tasks in common{" "}
@@ -903,7 +918,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               a single pair of long-prompt waits. These waits cannot establish comprehension.
               Setup differences can affect the entire result.
             </p>
-          </section>
+          </section>}
         </>
       )}
     </article>
