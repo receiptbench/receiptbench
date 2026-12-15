@@ -24,20 +24,22 @@ type Metric = keyof Summary["metrics"];
 function ViewOptions({ s, change }: Controls) {
   return (
     <Pop title="View options" button={<>View options <Mark k="down" size={15} /></>} style="rb-btn result-options">
-      <form method="dialog" className="rb-stack">
+      <form method="dialog" className="rb-stack" onSubmit={e => {
+        const data = new FormData(e.currentTarget);
+        change({ group: data.has("group"), indexVersion: data.get("indexVersion") === "0.4" ? "0.4" : "0.5" });
+      }}>
         <label className="filter-check">
-          <input type="checkbox" name="group" checked={s.group} onChange={e => change({ group: e.target.checked })} />
+          <input type="checkbox" name="group" defaultChecked={s.group} />
           Group by model
         </label>
         <label>Scoring version
-          <select className="rb-input" value={s.indexVersion}
-            onChange={e => change({ indexVersion: e.target.value as View["indexVersion"] })}>
+          <select className="rb-input" name="indexVersion" defaultValue={s.indexVersion}>
             <option value="0.5">v0.5 · Current</option>
             <option value="0.4">v0.4 · Previous</option>
           </select>
         </label>
-        <Link className="rb-link" href={indexMethod(s.indexVersion)}>How v{s.indexVersion} works →</Link>
-        <button className="rb-btn primary">Done</button>
+        <Link className="rb-link" href="/standard#ranking">How scoring works →</Link>
+        <button className="rb-btn primary">Apply view</button>
       </form>
     </Pop>
   );

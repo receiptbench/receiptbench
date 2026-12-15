@@ -130,6 +130,7 @@ export function Pop({
   button,
   style = "rb-btn",
   panel,
+  heading = title,
   subtitle,
   children,
 }: {
@@ -137,6 +138,7 @@ export function Pop({
   button: ReactNode;
   style?: string;
   panel?: string;
+  heading?: string;
   subtitle?: string;
   children: ReactNode;
 }) {
@@ -160,7 +162,7 @@ export function Pop({
       <dialog
         className={panel ? "rb-dialog " + panel : "rb-dialog"}
         ref={dialog}
-        aria-label={title}
+        aria-label={heading}
         onClose={(event) => {
           // Closing a nested manual-copy dialog also dispatches a React close event here.
           if (event.target === event.currentTarget) setShown(false);
@@ -171,7 +173,7 @@ export function Pop({
       >
         <div className="rb-pad rb-stack">
           <div className="rb-row spread">
-            <h2>{title}{subtitle && <small>{subtitle}</small>}</h2>
+            <h2>{heading}{subtitle && <small>{subtitle}</small>}</h2>
             <button
               type="button"
               className="rb-btn"

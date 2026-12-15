@@ -225,6 +225,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   useActiveView("/", query(s));
   const unmeasured = c.rows.length - c.chartRows.length;
   const intro = useRef<HTMLHeadingElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (searchField.current) searchField.current.value = s.q;
+  }, [s.q]);
   const pending = useRef(false);
   useLayoutEffect(() => {
     if (pending.current && document.activeElement === document.body)
@@ -285,7 +289,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           {overview && (
             <form role="search" className="board-search" onSubmit={e => { e.preventDefault(); search(e.currentTarget); }}>
               <button aria-label="Search receipts"><Mark k="search" /></button>
-              <input key={s.q} name="q" type="search" maxLength={160} defaultValue={s.q}
+              <input ref={searchField} name="q" type="search" maxLength={160} defaultValue={s.q}
                 aria-label="Search models, recipes or runs" placeholder="Search models, recipes or runs" />
             </form>
           )}
@@ -321,6 +325,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           </Pop>
           <Pop
             panel="filters-dialog"
+            heading="Filters"
             subtitle={Object.hasOwn(hardwareOptions, s.hw) ? hardwareOptions[s.hw] : s.hw}
             title={filters.length ? "Filters " + filters.length : "Filters"}
             button={
