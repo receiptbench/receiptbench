@@ -854,6 +854,9 @@ test("no-op submissions retain Undo while subsequent compatible sort and selecti
   const once = boardChange(home.next, { sort: "correct" }, home.undo);
   const twice = boardChange(once.next, { reverse: true }, once.undo);
   assert.deepEqual(boardChange(twice.next, twice.undo).next, start);
+  const fallback = boardChange(twice.next, { m: "c1" });
+  assert.deepEqual(fallback.next, start);
+  assert.deepEqual(boardChange(fallback.next, fallback.undo).next, twice.next);
 });
 
 test("explicit workload links take priority over legacy timing shortcuts", () => {
