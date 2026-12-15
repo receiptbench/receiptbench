@@ -534,7 +534,7 @@ async function RunDetails({run}: {run: Run}) {
           </p>
         </div>
         <div className="rb-run-actions sm:justify-self-start lg:col-span-5 lg:justify-self-end">
-          <a className="btn-primary" href={ranked ? "#setup" : "#run-setup"}>
+          <a className="btn-primary" href="#setup">
             <Icon name="terminal" size={16} /> Run locally
           </a>
           <CopyButton text={setupText(run)} label="Copy setup" />
@@ -564,7 +564,7 @@ async function RunDetails({run}: {run: Run}) {
               scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }} /></Suspense>}
           />
         </Suspense>
-      ) : <><p>Unranked receipt · No ReceiptIndex score.</p>{evidence}{setup}</>}
+      ) : <><p>Unranked receipt · No ReceiptIndex score.</p>{evidence}<div id="setup" tabIndex={-1}>{setup}</div></>}
     </article>
   );
 }

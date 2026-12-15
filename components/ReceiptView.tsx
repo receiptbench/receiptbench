@@ -34,17 +34,23 @@ const states = {
   Failed: ["×", "failed"],
   Ungraded: ["–", "ungraded"],
 };
+function useReceiptFragment() {
+  const fragment = useViewFragment();
+  // Older unranked links pointed directly to the form inside the Setup section.
+  return fragment === "run-setup" ? "setup" : fragment;
+}
+
 export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }) {
   const params = useSearchParams(),
     router = useRouter();
   const s = parseView(new URLSearchParams(params), [r]);
   s.pins = livePins(s.pins, Object.keys(options)).join(",");
   useActiveView(isRanked(r.cert_level) ? "/run/" + r.run_id : null, query(s));
-  const section = useViewFragment();
+  const section = useReceiptFragment();
   const safeSection =
     /^(overview|evidence|setup|warnings|tasks(-(all|failed|passed|partial|late|ungraded|missed|warnings))?)$/.test(
       section,
-    ) || (section === "run-setup" && !isRanked(r.cert_level))
+    )
       ? "#" + section
       : "";
 
@@ -293,7 +299,7 @@ export function ReceiptView({
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
   const data = highlights(peers, s)(r);
-  const fragment = useViewFragment();
+  const fragment = useReceiptFragment();
   const filter = /^tasks-(all|failed|passed|partial|late|ungraded|missed|warnings)$/.test(fragment)
     ? fragment.slice(6)
     : "";

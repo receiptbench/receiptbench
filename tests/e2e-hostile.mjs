@@ -109,6 +109,15 @@ try {
     for (const bad of ["XSSNOTE", "COOLINGXSS", "DUPLICATE-HIJACK", "<img src=x onerror"]) assert.ok(!runA.text.includes(bad), "run page must not contain " + bad);
     const runB = await get("/run/" + B);
     assert.equal(runB.status, 200, "a Submitted run still has a page");
+    for (const run of [runA, runB]) {
+      const html = run.text.replace(/<script[\s\S]*?<\/script>/g, "");
+      assert.ok(html.includes('href="#setup"'), "Run locally uses the same link across receipt types");
+      assert.equal(html.match(/\bid="setup"/g)?.length, 1, "exactly one Setup destination");
+      assert.ok(html.includes('id="run-setup"'), "keep the original unranked form anchor");
+      for (const label of ["Copy setup", "Partial setup", "No upload", "Copy command", "Copy agent prompt"]) {
+        assert.ok(html.includes(label), "local setup must include " + label);
+      }
+    }
     assert.ok(!runB.text.includes('rel="canonical"'), "no canonical for unranked data");
     assert.match(runB.text, /noindex/, "a Submitted run page is noindex");
     assert.equal((await get("/run/" + C)).status, 404, "a hidden run has no page");
