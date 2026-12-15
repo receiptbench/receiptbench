@@ -62,6 +62,56 @@ const good = () => ({
 
 test("a well-formed row passes", () => assert.equal(checkRow(good()), true));
 
+test("published model sources are bounded and cannot promote the run's certification", () => {
+  const detected = { status: "detected", release: "2507", base_model: "org/Qwen3-Instruct-2507", evidence: ["local_snapshot", "local_metadata"] };
+  const verified = { ...detected, status: "verified", evidence: ["local_snapshot", "hf_base_model", "hub_verified"] };
+  const unknown = { status: "unknown", release: null, base_model: null, evidence: [] };
+  for (const model_lineage of [
+    unknown, { ...unknown, evidence: ["conflict"] }, verified, detected,
+    { ...verified, release: null, base_model: "org/Model" }, { ...detected, base_model: null, evidence: ["repository"] },
+    { ...detected, release: "v1.0_rc-2", base_model: null, evidence: ["repository"] },
+  ]) {
+    const run = { ...good(), model_lineage };
+    assert.ok(checkRow(run));
+    assert.equal(effectiveLevel(run), "submitted");
+  }
+  for (const model_lineage of [
+    null, false, "verified", [], {}, { ...detected, status: ["verified"] },
+    { ...detected, url: "https://example.org" }, { ...detected, release: undefined },
+    { ...unknown, release: "1214" }, { ...unknown, base_model: "org/model" },
+    { ...verified, evidence: ["repository"] }, { ...verified, evidence: ["revision_record"] },
+    { ...verified, evidence: ["hub_verified"] }, { ...verified, evidence: ["hf_base_model", "hub_verified"] },
+    { ...verified, evidence: [...verified.evidence, "user_confirmed"] }, { ...verified, release: "2508" },
+    { ...verified, base_model: null }, { ...verified, release: null },
+    { ...verified, evidence: ["conflict", "hub_verified"] }, { ...verified, release: null, base_model: null },
+    ...[null, [], ["hub_verified"], ["constructor"], ["__proto__"], ["repository", "repository"],
+      ["https://example.org"], [false], [{}]].map(evidence => ({ ...detected, evidence })),
+    ...["", "<script>", "ab\n", "x".repeat(33), "a b", "v1/2", "A:2", 1017, ["2507"]].map(release => ({ ...detected, release })),
+    ...["https://example.org", "org/../evil", "org/.", "org/..", "org/model?x", "org/.git", "org/name--tag",
+      "org/path.git", "org/hf_123456789012", "org/" + "x".repeat(97), "localhost/model", "box.local/model", "127.0.0.1/model",
+      "org/sk_12345678", "org/model-8B", "org/" + good().run_id, "org/box.ngrok-free.dev", "box.ts.net/model",
+      "org/box.localtunnel.me", "org/AKIA12345678", "org/gho_12345678", []].map(base_model => ({ ...detected, base_model })),
+  ]) assert.equal(checkRow({ ...good(), model_lineage }), false, JSON.stringify(model_lineage));
+  assert.equal(checkRow({ ...good(), model_lineage: verified, model_revision: "0".repeat(40) }), false);
+  assert.equal(checkRow({ ...good(), model_lineage: verified, model_repo: "org/Qwen3-Instruct-2508" }), false);
+});
+
+test("detected releases respect conflicting sources, explicit choices and alias-only fallback", () => {
+  const run = { ...good(), model_repo: "org/DeepSeek-V4.1-Flash-1017-GGUF" };
+  const evidence = ["repository", "local_metadata"];
+  const model_lineage = { status: "detected", release: "1017", base_model: "upstream/DeepSeek-V4.1-Flash-1214", evidence };
+  const accepted = patch => checkRow({ ...run, model_lineage: { ...model_lineage, ...patch } });
+  assert.equal(accepted({}), false, "unresolved conflict with an upstream date");
+  assert.equal(accepted({ release: "1214" }), false, "unresolved conflict with a declared date");
+  assert.equal(accepted({ evidence: [...evidence, "user_confirmed"] }), false, "the chosen base controls the release");
+  assert.ok(accepted({ release: "1214", evidence: [...evidence, "user_confirmed"] }));
+  assert.ok(accepted({ release: "1214", evidence: ["local_metadata"] }), "a server alias is not model evidence");
+  assert.ok(accepted({ release: null, base_model: "org/Undated", evidence: [...evidence, "user_confirmed"] }));
+  assert.ok(accepted({ release: "1017", base_model: null, evidence: ["repository"] }));
+  assert.equal(accepted({ evidence: ["user_confirmed"] }), false);
+  assert.equal(accepted({ base_model: null, evidence: ["local_snapshot"] }), false);
+});
+
 test("copy setup describes the original public rig, never local edits or hidden fields", () => {
   const r = good();
   r.software.launch_args = ["PRIVATE_ARG"];
@@ -1451,11 +1501,62 @@ test("a documented checkpoint label requires the exact repository and full revis
     assert.ok(matchesSearch(r, "DeepSeek pre-1017"));
     assert.equal(matchesSearch(r, "1017"), false);
   }
+  const model_lineage = { status: "verified", release: "pre-1017", base_model: null, evidence: ["revision_record"] };
+  const published = { ...good(), model_repo: run.model_repo, model_revision: run.model_revision, model_lineage };
+  assert.ok(checkRow(published));
+  assert.equal(modelLabel(published).source, modelLabel(run).source);
+  assert.ok(matchesSearch(published, "deepseek pre1017"));
+  assert.equal(matchesSearch(published, "1017"), false);
+  assert.equal(checkRow({ ...published, model_lineage: { ...model_lineage, release: "1017" } }), false);
   for (const diff of [
     { model_repo: run.model_repo.replace("Mia-AiLab", "fork") },
     { model_revision: run.model_revision.slice(0, 8) + "0".repeat(32) },
     { model_revision: run.model_revision.slice(0, 8) },
-  ]) assert.equal(modelLabel({ ...run, ...diff }).release, "");
+  ]) {
+    assert.equal(modelLabel({ ...run, ...diff }).release, "");
+    assert.equal(checkRow({ ...published, ...diff }), false);
+  }
+});
+
+test("inherited releases are searchable without changing model identities, scores or groups", () => {
+  const model_repo = "org/DeepSeek-V4.1-Flash-EXL3";
+  const old = [{ ...timedRun(1), model_repo }, { ...timedRun(2, 12), model_repo }];
+  const rows = old.map((r, i) => ({
+    ...r, model_lineage: { status: "verified", release: i ? "1214" : "1017",
+      base_model: "publisher/DeepSeek-V4.1-Flash-" + (i ? "1214" : "1017"), evidence: ["local_metadata", "hf_base_model", "hub_verified"] },
+  }));
+  assert.equal(runTitle(rows[0]), "DeepSeek-V4.1 Flash 1017");
+  assert.equal(runTitle(rows[1], modelFamily(rows[1])), "DeepSeek 1214");
+  assert.ok(matchesSearch(rows[0], "publisher 1017"));
+  assert.ok(!matchesSearch(rows[1], "publisher 1017"));
+  for (const indexVersion of ["0.5", "0.6"]) {
+    const view = { ...defaults, group: true, indexVersion };
+    const snapshot = runs => {
+      const result = board(runs, view);
+      return result.sections.map(g => [g.title, g.items.map(r => [r.run_id, result.score(r), result.rank(r)])]);
+    };
+    assert.deepEqual(snapshot(rows), snapshot(old));
+  }
+});
+
+test("embedded versions appear once and unknown lineage overrides legacy inference", () => {
+  for (const [model_repo, release] of [
+    ["org/Qwen3-30B-Thinking-2507-FP8", "2507"], ["org/Llama-3.1-70B", "3.1"],
+    ["org/DeepSeek-V4.1-Flash", "V4.1"], ["org/Qwen3.5-7B", "3.5"], ["org/Phi-3.10-FP8", "3.1"],
+  ]) {
+    const run = { ...good(), model_repo, model_lineage: { status: "detected", release, base_model: null, evidence: ["repository"] } };
+    if (model_repo.includes("3.10")) assert.equal(runTitle(run), "Phi-3.10 3.1");
+    else assert.equal(runTitle(run).split(release).length, 2);
+  }
+  const model_repo = "org/DeepSeek-V4.1-Flash-1017-EXL3";
+  const model_lineage = { status: "unknown", release: null, base_model: null, evidence: ["conflict"] };
+  assert.equal(modelLabel({ ...good(), model_repo, model_lineage }).release, "");
+  assert.equal(modelLabel({ ...good(), model_repo }).release, "1017");
+  const conflict = { ...good(), model_repo: "org/Qwen3-Thinking-2507-FP8", model_lineage };
+  assert.equal(runTitle(conflict), "Qwen3-Thinking");
+  const chosen = { status: "detected", release: "2508", base_model: "upstream/Qwen3-Thinking-2508",
+    evidence: ["repository", "local_metadata", "user_confirmed"] };
+  assert.equal(runTitle({ ...conflict, model_lineage: chosen }), "Qwen3-Thinking 2508");
 });
 
 test("known month and day suffixes remain visible once, with unchanged model keys", () => {

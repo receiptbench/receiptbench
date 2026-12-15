@@ -2,7 +2,7 @@ import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.t
 import { HARDWARE, engineLabel, hardwareKey, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
-import { validRunId } from "./rowcheck.ts";
+import { repositoryDate, revisionRecord, validRunId } from "./rowcheck.ts";
 import { overallScore } from "./ranking.ts";
 import { CURRENT_INDEX, INDEX_MAX, indexMethod, isIndexVersion, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
@@ -125,42 +125,47 @@ export const isCyberFrost = (r: Run) =>
 export const name = (r: Run) =>
   isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
 
+// Keep versions already in the name (Llama-3.1, DeepSeek-V4.1, Qwen3.5) in place.
+function includesRelease(title: string, release: string) {
+  const tokens = (s: string) => "-" + s.toLowerCase().replace(/([a-z])(?=\d)/g, "$1-").replace(/[_\s]+/g, "-") + "-";
+  return tokens(title).includes(tokens(release));
+}
+
 // A release describes the declared checkpoint. Never infer it from a server
 // alias, a contributor's free text, a short hash or the date of a run.
 export function modelLabel(r: Run): { title: string; release: string; source?: string } {
   const title = name(r);
-  if (r.model_repo === "Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw" &&
-      r.model_revision === "c5534b90602b4090980a1c3ded1eb3b4d99a38d5") {
-    return {
-      title,
-      release: "pre-1017",
-      source: "https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe/blob/5cce55e0343b7c7ca2e0a6be74894d69cfee4284/README.md#L75-L88",
-    };
-  }
-
-  // These instruct/thinking releases use YYMM. Move the existing suffix
-  // into the badge, leaving the canonical title and model key alone.
+  const record = revisionRecord(r.model_repo, r.model_revision);
+  // Keep the canonical model key intact. Move known YYMM suffixes out of the display name.
   const month = /^(?:Qwen\d|Mistral[-_]).*[-_](?:Instruct|Thinking)[-_](2\d(?:0[1-9]|1[0-2]))$/i.exec(title);
+  if (r.model_lineage) {
+    // Explicitly unknown/conflicting evidence must never fall through to a legacy guess.
+    const release = r.model_lineage.release ?? "";
+    if (month) return { title: title.slice(0, -5), release };
+    if (!release) return { title, release };
+    if (record?.release === release) return { title, ...record };
+    if (/^\d{4}$/.test(release) && /[-_]\d{4}$/.test(title) && title.endsWith(release)) {
+      return { title: title.slice(0, -5), release };
+    }
+    return { title, release: includesRelease(title, release) ? "" : release };
+  }
+  if (record) return { title, ...record };
+
   if (month) return { title: title.slice(0, -5), release: month[1] };
 
-  // The family normalizer already removes MMDD. Only recover a date at a
-  // known model boundary, before serving/quantization details.
-  const repo = r.model_repo.split("/").pop() ?? "";
-  const tag = /^(?:DeepSeek[-_][VR]|GLM[-_])\d+(?:\.\d+)*(?:[-_](?:Flash|Pro|\d+B))?[-_](\d{2})(\d{2})(?=[-_]|$)/i.exec(repo);
-  if (!tag || /^[-_](?:ctx|context|tokens?)(?:[-_]|$)/i.test(repo.slice(tag[0].length))) {
-    return { title, release: "" };
-  }
-  const days = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  const day = Number(tag[2]);
-  const release = day > 0 && day <= days[Number(tag[1])] ? tag[1] + tag[2] : "";
-  return { title, release };
+  // Legacy MMDD tags were removed by the family normalizer.
+  const release = repositoryDate(r.model_repo);
+  return { title, release: release && !includesRelease(title, release) ? release : "" };
 }
 
 // Display only. Keep name() stable for grouping, recipe matching and sorting.
 export function runTitle(r: Run, shortTitle?: string) {
   const { title, release } = modelLabel(r);
-  const base = shortTitle && shortTitle !== name(r) ? shortTitle : title;
-  return release ? base + " " + release : base;
+  if (shortTitle && shortTitle !== name(r)) {
+    const tag = r.model_lineage?.release ?? release;
+    return tag && !includesRelease(shortTitle, tag) ? shortTitle + " " + tag : shortTitle;
+  }
+  return release ? title + " " + release : title;
 }
 
 // Browsing spans versions. Ranking, grouping and fidelity still use the exact tested model.
@@ -490,8 +495,11 @@ export function reasons(r: Run, s: View) {
 export function matchesSearch(r: Run, search: string) {
   if (!search.trim()) return true;
   const h = r.hardware.hardware_class;
+  const release = r.model_lineage?.release?.toLowerCase();
   const hay = [
     r.model_repo,
+    r.model_lineage?.base_model,
+    release,
     isCyberFrost(r) ? "Qwen 4 35B Cyberfrost " + modelBaseFamily(r.model_repo)?.label : "",
     name(r),
     ref(r),
@@ -511,6 +519,7 @@ export function matchesSearch(r: Run, search: string) {
   return search.trim().toLowerCase().split(/\s+/)
     .every((q) => {
       if (/^#\d+$/.test(q)) return ref(r) === q;
+      if (q === "1017" && release === "pre-1017") return false;
       if (q === "pre-1017" || q === "pre1017") return modelLabel(r).release === "pre-1017" || hay.includes(q);
       return hay.includes(q);
     });

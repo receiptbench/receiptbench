@@ -141,7 +141,7 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
                         {s.group ? (
                           <span className="whitespace-normal! [overflow-wrap:anywhere]">{runTitle(r, r.quant)}</span>
                         ) : (
-                          <span>{isCyberFrost(r) ? "Qwen4 35B" : runTitle(r)}</span>
+                          <span>{runTitle(r, isCyberFrost(r) ? "Qwen4 35B" : undefined)}</span>
                         )}
                       </button>
                       <small>

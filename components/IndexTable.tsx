@@ -283,7 +283,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           {r.example && "Example · "}
                           {s.group ? r.quant : model}
                           {release && (
-                            <span className="result-release" title={source
+                            <span className="result-release" title={source || r.model_lineage
                               ? "Declared checkpoint " + r.model_revision.slice(0, 8) + " · See source in receipt evidence"
                               : "Model release from " + r.model_repo}>
                               <span className="sr-only"> Release </span>{release}

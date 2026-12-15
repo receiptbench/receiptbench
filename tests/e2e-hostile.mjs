@@ -19,15 +19,23 @@ const work = fs.mkdtempSync(path.join(scratch, "rb-e2e-"));
 const A = "3f2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
 const B = "4a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
 const C = "5a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
+const D = "9a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
+const spoofed = "aa2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e";
 const base = (id, extra = {}) => ({
   run_id: id, submitter: "alice", submitted_at: "2026-12-09T10:00:00+00:00", model_repo: "org/model-8B", model_revision: "a".repeat(40), quant: "FP8",
   cert_level: "valid", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"] }, software: { engine: "vllm", engine_version: "0.11", spec_decoding: "none", launch_args: [] },
   metrics: { c1_draftable_toks: 100, c4_agg_toks: 300, ttft_ms_p50: 120, quality_score: 70, repeats: 3, error_count: 0 }, ...extra,
 });
 const rows = [
-  base(A, { pr: 1, model_repo: "org/DeepSeek-V4.1-Flash-1017-EXL3", notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
-  base(B, { pr: 2, cert_level: "submitted", model_repo: "org/submitted-only" }),
+  base(A, { pr: 1, model_repo: "org/DeepSeek-V4.1-Flash-EXL3",
+    model_lineage: { status: "verified", release: "1017", base_model: "upstream/DeepSeek-V4.1-Flash-1017", evidence: ["local_snapshot", "hf_base_model", "hub_verified"] },
+    notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
+  base(B, { pr: 2, cert_level: "submitted", model_repo: "org/submitted-only",
+    model_lineage: { status: "unknown", release: null, base_model: null, evidence: ["conflict"] } }),
   base(C, { pr: 3, hidden: true, model_repo: "org/hidden-one" }),
+  base(D, { cert_level: "submitted", model_repo: "org/Qwen3-30B-Thinking-2507-FP8",
+    model_lineage: { status: "detected", release: "2507", base_model: null, evidence: ["repository"] } }),
+  base(spoofed, { model_lineage: { status: "verified", release: "1214", base_model: null, evidence: ["user_confirmed"] } }),
   base("6a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { submitted_at: 123, model_repo: "org/wrong-type" }),
   base("7a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { model_repo: "org/x; rm -rf /" }),
   base("8a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { model_repo: "org/bad-verif", verifications: [{ verifier: "x", at: "nope", result: "pass" }] }),
@@ -152,6 +160,18 @@ try {
     for (const bad of ["XSSNOTE", "COOLINGXSS", "DUPLICATE-HIJACK", "<img src=x onerror"]) assert.ok(!runA.text.includes(bad), "run page must not contain " + bad);
     const runB = await get("/run/" + B);
     assert.equal(runB.status, 200, "a Submitted run still has a page");
+    const source = run => run.text.replace(/<!--.*?-->/g, "").match(/<section aria-labelledby="model-source"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+    assert.match(source(runA), />Verified<\/span>/);
+    assert.match(source(runA), /href="https:\/\/huggingface.co\/upstream\/DeepSeek-V4.1-Flash-1017"/);
+    assert.ok(source(runA).includes("Hugging Face revision check"));
+    assert.ok(source(runA).includes("cannot prove which weights the server loaded"));
+    assert.ok(runA.text.includes("Harness-valid"), "lineage does not change certification");
+    assert.match(source(runB), />Unknown<\/span>/);
+    assert.ok(source(runB).includes("sources disagree"));
+    const runD = await get("/run/" + D);
+    assert.match(source(runD), />Detected<\/span>/);
+    assert.ok(source(runD).includes("Repository name"));
+    assert.equal((await get("/run/" + spoofed)).status, 404, "an unsupported source claim must not be published");
     for (const run of [runA, runB]) {
       const html = run.text.replace(/<script[\s\S]*?<\/script>/g, "");
       checkInstaller(html);
