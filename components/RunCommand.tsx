@@ -3,7 +3,7 @@
 import { useId } from "react";
 import { Command } from "./Command";
 import { ENGINES } from "@/lib/rowcheck";
-import { buildRunCommand, fieldError, runFieldStatus, type RunFields } from "@/lib/run-command";
+import { buildRunCommand, editField, fieldError, runFieldStatus, type RunFields } from "@/lib/run-command";
 
 const QUANT_PRESETS = ["BF16", "FP8", "Q8_0", "Q4_K_M", "EXL3-3.0bpw", "AWQ-4bit"];
 
@@ -17,7 +17,7 @@ type Inputs = {
 export function RunInputs({ value: values, onChange, submit = false, quick = false }: Inputs) {
   const id = useId();
   const { visibleFields } = runFieldStatus(values, submit);
-  const set = (k: keyof RunFields, v: string) => onChange({ ...values, [k]: v });
+  const set = (k: keyof RunFields, v: string) => onChange(editField(values, k, v));
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -71,7 +71,7 @@ export function RunInputs({ value: values, onChange, submit = false, quick = fal
               </div>
             ) : null}
             {f.key === "revision" && !err ? (
-              <p className="mt-1 text-xs text-muted">{quick ? "Quick tests leave an unspecified revision unverified." : "Leave blank to use the detected or latest Hugging Face revision."}</p>
+              <p className="mt-1 text-xs text-muted">{quick ? "An empty revision stays unverified." : "Leave blank to use the detected or latest Hugging Face revision."}</p>
             ) : null}
             {err ? (
               <p id={errId} role="alert" className="mt-1 text-xs text-red">{err}</p>
@@ -86,7 +86,7 @@ export function RunInputs({ value: values, onChange, submit = false, quick = fal
 export function RunCommand({ value, onChange, extra = [] }: Pick<Inputs, "value" | "onChange"> & { extra?: string[] }) {
   const { missing, ok } = runFieldStatus(value, true);
   const text = buildRunCommand(value, true, extra);
-  const readyNote = value.revision.trim() ? "Ready to run" : "Ready to run · Revision auto-resolves from HF HEAD";
+  const readyNote = value.revision.trim() ? "Command prepared" : "Command prepared · Uses the detected or latest revision";
 
   return (
     <div className="min-w-0 space-y-3">

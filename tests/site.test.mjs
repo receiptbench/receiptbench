@@ -14,7 +14,7 @@ import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
 import { localFields, localRun, setupText } from "../lib/local-run.ts";
-import { buildRunCommand } from "../lib/run-command.ts";
+import { buildRunCommand, editField } from "../lib/run-command.ts";
 import { boardChange, chips, filterCounts, filterPatch, resetFilters } from "../lib/filters.ts";
 import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
@@ -67,7 +67,9 @@ test("copy setup describes the original public rig, never local edits or hidden 
   r.draft_model_repo = "owner/draft";
   r.draft_model_revision = "f".repeat(40);
   r.cli_version = "0.2.0";
+  r.fidelity_tier = "lossy";
   const setup = setupText(r);
+  assert.match(setup, /Fidelity · lossy/);
   for (const field of [r.run_id, r.model_repo, r.model_revision, r.quant, "TP2", "NVLink", "0.11", "0.2.0",
     "4090", "owner/draft@" + r.draft_model_revision, "Partial setup"]) assert.ok(setup.includes(field), field);
   assert.doesNotMatch(setup, /PRIVATE_/);
@@ -99,6 +101,22 @@ test("full and quick local commands agree with their agent prompts and stay sepa
     assert.doesNotMatch(setupText(r), /localhost|EXL3-2.8bpw|other machine/);
   }
   assert.match(buildRunCommand(fields, true), /run --submit .*--cooling 'other machine'/);
+});
+
+test("pinning a served alias works for both local modes and changing repositories drops stale pins", () => {
+  const r = good();
+  const fields = editField(localFields(r), "servedModel", "local/model:fp8");
+  for (const quick of [true, false]) {
+    const run = localRun(r, fields, quick);
+    assert.match(run.command, /--served-model 'local\/model:fp8'/);
+    assert.ok(run.prompt.includes(run.command));
+    const changed = editField(fields, "modelRepo", "org/other");
+    assert.equal(changed.servedModel, "");
+    assert.equal(changed.revision, "");
+    assert.doesNotMatch(localRun(r, changed, quick).command, /--served-model|--revision/);
+    assert.equal(editField(fields, "quant", "Q4").revision, fields.revision);
+    assert.equal(localRun(r, { ...fields, servedModel: "--submit" }, quick).prompt, null);
+  }
 });
 
 test("examples and incomplete forms cannot produce a runnable agent prompt", () => {

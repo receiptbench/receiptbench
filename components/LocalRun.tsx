@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { name, ref, rig } from "@/lib/board";
 import { engineFullLabel } from "@/lib/hardware";
 import { localFields, localRun, setupText } from "@/lib/local-run";
@@ -16,6 +16,16 @@ export function LocalRun({ run }: { run: Run }) {
   const [quick, setQuick] = useState(false);
   const [fields, setFields] = useState(() => localFields(run));
   const [editing, setEditing] = useState(!!run.example);
+  const inputs = useRef<HTMLDivElement>(null);
+  const focusError = useRef(false);
+  useEffect(() => {
+    if (!editing || !focusError.current) return;
+    focusError.current = false;
+    const target = inputs.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      inputs.current?.querySelector<HTMLElement>('[data-missing="true"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  }, [editing]);
   const { command, prompt, missing } = localRun(run, fields, quick);
   const original = localFields(run);
   const changed = (Object.keys(original) as (keyof typeof original)[]).some(k => fields[k] !== original[k]);
@@ -54,7 +64,7 @@ export function LocalRun({ run }: { run: Run }) {
         </button>
         <CopyButton text={setupText(run)} label={changed ? "Copy original setup" : "Copy setup"} />
       </div>
-      <div id="local-fields" hidden={!editing}>
+      <div id="local-fields" hidden={!editing} ref={inputs}>
         <div className="rb-stack">
           <p className="rb-small">
             Match the engine build, cache precision, template and draft model separately.
@@ -66,7 +76,7 @@ export function LocalRun({ run }: { run: Run }) {
           </a>}
           <RunInputs value={fields} onChange={setFields} quick={quick} />
           {changed && <button className="rb-link self-start" onClick={() => setFields(original)}>Restore original settings</button>}
-          <SetupCheck />
+          <SetupCheck key={JSON.stringify(fields)} />
         </div>
       </div>
       <div role="status" className="rb-small">
@@ -74,13 +84,17 @@ export function LocalRun({ run }: { run: Run }) {
           ? "Still needed · " + missing.join(", ") : (
           <>
             {changed && <strong>Using edited settings. </strong>}
-            {quick ? "Quick test only. This result cannot be submitted." : "Confirm your server and enter your cooling details when prompted."}
+            {!fields.servedModel.trim() && "For aliases or multiple models, set the served ID first. "}
+            {quick ? "Quick tests cannot be submitted." : "Enter your cooling details when prompted."}
             {!fields.revision.trim() && (quick ? " Revision unverified." : " Revision will be resolved at run time.")}
           </>
         )}
       </div>
       {(!command || !!missing.length) && !editing &&
-        <button className="rb-link self-start" onClick={() => setEditing(true)}>Edit missing or invalid settings</button>}
+        <button className="rb-link self-start" onClick={() => {
+          focusError.current = true;
+          setEditing(true);
+        }}>Edit missing or invalid settings</button>}
       {command && <>
         <div className="local-actions">
           <CopyButton text={command} label={prompt ? "Copy command" : "Copy template"} primary={!!prompt} />

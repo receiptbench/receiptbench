@@ -394,7 +394,7 @@ export function ReceiptView({
       )}
       {view === "tasks" && <TaskEvidence r={r} bundleUrl={bundleUrl} initial={filter || "all"} />}
       {view === "warnings" && <TaskEvidence r={r} bundleUrl={bundleUrl} warnings />}
-      <div hidden={view !== "setup"}>{setup}</div>
+      <div id="setup" tabIndex={-1} hidden={view !== "setup"}>{setup}</div>
       <div hidden={view !== "evidence"} className="space-y-4">
         <ReceiptVersion.Provider value={s.indexVersion}>{evidence}</ReceiptVersion.Provider>
       </div>

@@ -1,9 +1,10 @@
 import { UVX } from "./site.ts";
-import { QUANT_RE, REPO_RE, SHA40_RE, commandValuesOk, ENGINES, portableCommandValue, shellQuote, validEngineUrl } from "./rowcheck.ts";
+import { QUANT_RE, REPO_RE, SHA40_RE, commandValuesOk, portableCommandValue, shellQuote, validEngineUrl } from "./rowcheck.ts";
 
 export type RunFields = {
   baseUrl: string;
   modelRepo: string;
+  servedModel: string;
   revision: string;
   engine: string;
   quant: string;
@@ -23,11 +24,17 @@ type Field = {
 const FIELDS: Field[] = [
   { key: "baseUrl", flag: "--base-url", label: "Engine URL", placeholder: "http://localhost:8000", tokenPlaceholder: "<engine-url>", hint: "leave blank for local detection", optional: true },
   { key: "modelRepo", flag: "--model-repo", label: "Model repo", placeholder: "Qwen/Qwen3-32B", tokenPlaceholder: "<model-repo>" },
-  { key: "revision", flag: "--revision", label: "Revision", placeholder: "auto-resolved from HF HEAD", tokenPlaceholder: "<40-char-revision>", hint: "optional 40-char SHA", optional: true },
+  { key: "servedModel", flag: "--served-model", label: "Served model ID", placeholder: "Exact ID from /v1/models", tokenPlaceholder: "<served-model>", hint: "for aliases or multiple models", optional: true },
+  { key: "revision", flag: "--revision", label: "Revision", placeholder: "Optional 40-character commit SHA", tokenPlaceholder: "<40-char-revision>", optional: true },
   { key: "engine", flag: "--engine", label: "Engine", placeholder: "vllm", tokenPlaceholder: "<engine>" },
   { key: "quant", flag: "--quant", label: "Quant", placeholder: "Q4_K_M", tokenPlaceholder: "<quant>" },
   { key: "cooling", flag: "--cooling", label: "Cooling", placeholder: "stock air", tokenPlaceholder: "<cooling>", hint: "required for an explicit submission" },
 ];
+
+export function editField(values: RunFields, key: keyof RunFields, value: string): RunFields {
+  const changedRepo = key === "modelRepo" && values.modelRepo.trim() && value.trim() !== values.modelRepo.trim();
+  return { ...values, [key]: value, ...(changedRepo ? { revision: "", servedModel: "" } : {}) };
+}
 
 export function buildRunCommand(values: RunFields, submit: boolean, extra: string[] = []) {
   const head = UVX + " receiptbench run" + (submit ? " --submit" : "");
@@ -48,7 +55,8 @@ export function fieldError(key: keyof RunFields, value: string): string | null {
   if (v.startsWith("-")) return "Start this value with a letter or number so the CLI can read it as a value.";
   if (!portableCommandValue(v)) return "Use plain text without shell punctuation, or leave the field blank if optional.";
   if (key === "modelRepo" && !REPO_RE.test(v)) return "Use org/model format (letters, digits, dot, dash, underscore).";
-  if (key === "revision" && !SHA40_RE.test(v)) return "Leave blank to auto-resolve HEAD, or enter a 40-character hex commit SHA.";
+  if (key === "servedModel" && !/^[A-Za-z0-9._+:/@-]+$/.test(v)) return "Use the exact server ID with letters, digits or . _ + : / @ -";
+  if (key === "revision" && !SHA40_RE.test(v)) return "Leave blank or enter a 40-character hex commit SHA.";
   if (key === "quant" && !QUANT_RE.test(v)) return "Use 1–32 letters, digits, dots, dashes, underscores, or plus signs (no spaces).";
   return null;
 }

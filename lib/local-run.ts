@@ -1,4 +1,5 @@
 import { engineId, ref, rig } from "./board.ts";
+import { resolveFidelity } from "./fidelity.ts";
 import { engineFullLabel, hardwareLabel } from "./hardware.ts";
 import { buildRunCommand, runFieldStatus, type RunFields } from "./run-command.ts";
 import { SITE } from "./site.ts";
@@ -7,6 +8,7 @@ import type { Run } from "./types";
 export function localFields(r: Run): RunFields {
   return {
     modelRepo: r.example ? "" : r.model_repo,
+    servedModel: "",
     revision: r.example ? "" : r.model_revision,
     engine: engineId(r),
     quant: r.quant,
@@ -18,12 +20,14 @@ export function localFields(r: Run): RunFields {
 // A shareable description of the public receipt, independent of edits on this device.
 export function setupText(r: Run): string {
   const { hardware: hw, software: sw } = r;
+  const fidelity = resolveFidelity(r);
   return [
     (r.example ? "Example · " : "") + "ReceiptBench " + ref(r),
     "Model · " + r.model_repo,
     "Revision · " + r.model_revision,
     "Engine · " + engineFullLabel(sw.engine, sw.engine_version),
     "Quantization · " + r.quant,
+    "Fidelity · " + fidelity.tier + (fidelity.inferred ? " (inferred)" : ""),
     "Hardware · " + rig(r),
     hw.parallelism && "Parallelism · " + hw.parallelism,
     hw.interconnect && "Interconnect · " + hw.interconnect,
@@ -51,6 +55,7 @@ export function localRun(r: Run, fields: RunFields, quick: boolean) {
     "Help me run a " + (quick ? "quick unranked test" : "full local benchmark") + " with ReceiptBench.",
     "Keep the result local. Do not submit, publish or upload anything. Never request, read or print credentials.",
     "Confirm the endpoint, served model, revision, engine, quantization and hardware with me before starting.",
+    "Check cache precision, draft model and template separately. For aliases or multiple models, verify the exact /v1/models ID and use --served-model.",
     !r.example && "Original hardware class · " + hardwareLabel(r.hardware.hardware_class),
     !r.recipe_url && "The contributor did not provide server startup instructions.",
     "Use an already running compatible server. Stop if it is missing, ambiguous or mismatched. Do not start or reconfigure services.",
