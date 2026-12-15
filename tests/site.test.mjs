@@ -924,6 +924,10 @@ test("custom GPU inventories distinguish mixed and unknown hardware across label
   assert.equal(hardwareLabel("custom", pair.hardware.gpus), "2x RTX 5090");
   assert.equal(hardwareKey(mixed), hardwareKey(same));
   assert.notEqual(hardwareKey(unknown), hardwareKey(custom(5)));
+  for (const marker of ["Unknown", "N/A", " Not   available ", ""]) {
+    const cards = ["RTX 5090", marker];
+    assert.notEqual(hardwareKey(custom(7, cards)), hardwareKey(custom(8, cards)));
+  }
   const runs = [mixed, same, pair, unknown];
   assert.equal(board(runs, defaults).rank(mixed), null);
   assert.equal(board(runs, { ...defaults, ids: mixed.run_id }).rankCount, 2);

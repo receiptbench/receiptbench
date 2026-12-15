@@ -64,7 +64,7 @@ export const ENGINES: Record<string, string> = {
 export function hardwareKey({ hardware, run_id }: Pick<Run, "hardware" | "run_id">) {
   if (hardware.hardware_class !== "custom") return hardware.hardware_class;
   const inventory = hardware.gpus?.map(g => g.trim().replace(/\s+/g, " ").toLowerCase()).sort();
-  return inventory?.length && inventory.every(Boolean)
+  return inventory?.length && inventory.every(name => !["", "unknown", "n/a", "not available"].includes(name))
     ? "custom:" + JSON.stringify(inventory)
     : "unknown:" + run_id;
 }

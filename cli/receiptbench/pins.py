@@ -30,6 +30,7 @@ HARDWARE_CLASSES = [
     "custom",
 ]
 
+UNKNOWN_GPU_NAMES = ("", "n/a", "unknown", "not available")
 ENGINES = ("vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other")
 FIDELITY_TIERS = ("lossless", "calibrated", "lossy")
 START_STATES = ("cold", "warm")

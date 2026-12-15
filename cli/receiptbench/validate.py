@@ -6,7 +6,7 @@ from . import bundle
 from .metrics import finite_number, parse_csv, summarize, summarize_thermal, workload_worst_spread
 from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
                    QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
-                   TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, WORKLOADS)
+                   TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, UNKNOWN_GPU_NAMES, WORKLOADS)
 from .rows import MAX_REPEATS, SUBMITTER
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -349,9 +349,10 @@ def _check_tool_eval(add, members, metrics, model):
 
 def _custom_inventory(hardware):
     names = hardware.get("gpus")
-    if not isinstance(names, list) or not names or not all(_text(name).strip() for name in names):
+    if not isinstance(names, list) or not names:
         return None
-    return sorted(" ".join(name.lower().split()) for name in names)
+    inventory = sorted(" ".join(_text(name).lower().split()) for name in names)
+    return None if any(name in UNKNOWN_GPU_NAMES for name in inventory) else inventory
 
 
 def compare(original, rerun):

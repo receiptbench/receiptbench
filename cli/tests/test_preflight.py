@@ -275,6 +275,19 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertEqual(capture.detect_hardware_class(1, cards[:2]), "amd-7900-xtx-2x")
         self.assertEqual(capture.detect_hardware_class(1, cards[:1]), "amd-7900-xtx")
 
+    def test_mixed_vendors_and_incomplete_inventory_never_imply_one_card(self):
+        products = "GPU[0] : Card series : AMD Radeon RX 7900 XTX"
+        with patch.object(capture, "sh", side_effect=["NVIDIA RTX 4090,1,200,2050", products]):
+            cards = capture.gpus()
+        self.assertEqual([c["name"] for c in cards], ["NVIDIA RTX 4090", "AMD Radeon RX 7900 XTX"])
+        self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+        self.assertTrue(cli.requires_nvidia_proof("custom", [c["name"] for c in cards]))
+        for name in ("Unknown", "N/A", "Not available", ""):
+            with patch.object(capture, "sh", side_effect=[None, products + "\nGPU[1] : Card series : " + name]):
+                cards = capture.gpus()
+            self.assertEqual(len(cards), 2)
+            self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+
     def test_listening_ports_falls_back_to_windows_netstat(self):
         sample = "  TCP    0.0.0.0:8000           0.0.0.0:0              LISTENING       1234\n  TCP    127.0.0.1:11434        0.0.0.0:0              LISTENING       5678\n"
         def fake_sh(cmd):

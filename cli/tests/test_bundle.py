@@ -306,6 +306,9 @@ class BundleTests(unittest.TestCase):
         for gpus in ([], None, ["RTX 5090"] * 2, ["RTX 4090"], [None]):
             b["hardware"]["gpus"] = gpus
             self.assertEqual(compare(a, b).level, "rejected")
+        for name in ("Unknown", "N/A", " Not   available ", ""):
+            a["hardware"]["gpus"] = b["hardware"]["gpus"] = ["RTX 5090", name]
+            self.assertEqual(compare(a, b).level, "rejected")
         a["hardware"].pop("gpus")
         b["hardware"].pop("gpus")
         self.assertEqual(compare(a, b).level, "rejected")

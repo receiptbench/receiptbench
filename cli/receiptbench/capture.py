@@ -5,7 +5,7 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
-from .pins import HARDWARE_CLASSES
+from .pins import HARDWARE_CLASSES, UNKNOWN_GPU_NAMES
 from .redact import kernel_line, process_name, scrub_text
 from .util import sh
 
@@ -35,16 +35,15 @@ def gpus():
         parts = [x.strip() for x in line.split(",")]
         if len(parts) >= 4:
             rows.append({"name": parts[0], "driver": parts[1], "power_limit_w": _num(parts[2]), "max_sm_mhz": _num(parts[3])})
-    if not rows:
-        # Use indexed product names only. Avoid copying other device details
-        # from the report into the public inventory.
-        products = sh(["rocm-smi", "--showproductname"]) or ""
-        cards = {}
-        for line in products.splitlines():
-            match = re.match(r"^\s*GPU\[(\d+)\]\s*:\s*Card series\s*:\s*(.+?)\s*$", line, re.I)
-            if match and match[2].lower() not in ("n/a", "unknown", "not available"):
-                cards[match[1]] = match[2]
-        rows = [{"name": name, "driver": None, "power_limit_w": None, "max_sm_mhz": None} for name in cards.values()]
+    # A machine can have both vendors. Preserve unknown slots so an incomplete
+    # report cannot be mistaken for a smaller, fully identified rig.
+    products = sh(["rocm-smi", "--showproductname"]) or ""
+    cards = {}
+    for line in products.splitlines():
+        match = re.match(r"^\s*GPU\[(\d+)\]\s*:\s*Card series\s*:\s*(.*?)\s*$", line, re.I)
+        if match:
+            cards[match[1]] = match[2] or "Unknown"
+    rows.extend({"name": name, "driver": None, "power_limit_w": None, "max_sm_mhz": None} for name in cards.values())
     return rows
 
 
@@ -209,7 +208,7 @@ def detect_hardware_class(nodes, gpu_list=None):
         gpu_list = gpus()
     count = len(gpu_list)
     names = {g["name"].strip().upper() for g in gpu_list}
-    if len(names) > 1:
+    if len(names) > 1 or any(name.lower() in UNKNOWN_GPU_NAMES for name in names):
         return "custom"
     upper = next(iter(names), "")
     if "7900 XTX" in upper:
