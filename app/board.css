@@ -1368,6 +1368,14 @@ button.rb-link {
 .rb-compare-tools {
   gap: 12px;
 }
+.rb-back-short {
+  display: none;
+}
+.rb-compare-settings summary {
+  min-height: 36px;
+  padding-block: 7px;
+  font-size: 14px;
+}
 .rb-main-results {
   --gap: 10px;
 }
@@ -1626,11 +1634,46 @@ button.rb-link {
   .rb-matrix [data-runs="3"] .rb-cell-label {
     gap: 0;
   }
+  .rb-compare-tools .rb-back-label {
+    display: none;
+  }
+  .rb-compare-tools .rb-back-short {
+    display: inline;
+  }
   .rb-compare-tools > a {
-    flex-basis: 100%;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .rb-compare {
+    --gap: 8px;
+  }
+  .rb-compare-settings summary {
+    font-size: 13px;
+  }
+  .rb-main-results .rb-difference-filter {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .rb-compare-tools .rb-btn {
+    padding-inline: 7px;
+    font-size: 13px;
   }
 }
 @media (max-width: 420px) {
+  .rb-compare-tools .rb-btn:not([aria-label]) svg {
+    display: none;
+  }
+  .rb-compare .rb-main-results h2 {
+    font-size: 17px;
+  }
+  .rb-main-results a.rb-link {
+    font-size: 13px;
+  }
+  .rb-compare .rb-main-results button[aria-expanded] {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
   .rb-matrix [data-runs="3"] .rb-change-run > span {
     flex-wrap: wrap;
   }

@@ -624,7 +624,9 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               : s.set === "hard"
                 ? " got the most hard tasks right."
                 : " got the most tasks right.")
-          : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
+          : s.m === "index"
+            ? column(rs.indexOf(leader)) + " leads overall · " + primary.text[rs.indexOf(leader)]
+            : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
         : summary.leaders.map((i) => identify(rs[i])).join(" and ") + " tied for the top result.";
   return (
     <article className="rb rb-stack rb-home rb-compare">
@@ -635,7 +637,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
         </div>
         <div className="rb-row rb-compare-tools">
           <Link className="rb-link" href={"/?" + query(s)}>
-            Back to results
+            <span className="rb-back-label">Back to results</span><span className="rb-back-short">Results</span>
           </Link>
           {ready && (
             <>
@@ -748,26 +750,33 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
           {s.m === "timed" ? (
             <Timing s={s} change={(v) => update(ids, v)} />
           ) : (
-            <div>
-              <div className="rb-row spread"><h2>{title}</h2>
-                {s.m === "index" && <button className="rb-link" onClick={()=>update(ids,{indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
-                  {s.indexVersion==="0.4"?"Use v0.5":"View v0.4"}
-                </button>}
-              </div>
-              <p className="rb-small">
-                {s.m === "index"
-                  ? `Scores are out of ${INDEX_MAX}. All runs have ${INDEX_PENDING} long-prompt points pending.`
-                  : profile(s) === "custom"
+            <div className="rb-compare-settings">
+              {s.m !== "index" && <>
+                <h2>{title}</h2>
+                <p className="rb-small">
+                  {profile(s) === "custom"
                     ? "The previous scoring method uses a 100-point scale."
                     : (low(s) ? "Lower is faster." : "Higher scores lead.") + " The time limit applies only to the timed task count."}
-              </p>
-              {profile(s) === "custom" && (
-                <small>ReceiptIndex always uses thinking off. Task settings affect the other results.</small>
+                </p>
+              </>}
+              {s.m === "index" && (
+                <div className="rb-row spread rb-small">
+                  <span>ReceiptIndex v{s.indexVersion} · Provisional</span>
+                  <button className="rb-link" onClick={() => update(ids, { indexVersion: s.indexVersion === "0.4" ? "0.5" : "0.4" })}>
+                    {s.indexVersion === "0.4" ? "Use v0.5" : "View v0.4"}
+                  </button>
+                </div>
               )}
               <details>
                 <summary>
-                  Task settings · {deadline(s)} · {taskCount(s)} tasks · {modeName(s)}
+                  Task settings · {deadline(s)} · {taskCount(s)} tasks · Thinking {s.mode === "think" ? "on" : "off"}
                 </summary>
+                {profile(s) === "custom" && (
+                  <p className="rb-small">
+                    ReceiptIndex always uses thinking off. Task settings affect the task results only.
+                    {s.m === "index" && " Scores are out of " + INDEX_MAX + " with " + INDEX_PENDING + " long-prompt points pending."}
+                  </p>
+                )}
                 <Timing s={s} change={(v) => update(ids, v)} />
               </details>
             </div>
@@ -800,9 +809,11 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               </p>
             )}
             <div className="rb-row spread">
-              <button className="rb-btn" aria-expanded={s.full} onClick={() => update(ids, { full: !s.full })}>
+              <button className="rb-btn" aria-expanded={s.full}
+                aria-label={s.full ? "Key results only" : "All metrics, setup and tasks"}
+                onClick={() => update(ids, { full: !s.full })}>
                 <Mark k={s.full ? "down" : "right"} />
-                {s.full ? "Key results only" : "All metrics, setup and tasks"}
+                {s.full ? "Key results only" : "All metrics"}
               </button>
               {s.full && <nav className="rb-row rb-skip" aria-label="Comparison sections">
                 {groups.slice(1).map((group) => (
@@ -816,7 +827,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               </nav>}
               <label className="rb-row rb-difference-filter">
                 <input type="checkbox" checked={diffsOnly} onChange={(e) => setDiffsOnly(e.target.checked)} />
-                Hide matching rows
+                Hide matches
               </label>
             </div>
             <div className="rb-card rb-matrix">
@@ -850,8 +861,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                             <span className="rb-header-rig"> · {rig(r)}</span>
                           </small>
                           <small className="rb-short-name">
-                            {rs.some(other => other !== r && modelFamily(other) === modelFamily(r))
-                              ? recipe(r) : rig(r)}
+                            {recipe(r)}
+                            {!hardware.same && " · " + rig(r)}
                           </small>
                         </button>
                         <Link className="rb-link" href={detail(r, s)}>
