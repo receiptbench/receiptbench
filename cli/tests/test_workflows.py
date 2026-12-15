@@ -1,7 +1,13 @@
 """Structure tests for the GitHub workflows. They read the files as text so CI needs no YAML library."""
+import io
+import json
 import re
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
+
+from receiptbench import cli, hub, pins
 
 WF = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 FILES = sorted(WF.glob("*.yml"))
@@ -20,6 +26,32 @@ def jobs(src):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_package_and_installer_versions(self):
+        root = WF.parents[1]
+        package = (root / "cli/pyproject.toml").read_text(encoding="utf-8")
+        site = (root / "lib/site.ts").read_text(encoding="utf-8")
+        self.assertIn(f'version = "{cli.__version__}"', package.splitlines())
+        # Installation instructions may intentionally lag an unreleased CLI.
+        release = re.search(r'export const CLI_VERSION = "([^"]+)"', site).group(1)
+        self.assertEqual(hub.CLI_REF, "cli-v" + release)
+
+    def test_offline_versions_and_site_benchmark_pins(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf), patch("urllib.request.urlopen", side_effect=AssertionError("network")):
+            cli.main(["versions", "--json"])
+        info = json.loads(buf.getvalue())
+        self.assertEqual(info["cli_version"], cli.__version__)
+        self.assertEqual(info["spec_version"], pins.SPEC_VERSION)
+        self.assertEqual(info["harness_version"], pins.HARNESS_VERSION)
+        self.assertEqual(info["bundle_format"], pins.BUNDLE_FORMAT)
+        site = (WF.parents[1] / "lib/harnesses.ts").read_text(encoding="utf-8")
+        for name, pin in pins.HARNESSES.items():
+            block = site.split(f'name: "{name}"', 1)[1].split("license:", 1)[0]
+            for field, label in (("repo", "url"), ("commit", "commit"), ("tag", "tag")):
+                if field in pin:
+                    self.assertEqual(info["harnesses"][name][field], pin[field])
+                    self.assertIn(f'{label}: "{pin[field]}"', block)
+
     def test_workflows_exist(self):
         names = {p.name for p in FILES}
         self.assertTrue({"ci.yml", "submissions.yml", "manage-listings.yml", "release.yml"} <= names)

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FAMILIES, HARDWARE, engineLabel, hardwareLabel } from "@/lib/hardware";
 import { FIDELITY_META, FIDELITY_ORDER, computeDeltaNll, dedupBestPerModel, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "@/lib/fidelity";
-import { LEVELS, isRanked } from "@/lib/levels";
+import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
 import { modelName, num, recipeLabel } from "@/lib/format";
 import {
   MIN_QUALITY_OPTIONS,
@@ -286,10 +286,7 @@ function matches(r: Run, s: State, skip?: "hw" | "engine" | "quant" | "fidelity"
 }
 
 function independentVerifierCount(r: Run): number {
-  const sub = r.submitter.trim().toLowerCase();
-  return (r.verifications ?? []).filter(
-    (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== sub,
-  ).length;
+  return independentChecks(r).filter((v) => v.result === "pass").length;
 }
 
 function summary(labels: string[]) {

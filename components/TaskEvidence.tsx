@@ -3,9 +3,10 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  compareHref,
+  receiptCompareHref,
   deadline,
   display,
+  livePins,
   name,
   outcomes,
   parseView,
@@ -21,6 +22,7 @@ import { Timing, Select, Mark } from "./BoardControls";
 import { Track } from "./BoardCharts";
 import { parseTilt, type IndexBreakdown, type RankTilt } from "@/lib/ranking";
 import { IndexDetails } from "./IndexBreakdown";
+import { useViewFragment } from "./ViewNavigation";
 
 type PresetScore = {
   breakdown: IndexBreakdown | null;
@@ -39,14 +41,16 @@ type LegacyIndexProps = {
 
 export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexProps) {
   const view = useSearchParams();
-  const selected = view.get("m") ?? view.get("tilt");
-  const [choice, choose] = useState<{ from: string | null; value: RankTilt } | null>(null);
-  const tilt = choice?.from === selected ? choice.value : parseTilt(selected);
+  const s = parseView(new URLSearchParams(view), [run]);
+  const selected = s.m;
+  const tilt = parseTilt(selected);
+  const choose = (m: RankTilt) => {
+    window.history.replaceState(null, "", "?" + query({ ...s, m, sort: "rank", reverse: false }) + location.hash);
+  };
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
   const { breakdown, rankAll, rankRig, rigCount, count } = scores[tilt];
-  const active =
-    selected === parseTilt(selected) ||
-    (typeof window !== "undefined" && window.location.hash === "#index-breakdown");
+  const fragment = useViewFragment();
+  const active = selected === tilt || fragment === "index-breakdown";
   return (
     <details className="mt-3 border-t border-line pt-3" open={active}>
       <summary className="cursor-pointer font-semibold">
@@ -69,7 +73,7 @@ export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexPr
               type="button"
               key={k}
               aria-pressed={tilt === k}
-              onClick={() => choose({ from: selected, value: k })}
+              onClick={() => choose(k)}
             >
               {k[0].toUpperCase() + k.slice(1)}
             </button>
@@ -269,7 +273,7 @@ export function CaseList({ rs, s, initial = "all" }: { rs: Run[]; s: View; initi
 export function SetupCheck() {
   const [checked, setChecked] = useState([false, false, false]);
   return (
-    <div className="rb rb-stack py-4">
+    <div className="rb rb-stack setup-check">
       <h3>Check your setup</h3>
       <p className="rb-small">This checklist stays in your browser. It cannot inspect your computer.</p>
       {[
@@ -290,16 +294,12 @@ export function SetupCheck() {
     </div>
   );
 }
-export function ReceiptCompare({ r }: { r: Run }) {
+export function ReceiptCompare({ r, available }: { r: Run; available: string[] }) {
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
-  const p = new URLSearchParams(compareHref([r], s).split("?")[1]);
-  [...new Set(s.pins.split(","))]
-    .filter((id) => id && id !== r.run_id)
-    .slice(0, 2)
-    .forEach((id, i) => p.set(i ? "c" : "b", id));
+  s.pins = livePins(s.pins, available).join(",");
   return (
-    <Link className="btn-secondary" href={"/compare?" + p}>
+    <Link className="btn-secondary" href={receiptCompareHref(r.run_id, s)}>
       Compare
     </Link>
   );

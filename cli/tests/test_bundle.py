@@ -3,11 +3,12 @@ import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from receiptbench import bundle
+from receiptbench import bundle, cli
 from receiptbench.fixture import tool_eval_fixture
 from receiptbench.metrics import summarize, parse_csv
 from receiptbench.pins import HARNESSES, HARNESS_VERSION, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
@@ -73,6 +74,20 @@ class BundleTests(unittest.TestCase):
         make_bundle(self.tmp / "a.rbz", self.key)
         rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
         self.assertEqual(rep.level, "valid", [c for c in rep.checks if not c["ok"]])
+
+    def test_custom_gpu_proof_follows_inventory_and_platform(self):
+        path = self.tmp / "custom.rbz"
+        proof = {"idle": {"listening": {"available": True}}, "weights": {"files": {"w": "a" * 64}}}
+        for names, system, expected in [
+            (["NVIDIA GeForce RTX 4090"] * 3, "Linux", {"GPU clock snapshots before and after", "Kernel error log empty"}),
+            (["RTX 4090", "RTX 5090"], "Windows", {"GPU clock snapshots before and after"}),
+            (["AMD Radeon RX 7900 XTX"] * 3, "Linux", set()),
+        ]:
+            with self.subTest(names=names, system=system):
+                hw = {"hardware_class": "custom", "gpus": names, "cooling": "air", "system": {"os": system}}
+                make_bundle(path, self.key, hardware=hw, provenance=proof)
+                report, _ = validate_members(bundle.read(path))
+                self.assertEqual({c["label"] for c in report.checks if not c["ok"]}, expected)
 
     def test_harness_clean_flag_must_be_boolean_true(self):
         path = self.tmp / "dirty.rbz"
@@ -282,6 +297,39 @@ class BundleTests(unittest.TestCase):
         rep = compare(a, d)
         self.assertTrue(rep.ok("integrity") and rep.ok("rank"))
 
+    def test_custom_verification_compares_complete_gpu_lists(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        a["hardware"] = {"hardware_class": "custom", "gpus": ["RTX 4090", "RTX 5090"]}
+        b["hardware"] = {"hardware_class": "custom", "gpus": ["rtx 5090", " RTX  4090 "]}
+        self.assertEqual(compare(a, b).level, "valid")
+        for gpus in ([], None, ["RTX 5090"] * 2, ["RTX 4090"], [None]):
+            b["hardware"]["gpus"] = gpus
+            self.assertEqual(compare(a, b).level, "rejected")
+        for name in ("Unknown", "N/A", " Not   available ", ""):
+            a["hardware"]["gpus"] = b["hardware"]["gpus"] = ["RTX 5090", name]
+            self.assertEqual(compare(a, b).level, "rejected")
+        a["hardware"].pop("gpus")
+        b["hardware"].pop("gpus")
+        self.assertEqual(compare(a, b).level, "rejected")
+
+    def test_custom_amd_verification_with_signed_gpu_names(self):
+        from unittest.mock import patch
+        from receiptbench import capture
+        products = "\n".join(f"GPU[{i}] : Card series: Radeon RX 7900 XTX" for i in range(3))
+        with patch.object(capture, "sh", side_effect=[None, products]):
+            cards = capture.gpus()
+        hw = {"hardware_class": capture.detect_hardware_class(1, cards),
+              "gpus": [g["name"] for g in cards], "cooling": "air"}
+        self.assertEqual(hw["hardware_class"], "custom")
+        paths = [self.tmp / "first.rbz", self.tmp / "second.rbz"]
+        for path, author in zip(paths, ("alice", "bob")):
+            make_bundle(path, Ed25519PrivateKey.generate(), submitter=author, hardware=hw)
+        with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ctx:
+            cli.main(["verify", *map(str, paths), "--json"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(json.loads(out.getvalue())["level"], "valid")
+
     def test_dataset_rules(self):
         rows = [
             {"run_id": "1", "submitter": "alice", "cert_level": "verified", "verifications": [{"verifier": "alice", "result": "pass"}]},
@@ -291,6 +339,91 @@ class BundleTests(unittest.TestCase):
         problems = check_dataset_rows(rows)
         self.assertEqual(len(problems), 2)
         self.assertTrue(all(p.startswith("1:") for p in problems))
+
+    def test_verify_requires_two_harness_valid_inputs_even_with_distinct_signers(self):
+        original, rerun = self.tmp / "orig.rbz", self.tmp / "rerun.rbz"
+        other = Ed25519PrivateKey.generate()
+        make_bundle(original, self.key)
+        for changes in ({"quick": True}, {"dry_run": True, "metrics": {}}, {"window_s": 15}, {}):
+            make_bundle(rerun, other, submitter="bob", **changes)
+            for left, right in ((original, rerun), (rerun, original)):
+                with self.subTest(changes=changes, first=left), redirect_stdout(io.StringIO()) as out:
+                    with self.assertRaises(SystemExit) as ctx:
+                        cli.main(["verify", str(left), str(right), "--json"])
+                    self.assertEqual(ctx.exception.code, int(bool(changes)))
+                    self.assertEqual(json.loads(out.getvalue())["level"], "submitted" if changes else "valid")
+
+    def test_exact_verification_boundaries_are_inclusive_in_both_directions(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        for metric, base, minimum, maximum in (
+            ("c1_draftable_toks", 100.8, 95.76, 105.84),
+            ("ttft_ms_p50", 102, 91.8, 112.2),
+            ("quality_score", 63.9, 62.4, 65.4),
+        ):
+            a["metrics"][metric] = base
+            for reading, valid in ((minimum, True), (maximum, True), (minimum - 0.00001, False),
+                                   (maximum + 0.00001, False)):
+                with self.subTest(metric=metric, reading=reading):
+                    b["metrics"][metric] = reading
+                    self.assertEqual(compare(a, b).ok("rank"), valid)
+            b["metrics"][metric] = base
+
+    def test_malformed_hardware_and_clock_evidence_give_json_rank_failures(self):
+        path = self.tmp / "malformed.rbz"
+        for label, kwargs in [
+            ("Hardware class recognized", {"hardware": {"hardware_class": [], "cooling": "air"}}),
+            *[("Thermal clock snapshot readable", {"evidence": {
+                "provenance/thermal.json": b'{"available":true}',
+                "provenance/clocks_" + when + ".json": data,
+            }}) for when, data in (("before", b"{"), ("after", b"[]"))],
+        ]:
+            with self.subTest(label=label):
+                make_bundle(path, self.key, **kwargs)
+                with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ctx:
+                    cli.main(["validate", str(path), "--json"])
+                self.assertEqual(ctx.exception.code, 2)
+                result = json.loads(out.getvalue())
+                self.assertEqual(result["level"], "submitted")
+                self.assertIn(label, [c["label"] for c in result["checks"] if not c["ok"]])
+
+    def test_compare_missing_measurements_and_identity_never_pass(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        for field in ("submitter", "signer_key_id"):
+            self.assertEqual(compare(a, {**b, field: None}).level, "rejected")
+        for key in ("ttft_ms_p50", "c4_agg_toks", "quality_score"):
+            for missing in (a, b):
+                original = missing["metrics"].pop(key)
+                self.assertFalse(compare(a, b).ok("rank"))
+                missing["metrics"][key] = original
+        a["metrics"]["ttft_ms_p50"] = 0
+        self.assertFalse(compare(a, b).ok("rank"))
+        b["metrics"]["ttft_ms_p50"] = 0
+        self.assertEqual(compare(a, b).level, "valid")
+
+    def test_unreadable_bundle_is_a_structured_failure(self):
+        missing = str(self.tmp / "missing.rbz")
+        for argv in (["validate", missing], ["verify", missing, missing]):
+            with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ctx:
+                cli.main([*argv, "--json"])
+            self.assertEqual(ctx.exception.code, 1)
+            report = json.loads(out.getvalue())
+            self.assertEqual(report["level"], "rejected")
+            self.assertFalse(report["checks"][0]["ok"])
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            cli.main(["submit", missing, "--check"])
+        self.assertEqual(ctx.exception.code, 1)
+
+    def test_invalid_dataset_gives_actionable_feedback(self):
+        path = self.tmp / "bad.jsonl"
+        with self.assertRaisesRegex(SystemExit, "Cannot read"):
+            cli.main(["check-dataset", str(path)])
+        path.write_text("\n{\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "line 2"):
+            cli.main(["check-dataset", str(path)])
+        for row in (None, [], {"verifications": 1}, {"verifications": [None]}, {"submitter": 123}):
+            self.assertTrue(check_dataset_rows([row]))
 
     def test_summarize_prefers_usage_verified_per_stream_wall_toks_over_sse_chunks(self):
         # Simulate MTP / multi-token SSE engine: aggregate_tok_s counts SSE chunks (~36),

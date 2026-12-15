@@ -12,11 +12,31 @@ from urllib.parse import urlparse
 from . import __version__, bundle, capture, fidelity, harness, hub, prefix_replay, retok, rows as row_schema
 from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
-from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
+from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
 from .util import sha256_bytes
-from .validate import check_dataset_rows, compare, validate_members
+from .validate import Report, check_dataset_rows, compare, requires_nvidia_proof, validate_members
 
 DATASET = hub.PROD
+
+
+def cmd_versions(args):
+    """Report this installation's benchmark contract without accessing a server."""
+    versions = {
+        "cli_version": __version__, "spec_version": SPEC_VERSION,
+        "harness_version": HARNESS_VERSION, "bundle_format": BUNDLE_FORMAT,
+        "harnesses": {
+            name: {key: pin[key] for key in ("repo", "commit", "tag") if key in pin}
+            for name, pin in HARNESSES.items()
+        },
+    }
+    if args.json:
+        print(json.dumps(versions, sort_keys=True))
+        return
+    print(f"ReceiptBench CLI {__version__}")
+    print(f"Spec {SPEC_VERSION} | Harness {HARNESS_VERSION} | Bundle {BUNDLE_FORMAT}")
+    for name, pin in versions["harnesses"].items():
+        tag = " " + pin["tag"] if "tag" in pin else ""
+        print(f"{name}{tag}  {pin['commit']}")
 
 
 def cmd_keygen(args):
@@ -55,6 +75,23 @@ def _is_loopback(url):
     return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
+def _server_port(value):
+    url = urlparse(value)
+    return url.port or (443 if url.scheme == "https" else 80)
+
+
+def _check_base_url(value):
+    try:
+        url = urlparse(value)
+        if (url.scheme in ("http", "https") and url.hostname and url.port != 0
+                and "@" not in url.netloc and not url.netloc.endswith(":")
+                and not re.search(r"[\s\\?#]", value)):
+            return
+    except ValueError:
+        pass
+    sys.exit("Invalid --base-url. Use an HTTP or HTTPS server URL without credentials, query parameters or a fragment.")
+
+
 def _sanitize_run_args(args):
     """Strip stray whitespace and CR/LF from CLI string flags so CRLF pipes never fail bot row checks."""
     for attr in (
@@ -87,10 +124,11 @@ def _fill_run_args(args, ask=input, interactive=None):
     detected_spec = None
     detected_launch = []
 
-    proc = capture.inspect_local_processes() if not args.dry_run else {}
+    proc = {}
 
     if not args.base_url:
         if not args.dry_run:
+            proc = capture.inspect_local_processes()
             found_url, detected_models = capture.discover_local_server(extra_ports=proc.get("ports", ()))
             if found_url:
                 args.base_url = found_url
@@ -100,13 +138,31 @@ def _fill_run_args(args, ask=input, interactive=None):
                 args.base_url = _prompt_value("Engine URL", default="http://localhost:8000/v1", ask=ask)
             else:
                 sys.exit("Missing --base-url and no local OpenAI-compatible server was found on common ports (8000, 8080, 11434, 1234, 30000).")
+    _check_base_url(args.base_url)
     args.base_url = capture.normalize_openai_base_url(args.base_url)
+
+    def choose_model(ids):
+        print("Available server models:", file=sys.stderr)
+        for i, model in enumerate(ids, 1):
+            print(f"  [{i}] {model!r}", file=sys.stderr)
+        choices = [str(i) for i in range(1, len(ids) + 1)]
+        selected = _prompt_value("Served model number", default="1", choices=choices, ask=ask)
+        return ids[int(selected) - 1]
 
     if not args.dry_run:
         try:
-            info = capture.inspect_openai_endpoint(args.base_url)
-            if info["model_ids"]:
-                detected_models = info["model_ids"]
+            interactive_choice = is_tty and not is_quick and not args.served_model and not args.model_repo
+            info = capture.inspect_openai_endpoint(
+                args.base_url, served_model=args.served_model, model_repo=args.model_repo,
+                choose_model=choose_model if interactive_choice else None,
+            )
+            detected_models = info["model_ids"]
+            if interactive_choice and len(detected_models) > 1:
+                args.served_model = detected_models[0]
+            if (len(detected_models) > 1 and args.model_repo and not args.served_model
+                    and args.model_repo not in detected_models):
+                sys.exit("Multiple models are available and none matches --model-repo. "
+                         "Use --served-model with the intended ID from /v1/models.")
             detected_model_repo = info.get("model_repo")
             detected_revision = info.get("model_revision")
             detected_engine = info.get("engine")
@@ -118,17 +174,13 @@ def _fill_run_args(args, ask=input, interactive=None):
         except RuntimeError as e:
             sys.exit(str(e))
 
-        if _is_loopback(args.base_url):
-            resolved_port = urlparse(args.base_url).port
-            ports_found = proc.get("ports") or ()
-            if resolved_port is not None and (len(ports_found) > 1 or resolved_port not in ports_found):
-                try:
-                    proc = capture.inspect_local_processes(port=resolved_port) or proc
-                except TypeError:
-                    pass
-        if _is_loopback(args.base_url) and proc:
+        if _is_loopback(args.base_url) and info.get("single_model", True):
+            resolved_port = _server_port(args.base_url)
+            if proc.get("ports") != [resolved_port] or "engine" not in proc:
+                proc = capture.inspect_local_processes(port=resolved_port)
             detected_model_repo = detected_model_repo or proc.get("model_repo")
-            detected_revision = detected_revision or proc.get("model_revision")
+            if proc.get("model_repo") == detected_model_repo:
+                detected_revision = detected_revision or proc.get("model_revision")
             detected_engine = detected_engine or proc.get("engine")
             detected_quant = detected_quant or proc.get("quant")
             detected_ctx = detected_ctx or proc.get("context_window")
@@ -151,19 +203,24 @@ def _fill_run_args(args, ask=input, interactive=None):
     if not getattr(args, "launch_args", None) and detected_launch:
         args.launch_args = detected_launch
         print(f"Auto-detected redacted --launch-args ({len(detected_launch)} tokens)", file=sys.stderr)
+    if not (args.dry_run or is_quick or getattr(args, "launch_args", None)):
+        print("Server launch flags unavailable. Check cache precision before publishing. "
+              "Use --launch-args -- followed by the server flags to record them.", file=sys.stderr)
 
-    served_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
-    default_repo = served_repo or detected_model_repo or ""
+    selected = args.served_model or (detected_models[0] if detected_models else "")
+    served_repo = selected if "/" in selected else ""
+    # A served ID may look like org/model even when it aliases a different snapshot.
+    default_repo = detected_model_repo or served_repo
     if not args.model_repo:
         if is_quick:
-            args.model_repo = default_repo or (detected_models[0] if detected_models else "local-model")
+            args.model_repo = default_repo or selected or "local-model"
         elif is_tty:
             suggestions = []
-            if not default_repo and detected_models:
-                suggestions = capture.search_hf_models(detected_models[0], limit=3)
+            if not default_repo and selected:
+                suggestions = capture.search_hf_models(selected, limit=3)
                 if suggestions:
                     default_repo = suggestions[0]
-                    print(f"Top Hugging Face matches for '{detected_models[0]}':", file=sys.stderr)
+                    print(f"Top Hugging Face matches for '{selected}':", file=sys.stderr)
                     for idx, rid in enumerate(suggestions, 1):
                         print(f"  [{idx}] {rid}", file=sys.stderr)
             picked = _prompt_value("Hugging Face model repo (org/model, or 1-3)", default=default_repo, ask=ask)
@@ -173,13 +230,13 @@ def _fill_run_args(args, ask=input, interactive=None):
                 args.model_repo = picked
         elif default_repo:
             args.model_repo = default_repo
-            src_label = "/v1/models" if served_repo else "local HF cache path"
+            src_label = "HF cache path" if detected_model_repo else "/v1/models"
             print(f"Auto-selected --model-repo {default_repo} from {src_label}", file=sys.stderr)
         else:
             sys.exit("Missing --model-repo (e.g. Qwen/Qwen3-32B).")
 
-    if not args.served_model and detected_models and args.model_repo not in detected_models:
-        args.served_model = detected_models[0]
+    if not args.served_model and selected and selected != args.model_repo:
+        args.served_model = selected
         print(f"Auto-detected --served-model {args.served_model} from /v1/models", file=sys.stderr)
 
     if not args.engine:
@@ -241,10 +298,7 @@ def _format_retok_failure(retokenized, model_repo):
     if not retokenized.get("available"):
         reason = retokenized.get("reason") or "tokenizer recount unavailable"
         hint = "" if "--tokenizer-repo" in reason else " Pass --tokenizer-repo ORG/BASE-MODEL if needed."
-        return (
-            f"Tokenizer recount preflight failed: {reason}.{hint} "
-            "Stopping before benchmark so you do not waste ~40 min on a bundle the bot would reject."
-        )
+        return f"Tokenizer recount preflight failed: {reason}.{hint}"
     src = retokenized.get("tokenizer_source") or model_repo
     samples = retokenized.get("samples") or []
     bad = [
@@ -255,8 +309,7 @@ def _format_retok_failure(retokenized, model_repo):
     detail = "; ".join(bad) or retokenized.get("reason") or "reported token counts did not match tokenizer"
     return (
         f"Tokenizer recount preflight failed ({src}): {detail}. "
-        "Check that your server's usage.completion_tokens matches the model tokenizer, or pass --tokenizer-repo ORG/BASE-MODEL. "
-        "Stopping before benchmark so you do not waste ~40 min on a bundle the bot would reject."
+        "Check that your server's usage.completion_tokens matches the model tokenizer, or pass --tokenizer-repo ORG/BASE-MODEL."
     )
 
 
@@ -354,6 +407,10 @@ def cmd_run(args):
         sys.exit("--quick is a local Tier 1 check (~2 min, unranked) and cannot be submitted to the leaderboard. Drop --quick for a Certified ranked run (~20-35 min).")
     if is_quick and args.dry_run:
         sys.exit("Pass either --quick or --dry-run, not both.")
+    if args.dry_run and args.submit:
+        sys.exit("--dry-run skips the benchmark and cannot be combined with --submit.")
+    if getattr(args, "base_url", ""):
+        _check_base_url(args.base_url.strip())
     if not (is_quick or args.dry_run) and sys.version_info < (3, 11):
         sys.exit("Certified runs require Python 3.11 or newer for Tool-Eval. Try uvx --python 3.11.")
     out_path = _resolve_out_path(getattr(args, "out", None), run_id)
@@ -369,9 +426,9 @@ def cmd_run(args):
     else:
         _preflight_saved_submitter(args, is_quick, is_tty)
     _fill_run_args(args)
-    port = urlparse(args.base_url).port
+    port = _server_port(args.base_url)
     if not args.dry_run and _is_loopback(args.base_url):
-        cluster = capture.detect_cluster_info(port=port)
+        cluster = capture.detect_cluster_info(port=port, host=urlparse(args.base_url).hostname)
         if args.nodes is None and cluster.get("nodes"):
             args.nodes = cluster["nodes"]
             print(f"Auto-detected --nodes {args.nodes} from cluster interconnect", file=sys.stderr)
@@ -391,9 +448,9 @@ def cmd_run(args):
     fidelity_tier_source = "declared" if explicit_fidelity else "inferred"
     if not is_quick and not args.dry_run:
         print(f"Fidelity tier: {fidelity_tier} ({fidelity_tier_source})", file=sys.stderr, flush=True)
-    key = bundle.keygen(args.key)
-    signer = bundle.key_id(bundle.raw_public(key))
-    hw_class = args.hardware_class or capture.detect_hardware_class(nodes)
+    gpus = capture.gpus()
+    gpu_names = [g["name"] for g in gpus]
+    hw_class = args.hardware_class or capture.detect_hardware_class(nodes, gpus)
     if hw_class and hw_class not in HARDWARE_CLASSES:
         sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
     if hw_class in ("spark-2x", "spark-3x", "spark-4x") and not args.cable and not is_quick and not args.dry_run:
@@ -410,6 +467,7 @@ def cmd_run(args):
                 quant=args.quant,
                 engine=args.engine,
                 hardware_class=hw_class,
+                gpus=gpu_names,
                 submitter=(args.submitter or "").strip(),
                 context_window=getattr(args, "context_window", None),
                 draft_model_repo=getattr(args, "draft_model_repo", None),
@@ -419,6 +477,7 @@ def cmd_run(args):
                 interconnect=getattr(args, "interconnect", None),
                 cable=getattr(args, "cable", None),
                 engine_version=getattr(args, "engine_version", None),
+                launch_args=args.launch_args,
                 spec_decoding=getattr(args, "spec_decoding", "none"),
                 clock_cap_mhz=getattr(args, "clock_cap_mhz", None),
                 ambient_c=getattr(args, "ambient_c", None),
@@ -480,11 +539,10 @@ def cmd_run(args):
         else:
             msg = _format_retok_failure(retokenized, args.model_repo)
             if args.submit:
-                sys.exit(msg)
-            print(f"Warning: {msg}", file=sys.stderr, flush=True)
+                sys.exit(msg + " Stopping before the benchmark because the submission would fail validation.")
+            print(f"Warning: {msg} Continuing locally. This bundle may fail validation.", file=sys.stderr, flush=True)
         sys_os = str((capture.system().get("os") or "")).lower()
-        is_nvidia_class = str(hw_class or "").startswith(("spark-", "rtx-", "h100", "l40s"))
-        if is_nvidia_class:
+        if requires_nvidia_proof(hw_class, gpu_names):
             if not capture.clocks().get("available"):
                 sys.exit("Preflight failed: GPU clock snapshots (nvidia-smi) are unavailable, which fails Certified Check 'GPU clock snapshots before and after'.")
             if sys_os != "windows" and not capture.kernel_errors(since=capture.now()).get("available"):
@@ -503,6 +561,8 @@ def cmd_run(args):
         print(f"Weight manifest preflight OK ({len(preflight_weights['files'])} files hashed)", file=sys.stderr, flush=True)
     else:
         preflight_weights = None
+    key = bundle.keygen(args.key)
+    signer = bundle.key_id(bundle.raw_public(key))
     started = capture.now()
     if is_quick:
         print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2-3 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
@@ -593,7 +653,6 @@ def cmd_run(args):
     s = summarize(rows)
     if rows:
         prov["thermal"] = summarize_thermal(rows, prov.get("clocks_before"), prov.get("clocks_after"))
-    gpus = capture.gpus()
     sysinfo = capture.system()
     digest = (prov["container"].get("repo_digests") or [prov["container"].get("image_id")])[0] if prov["container"].get("available") else None
     if isinstance(digest, str):
@@ -648,7 +707,7 @@ def cmd_run(args):
             "driver_cuda": " / ".join(filter(None, [gpus[0]["driver"] if gpus else None, capture.cuda_version()])) or None,
             "clock_cap_mhz": args.clock_cap_mhz,
             "power_limit_w": gpus[0]["power_limit_w"] if gpus else None,
-            "gpus": [g["name"] for g in gpus],
+            "gpus": gpu_names,
             "system": sysinfo,
         },
         "software": {
@@ -701,14 +760,26 @@ def _print_report(rep, as_json=False):
     print(f"level: {rep.level}")
 
 
-def cmd_validate(args):
+def _input_failure(label, error, as_json):
+    rep = Report()
+    rep.add("integrity", label, False, str(error))
+    _print_report(rep, as_json)
+    sys.exit(1)
+
+
+def _read_bundle(path, as_json=False):
     try:
-        members = bundle.read(args.bundle)
+        return bundle.read(path)
     except Exception as e:
-        print(f"  FAIL  [integrity] Bundle readable  ({e})")
-        print("level: rejected")
-        sys.exit(1)
-    keys = set(Path(args.keys).read_text().split()) if args.keys else None
+        _input_failure("Bundle readable", e, as_json)
+
+
+def cmd_validate(args):
+    members = _read_bundle(args.bundle, args.json)
+    try:
+        keys = set(Path(args.keys).read_text(encoding="utf-8").split()) if args.keys else None
+    except (OSError, UnicodeError) as e:
+        _input_failure("Signer registry readable", e, args.json)
     rep, _ = validate_members(members, keys)
     _print_report(rep, args.json)
     if rep.level == "rejected":
@@ -719,10 +790,11 @@ def cmd_validate(args):
 
 def cmd_verify(args):
     loaded = []
-    for b in (args.original, args.rerun):
-        rep, result = validate_members(bundle.read(b))
-        if result is None or not rep.ok("integrity"):
-            _print_report(rep)
+    for label, path in (("Original", args.original), ("Rerun", args.rerun)):
+        rep, result = validate_members(_read_bundle(path, args.json))
+        if result is None or rep.level != "valid":
+            rep.add("rank", f"{label} is Harness-valid", False, "verification requires two Certified runs")
+            _print_report(rep, args.json)
             sys.exit(1)
         loaded.append(result)
     rep = compare(*loaded)
@@ -731,7 +803,18 @@ def cmd_verify(args):
 
 
 def cmd_check_dataset(args):
-    rows = [json.loads(line) for line in Path(args.jsonl).read_text().splitlines() if line.strip()]
+    rows = []
+    try:
+        with Path(args.jsonl).open(encoding="utf-8-sig") as source:
+            for number, line in enumerate(source, 1):
+                if not line.strip():
+                    continue
+                try:
+                    rows.append(json.loads(line))
+                except (ValueError, RecursionError) as e:
+                    sys.exit(f"{args.jsonl} line {number}: invalid JSON ({e})")
+    except (OSError, UnicodeError) as e:
+        sys.exit(f"Cannot read {args.jsonl}: {e}")
     problems = check_dataset_rows(rows)
     for p in problems:
         print(f"  FAIL  {p}")
@@ -744,7 +827,7 @@ PREVIEW_JSON_BYTES = 64 * 1024
 
 
 def describe_upload(members):
-    """Every file in the bundle with its size, then the full text of result.json and every provenance file."""
+    """List every file and size, then show bounded previews of results, provenance and raw evidence."""
     lines = ["Files in the bundle:"]
     for name in sorted(members):
         lines.append(f"  {name}  ({len(members[name])} bytes)")
@@ -770,7 +853,7 @@ def describe_upload(members):
 
 
 def confirm_upload(members, dataset, yes=False, ask=input, interactive=None):
-    print("This is exactly what will be uploaded, publicly, under CC-BY-4.0:")
+    print("Public upload preview (CC-BY-4.0). Large files may be truncated here. Review the full archive before approving.")
     print(describe_upload(members))
     interactive = sys.stdin.isatty() if interactive is None else interactive
     if not interactive:
@@ -796,7 +879,7 @@ def print_target(dataset):
 
 
 def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
-    members = bundle.read(path)
+    members = _read_bundle(path)
     rep, result = validate_members(members)
     if rep.level == "rejected":
         _print_report(rep)
@@ -811,7 +894,8 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
             f"The bundle failed Certified rank checks (level: {rep.level}), so the ReceiptBench bot would reject it. "
             "Fix the failed checks above and re-run. Nothing was uploaded."
         )
-    claimed = (result.get("submitter") or "").strip()
+    claimed = result.get("submitter")
+    claimed = claimed.strip() if isinstance(claimed, str) else ""
     if not claimed:
         sys.exit("This signed receipt has no Hugging Face username. Re-run with --submitter set to your Hugging Face username. Nothing was uploaded.")
     try:
@@ -965,49 +1049,75 @@ def main(argv=None):
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    versions = sub.add_parser("versions", help="show the installed CLI, spec, bundle format and benchmark commits offline")
+    versions.add_argument("--json", action="store_true", help="print machine-readable version metadata")
+    versions.set_defaults(fn=cmd_versions)
+
     k = sub.add_parser("keygen", help="create your ed25519 signing key")
     k.add_argument("--key")
     k.set_defaults(fn=cmd_keygen)
 
-    r = sub.add_parser("run", help="run the pinned harnesses and write one signed bundle")
-    r.add_argument("--base-url", default="", help="OpenAI-compatible server URL (optional: auto-probes local ports)")
-    r.add_argument("--model-repo", default="", help="HF repo id (optional: prompted interactively if omitted)")
-    r.add_argument("--revision", default="", help="40-char HF commit sha (optional: auto-resolved from HF HEAD when omitted)")
-    r.add_argument("--served-model", help="model name the server expects, if not the repo id (auto-detected from /v1/models)")
-    r.add_argument("--tokenizer-repo", default="", help="optional HF repo containing tokenizer.json (for GGUF repos without base_model metadata)")
-    r.add_argument("--recipe-url", default="", help="optional https:// URL to the deployment recipe, playbook, or build guide")
-    r.add_argument("--engine", default="", choices=["", *ENGINES])
-    r.add_argument("--engine-version", default="")
-    r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
-    r.add_argument("--fidelity-tier", default="", choices=["", *FIDELITY_TIERS], help="optional precision tier override (lossless, calibrated, lossy; auto-inferred if omitted)")
-    r.add_argument("--skip-prefix-replay", action="store_true", help="skip the optional 32K prefix-cache replay TTFT probe")
-    r.add_argument("--skip-fidelity-probe", action="store_true", help="skip the optional teacher-forced NLL probe")
-    r.add_argument("--cooling", default="", help="the one field you type by hand")
-    r.add_argument("--cable", default="", help="multi-box rigs only")
-    r.add_argument("--hardware-class", choices=HARDWARE_CLASSES)
-    r.add_argument("--nodes", type=int, default=None, help="number of nodes in multi-box clusters (auto-detected when omitted)")
-    r.add_argument("--parallelism", default="")
-    r.add_argument("--interconnect", default="")
-    r.add_argument("--container", help="docker container name serving the model")
-    r.add_argument("--context-window", type=int)
-    r.add_argument("--draft-model-repo")
-    r.add_argument("--draft-model-revision")
-    r.add_argument("--spec-decoding", default="none", choices=["none", "ngram", "draft", "eagle", "mtp"])
-    r.add_argument("--launch-args", nargs="*", default=[])
-    r.add_argument("--clock-cap-mhz", type=int)
-    r.add_argument("--ambient-c", type=float, help="optional self-reported ambient room temperature in C (-100 to 100)")
-    r.add_argument("--wall-watts", type=float, help="optional self-reported whole-system wall power under load (W)")
-    r.add_argument("--wall-watts-idle", type=float, help="optional self-reported whole-system wall power at idle (W)")
-    r.add_argument("--start-state", default="", choices=["", *START_STATES], help="optional self-reported thermal state before warmup (cold or warm)")
-    r.add_argument("--submitter", default="", help="your HF username; with --submit it must match your Hugging Face sign-in")
-    r.add_argument("--notes", default="")
-    r.add_argument("--out")
-    r.add_argument("--key")
-    r.add_argument("--dry-run", action="store_true", help="fetch harnesses and capture provenance, skip the model")
-    r.add_argument("--quick", action="store_true", help="Tier 1 local dev check (~2 min, C1/C4, 15s window, unranked; cannot be submitted)")
-    r.add_argument("--submit", action="store_true", help="after the run, sign in to Hugging Face and open a pull request on the results dataset")
-    r.add_argument("--dataset", default=hub.DATASET)
-    r.add_argument("--yes", action="store_true", help="skip the upload confirmation (the preview still prints)")
+    r = sub.add_parser(
+        "run", allow_abbrev=False, help="benchmark a server and save a signed receipt",
+        usage="%(prog)s [--quick | --dry-run | --submit] [options] [--launch-args -- SERVER_ARGS...]",
+        description="Run a local Certified benchmark by default (about 20–35 min or longer).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples
+  receiptbench run --quick
+  receiptbench run --base-url http://localhost:8000 --cooling "stock air"
+  receiptbench run --submit
+  receiptbench run --launch-args -- --parallel 8 --ctx-size 32768
+
+With --launch-args --, everything after the separator describes the server.
+Put all ReceiptBench options first. Review the full archive before publishing.""",
+    )
+    mode = r.add_argument_group("run mode")
+    mode.add_argument("--quick", action="store_true", help="local smoke test (2–3 min, unranked, no upload)")
+    mode.add_argument("--dry-run", action="store_true", help="fetch harnesses and record provenance without benchmarking")
+    mode.add_argument("--submit", action="store_true", help="sign in before benchmarking and review the public upload afterwards")
+
+    model = r.add_argument_group("server and model")
+    model.add_argument("--base-url", default="", metavar="URL", help="HTTP(S) engine URL (default: discover a local server)")
+    model.add_argument("--model-repo", default="", metavar="ORG/MODEL", help="Hugging Face model repository")
+    model.add_argument("--served-model", metavar="ID", help="exact ID from /v1/models for an alias or a multi-model server")
+    model.add_argument("--revision", default="", metavar="SHA", help="40-character commit (default: resolve HEAD)")
+    model.add_argument("--tokenizer-repo", default="", metavar="ORG/MODEL", help="base tokenizer if the weights lack tokenizer.json")
+    model.add_argument("--engine", default="", choices=["", *ENGINES], metavar="ENGINE", help=", ".join(ENGINES))
+    model.add_argument("--engine-version", default="", metavar="VERSION")
+    model.add_argument("--quant", default="", help="quantization label such as FP8 or Q4_K_M")
+    model.add_argument("--context-window", type=int, metavar="TOKENS")
+    model.add_argument("--spec-decoding", default="none", choices=["none", "ngram", "draft", "eagle", "mtp"])
+    model.add_argument("--draft-model-repo", metavar="ORG/MODEL")
+    model.add_argument("--draft-model-revision", metavar="SHA")
+    model.add_argument("--launch-args", nargs="*", default=[], metavar="ARG", help="record server arguments as metadata (see examples)")
+    model.add_argument("--container", help="Docker container serving the model")
+
+    rig = r.add_argument_group("hardware and operating conditions")
+    rig.add_argument("--cooling", help="cooling used during the run", default="")
+    rig.add_argument("--cable", default="", help="connection between boxes in a multi-node rig")
+    rig.add_argument("--hardware-class", choices=HARDWARE_CLASSES, metavar="CLASS", help="override auto-detection with one of " + ", ".join(HARDWARE_CLASSES))
+    rig.add_argument("--nodes", type=int, default=None, help="number of nodes (default: auto-detect)")
+    rig.add_argument("--parallelism", default="")
+    rig.add_argument("--interconnect", default="")
+    rig.add_argument("--clock-cap-mhz", type=int, metavar="MHZ")
+    rig.add_argument("--ambient-c", type=float, help="room temperature in Celsius (-100 to 100)")
+    rig.add_argument("--wall-watts", type=float, help="whole-system power under load in watts")
+    rig.add_argument("--wall-watts-idle", type=float, help="whole-system power at idle in watts")
+    rig.add_argument("--start-state", default="", choices=["", *START_STATES], metavar="STATE", help="thermal state before warmup: " + " or ".join(START_STATES))
+
+    probes = r.add_argument_group("optional measurements")
+    probes.add_argument("--fidelity-tier", default="", choices=["", *FIDELITY_TIERS], metavar="TIER", help="override inferred precision: " + ", ".join(FIDELITY_TIERS))
+    probes.add_argument("--skip-prefix-replay", action="store_true", help="skip the 32K prefix-cache replay probe")
+    probes.add_argument("--skip-fidelity-probe", action="store_true", help="skip the teacher-forced NLL probe")
+
+    output = r.add_argument_group("receipt and publication")
+    output.add_argument("--out", metavar="FILE", help="where to save the signed .rbz archive")
+    output.add_argument("--submitter", default="", help="Hugging Face username (must match your sign-in for upload)")
+    output.add_argument("--recipe-url", default="", metavar="URL", help="HTTPS link to your setup guide")
+    output.add_argument("--notes", default="", help="notes included in the archive")
+    output.add_argument("--key", metavar="FILE", help="local signing key path")
+    output.add_argument("--dataset", default=hub.DATASET, help="target results dataset")
+    output.add_argument("--yes", action="store_true", help="skip the interactive upload prompt (noninteractive consent still required)")
     r.set_defaults(fn=cmd_run)
 
     v = sub.add_parser("validate", help="check a bundle")
@@ -1071,7 +1181,16 @@ def main(argv=None):
     mf.set_defaults(fn=cmd_admin_fixture)
 
     p.add_argument("--allow-root", action="store_true", help="allow running as root (not recommended: the harnesses are third-party code)")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    launch_tail = None
+    if "--" in argv:
+        separator = argv.index("--")
+        if separator and argv[separator - 1] == "--launch-args" and "run" in argv[:separator]:
+            launch_tail = argv[separator + 1:]
+            argv = argv[:separator]
     args = p.parse_args(argv)
+    if launch_tail is not None:
+        args.launch_args = launch_tail
     if hasattr(os, "geteuid") and os.geteuid() == 0 and not args.allow_root:
         sys.exit("Refusing to run as root. The harnesses are third-party code. Run as your normal user; to read the kernel log, "
                  "add your user to the systemd-journal group. Pass --allow-root only if you accept that risk.")

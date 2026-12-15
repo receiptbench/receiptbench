@@ -3,26 +3,35 @@ import { spreadPct } from "./format.ts";
 import { median } from "./stats.ts";
 import type { LoadGrid, MetricKey, Run, TaskEvidence } from "./types";
 
-export type IndexVersion = "0.4" | "0.5";
-export const CURRENT_INDEX: IndexVersion = "0.5";
+export const INDEX_VERSIONS = ["0.6", "0.5", "0.4"] as const;
+export type IndexVersion = (typeof INDEX_VERSIONS)[number];
+export const CURRENT_INDEX = INDEX_VERSIONS[0];
+export function isIndexVersion(value: unknown): value is IndexVersion {
+  return INDEX_VERSIONS.some(version => version === value);
+}
 export const indexMethod = (version: IndexVersion) =>
-  version === "0.4" ? "/standard#ranking-v04" : "/standard#ranking";
+  version === CURRENT_INDEX ? "/standard#ranking" : "/standard#ranking-v" + version.replace(".", "");
 
-/** ReceiptIndex v0.4 and v0.5. The pending long-prompt test contributes to neither side of the fraction. */
+/** Long-prompt comprehension is still pending for every version. */
 export const INDEX_PARTS = [
+  { key: "tools", label: "Accuracy", max: 80 },
+  { key: "timing", label: "Task speed", max: 10 },
+] as const;
+const PREVIOUS_PARTS = [
   { key: "tools", label: "Tool use", max: 50 },
   { key: "timing", label: "On time", max: 15 },
   { key: "solo", label: "One user", max: 10 },
   { key: "shared", label: "Shared server", max: 10 },
   { key: "stability", label: "Stability", max: 5 },
 ] as const;
+export const indexParts = (version: IndexVersion) => version === "0.6" ? INDEX_PARTS : PREVIOUS_PARTS;
 export const INDEX_MAX = INDEX_PARTS.reduce((sum, part) => sum + part.max, 0);
 export const INDEX_PENDING = 10;
-const weights = Object.fromEntries(INDEX_PARTS.map(({ key, max }) => [key, max]));
+const weights = Object.fromEntries(PREVIOUS_PARTS.map(({ key, max }) => [key, max]));
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 // Targets, first-token wait and all non-throughput points are fixed across these versions.
-export function speedCredit(value: number, target: number, version: IndexVersion) {
+export function speedCredit(value: number, target: number, version: "0.4" | "0.5") {
   return version === "0.4"
     ? clamp(Math.log1p(value) / Math.log1p(target))
     : Math.sqrt(clamp(value / target));
@@ -36,6 +45,10 @@ function matchesMedian(run: Run, key: MetricKey) {
   return observed != null && expected != null && Math.abs(observed - expected) <= 0.000501;
 }
 
+export function timingCredit(seconds: number) {
+  return 1 / (1 + Math.max(0, seconds - 2) / 15);
+}
+
 function passes(tasks: TaskEvidence, start: number, end: number) {
   const times: number[] = [];
   for (let i = start; i < end; i++) {
@@ -43,7 +56,7 @@ function passes(tasks: TaskEvidence, start: number, end: number) {
   }
   // Sum equal distributions in the same order so a permutation cannot break a tie.
   times.sort((a, b) => a - b);
-  const credit = times.reduce((sum, t) => sum + 1 / (1 + Math.max(0, t - 2) / 15), 0);
+  const credit = times.reduce((sum, t) => sum + timingCredit(t), 0);
   return { count: times.length, credit };
 }
 
@@ -62,9 +75,8 @@ export function maxDeviationPct(grid?: LoadGrid) {
   return worst;
 }
 
-/** A score is comparable only with all five inputs. No fallback to presets or reported grades. */
+/** Keep the same eligibility checks across versions, including the signed repeat grid. */
 export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX) {
-  const speed = (value: number, target: number) => speedCredit(value, target, version);
   const evidence = readEvidence(run, run.evidence);
   const tasks = evidence?.no_think, grid = evidence?.grid;
   const {
@@ -77,18 +89,40 @@ export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX
     if (!matchesMedian(run, key)) return null;
   }
 
+  const worst = maxDeviationPct(grid);
+  if (worst === null) return null;
+
+  if (version === "0.6") {
+    // Every scheduled task counts equally. Sum all times together so moving
+    // an identical full pass between core and hard cannot change a tie.
+    const { count, credit } = passes(tasks, 0, 109);
+    const hardPasses = tasks.points.slice(69).filter(score => score === 2).length;
+    const tools = INDEX_PARTS[0].max * count / 109;
+    const timing = INDEX_PARTS[1].max * credit / 109;
+    return {
+      version, total: tools + timing, tools, timing,
+      corePasses: count - hardPasses, hardPasses, spreadPct: worst,
+    };
+  }
+
+  const speed = (value: number, target: number) => speedCredit(value, target, version);
   const core = passes(tasks, 0, 69), hard = passes(tasks, 69, 109);
   const tools = weights.tools * weighted(core.count, hard.count);
   const timing = weights.timing * weighted(core.credit, hard.credit);
   const solo = weights.solo * (0.5 * clamp((3000 - wait) / 2700)
     + 0.25 * speed(draft, 100) + 0.25 * speed(adv, 80));
   const shared = weights.shared * (speed(c4, 200) + speed(c8, 300)) / 2;
-  const worst = maxDeviationPct(grid);
-  if (worst === null) return null;
   const stability = weights.stability * clamp((10 - worst) / 7);
   return {
-    total: tools + timing + solo + shared + stability,
+    version, total: tools + timing + solo + shared + stability,
     tools, timing, solo, shared, stability,
     corePasses: core.count, hardPasses: hard.count, spreadPct: worst,
   };
+}
+
+/** Present only the terms that earned points in the selected formula. */
+export function scoredParts(index: NonNullable<ReturnType<typeof provisionalIndex>>) {
+  return index.version === "0.6"
+    ? INDEX_PARTS.map(part => ({ ...part, value: index[part.key] }))
+    : PREVIOUS_PARTS.map(part => ({ ...part, value: index[part.key] }));
 }

@@ -81,7 +81,6 @@ def _stream_once(url, model, messages, api_key=None, timeout=180, include_usage=
 
     t0 = time.monotonic()
     ttft_ms = None
-    first_choice_ms = None
     prompt_tokens = None
 
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -98,25 +97,28 @@ def _stream_once(url, model, messages, api_key=None, timeout=180, include_usage=
                 continue
             if not isinstance(chunk, dict):
                 continue
+            if chunk.get("error") is not None:
+                raise _StreamFailure("server reported an error during the stream")
             now_ms = (time.monotonic() - t0) * 1000.0
             usage = chunk.get("usage")
             if isinstance(usage, dict):
                 pt = usage.get("prompt_tokens")
-                if isinstance(pt, int) and not isinstance(pt, bool) and pt > 0:
+                if type(pt) is int and 0 < pt <= 1_000_000:
                     prompt_tokens = pt
             choices = chunk.get("choices")
             if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                if first_choice_ms is None:
-                    first_choice_ms = now_ms
                 delta = choices[0].get("delta")
                 if isinstance(delta, dict) and ttft_ms is None:
-                    text = delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning") or ""
-                    if text:
+                    if any(isinstance(delta.get(k), str) and delta[k] for k in ("content", "reasoning_content", "reasoning")):
                         ttft_ms = now_ms
 
-    end_ms = (time.monotonic() - t0) * 1000.0
-    measured_ms = ttft_ms if ttft_ms is not None else (first_choice_ms if first_choice_ms is not None else end_ms)
-    return max(0.1, measured_ms), prompt_tokens
+    if ttft_ms is None:
+        raise _StreamFailure("stream ended without a text or reasoning token")
+    return max(0.1, ttft_ms), prompt_tokens
+
+
+class _StreamFailure(Exception):
+    """A local diagnostic that contains no server-provided text."""
 
 
 def _stream_with_fallback(url, model, messages, api_key=None, timeout=180):
@@ -166,6 +168,8 @@ def probe_prefix_replay(base_url, model, context_window=None, api_key=None, time
     try:
         cold_ms, pt_cold = _stream_with_fallback(url, model, cold_messages, api_key=api_key, timeout=timeout)
         warm_ms, pt_warm = _stream_with_fallback(url, model, warm_messages, api_key=api_key, timeout=timeout)
+    except _StreamFailure as e:
+        return {"available": False, "version": PREFIX_REPLAY_VERSION, "prefix_sha256": prefix_sha, "reason": str(e)}
     except urllib.error.HTTPError as e:
         return {
             "available": False,

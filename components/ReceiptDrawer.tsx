@@ -105,7 +105,7 @@ export function ReceiptDrawer({
   );
   const verifyCmd = dlUrl
     ? `${UVX} receiptbench validate ${run.run_id}.rbz`
-    : `${UVX} receiptbench validate <bundle>.rbz`;
+    : null;
 
   return (
       <dialog
@@ -300,12 +300,12 @@ export function ReceiptDrawer({
                   This is an example row, so no signed <code className="font-mono">.rbz</code> bundle exists on Hugging Face.
                 </p>
               )}
-              <div>
+              {verifyCmd && <div>
                 <p className="mb-1 text-xs font-semibold text-ink">Verify locally</p>
                 <pre className="cmd text-xs" tabIndex={0}>
                   <code>{verifyCmd}</code>
                 </pre>
-              </div>
+              </div>}
             </div>
           )}
         </div>

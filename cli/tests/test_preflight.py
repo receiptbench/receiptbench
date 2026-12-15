@@ -63,6 +63,138 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertEqual(url, "http://127.0.0.1:11434/v1")
         self.assertEqual(ids, ["qwen3:32b"])
 
+    def test_discovery_skips_servers_with_no_models(self):
+        with patch.object(capture, "check_openai_endpoint", side_effect=[("", []), ("", ["ready"])]):
+            self.assertEqual(capture.discover_local_server(["http://empty", "http://ready"], probe_listening=False),
+                             ("http://ready/v1", ["ready"]))
+
+    def test_explicit_model_controls_metadata_even_when_another_model_is_loaded(self):
+        target = "org/second-Q4_K_M"
+        payload = {"data": [
+            {"id": "org/first-FP8", "context_window": 1024, "status": {"value": "loaded"}},
+            {"id": target, "owned_by": "tensorfold", "context_window": 65536},
+        ]}
+        for flag in ("--served-model", "--model-repo"):
+            with self.subTest(flag=flag), patch.object(cli, "cmd_run") as run, \
+                 patch("urllib.request.urlopen", return_value=_FakeResp(payload)), \
+                 patch.object(capture, "_get_json", return_value=None), \
+                 patch.object(capture, "inspect_local_processes") as inspect:
+                cli.main(["run", "--quick", "--base-url", "http://localhost:1234", flag, target])
+                args = run.call_args.args[0]
+                cli._fill_run_args(args, interactive=False)
+                self.assertEqual(args.model_repo, target)
+                self.assertEqual(args.engine, "tensorfold")
+                self.assertEqual(args.quant, "Q4_K_M")
+                self.assertEqual(args.context_window, 65536)
+                inspect.assert_not_called()
+
+    def test_snapshot_repo_takes_priority_over_slash_alias_unless_overridden(self):
+        sha = "b" * 40
+        payload = {"data": [{"id": "vendor/alias", "root": "/fake/models--org--real-BF16/snapshots/" + sha}]}
+        for override in (False, True):
+            with self.subTest(override=override), patch.object(cli, "cmd_run") as run, \
+                 patch("urllib.request.urlopen", return_value=_FakeResp(payload)), \
+                 patch.object(capture, "_get_json", return_value=None), \
+                 patch.object(capture, "resolve_hf_revision", return_value="a" * 40) as resolve:
+                extra = ["--model-repo", "manual/repo"] if override else []
+                cli.main(["run", "--base-url", "http://mock.invalid", "--engine", "vllm",
+                          "--cooling", "air", "--quant", "BF16", *extra])
+                args = run.call_args.args[0]
+                cli._fill_run_args(args, interactive=False)
+                self.assertEqual(args.served_model, "vendor/alias")
+                self.assertEqual(args.model_repo, "manual/repo" if override else "org/real-BF16")
+                self.assertEqual(args.revision, "a" * 40 if override else sha)
+                self.assertEqual(resolve.call_count, int(override))
+
+    def test_snapshot_repo_matching_another_served_id_never_switches_the_request(self):
+        sha = "c" * 40
+        payload = {"data": [
+            {"id": "vendor/alias", "root": "/hf/models--org--real-BF16/snapshots/" + sha,
+             "context_window": 4096, "status": {"value": "loaded"}},
+            {"id": "org/real-BF16", "context_window": 32768},
+        ]}
+        for quick in (False, True):
+            with self.subTest(quick=quick), patch.object(cli, "cmd_run") as run, \
+                 patch("urllib.request.urlopen", return_value=_FakeResp(payload)), \
+                 patch.object(capture, "_get_json", return_value=None), \
+                 patch.object(capture, "resolve_hf_revision") as resolve:
+                cli.main(["run", "--base-url", "http://mock.invalid", "--engine", "vllm",
+                          "--cooling", "air", *(["--quick"] if quick else [])])
+                args = run.call_args.args[0]
+                cli._fill_run_args(args, interactive=False)
+                self.assertEqual((args.served_model, args.model_repo), ("vendor/alias", "org/real-BF16"))
+                self.assertEqual((args.quant, args.context_window), ("BF16", 4096))
+                if not quick:
+                    self.assertEqual(args.revision, sha)
+                resolve.assert_not_called()
+
+    def test_auxiliary_paths_never_supply_the_primary_model_snapshot(self):
+        secondary = "/fake/models--org--draft-FP8/snapshots/" + "d" * 40
+        main = "/fake/models--org--main-BF16/snapshots/" + "a" * 40
+        for cmd in (["vllm", "serve", "org/primary", "--tokenizer", secondary],
+                    ["llama-server", "--model", "/fake/main.gguf", "--model-draft", secondary],
+                    ["python", "-m", "sglang.launch_server", "--tokenizer-path=" + secondary]):
+            info = capture._parse_engine_cmdline(cmd)
+            self.assertIsNone(info["model_repo"])
+            self.assertIsNone(info["model_revision"])
+            self.assertIsNone(info["quant"])
+        info = capture._parse_engine_cmdline(["python", "-m", "sglang.launch_server",
+                                              "--tokenizer-path", secondary, "--model-path=" + main])
+        self.assertEqual((info["model_repo"], info["model_revision"]), ("org/main-BF16", "a" * 40))
+
+    def test_interactive_choice_selects_metadata_before_suggesting_repo(self):
+        target = "org/second-Q4_K_M"
+        payload = {"data": [
+            {"id": "org/first-FP8", "context_window": 1024, "status": {"value": "loaded"}},
+            {"id": target, "owned_by": "tensorfold", "context_window": 65536},
+        ]}
+        with patch.object(cli, "cmd_run") as run, patch.object(capture, "_get_json", return_value=None), \
+             patch("urllib.request.urlopen", return_value=_FakeResp(payload)) as models:
+            cli.main(["run", "--base-url", "http://mock.invalid", "--revision", "a" * 40, "--cooling", "air"])
+            args = run.call_args.args[0]
+            answers = iter(["2", ""])
+            cli._fill_run_args(args, interactive=True, ask=lambda prompt: next(answers))
+        models.assert_called_once()
+        self.assertEqual((args.served_model, args.model_repo), (target, target))
+        self.assertEqual((args.engine, args.quant, args.context_window), ("tensorfold", "Q4_K_M", 65536))
+
+    def test_unknown_served_alias_does_not_inherit_another_models_defaults(self):
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"data": [{"id": "org/wrong-FP8"}]})), \
+             patch.object(capture, "_get_json", return_value={"model_path": "wrong-FP8", "context_length": 2048}):
+            info = capture.inspect_openai_endpoint("http://example.invalid", served_model="alias")
+            self.assertIsNone(info["quant"])
+            self.assertIsNone(info["context_window"])
+
+    def test_ambiguous_repo_needs_a_served_model(self):
+        with patch.object(cli, "cmd_run") as run, \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"model_ids": ["first", "second"]}):
+            cli.main(["run", "--base-url", "http://example.invalid", "--model-repo", "org/unknown"])
+            with self.assertRaisesRegex(SystemExit, "--served-model"):
+                cli._fill_run_args(run.call_args.args[0], interactive=False)
+
+    def test_ollama_metadata_matches_the_requested_model(self):
+        status = {"models": [{"name": "wrong", "context_length": 1024},
+                             {"model": "target", "context_length": 8192, "details": {"quantization_level": "Q8_0"}}]}
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"data": [{"id": "wrong"}, {"id": "target"}]})), \
+             patch.object(capture, "_get_json", side_effect=lambda url: status if url.endswith("/api/ps") else None):
+            info = capture.inspect_openai_endpoint("http://example.invalid", served_model="target")
+            self.assertEqual((info["context_window"], info["quant"]), (8192, "Q8_0"))
+
+    def test_unrelated_server_processes_cannot_supply_launch_settings(self):
+        processes = "llama-server --port 1111 --dtype BF16\nllama-server --port 2222 --dtype FP8 -c 65536 -ctk q4_0"
+        with patch.object(capture, "sh", return_value=processes):
+            self.assertEqual(capture.inspect_local_processes()["ports"], [1111, 2222])
+            self.assertEqual(capture.inspect_local_processes(3333), {})
+            first = capture.inspect_local_processes(1111)
+            self.assertEqual(first["ports"], [1111])
+            self.assertIsNone(first["context_window"])
+            self.assertEqual(first["launch_args"], ["--port", "1111", "--dtype", "BF16"])
+            second = capture.inspect_local_processes(2222)
+            self.assertEqual(cli.fidelity.infer_fidelity_tier("BF16", second["launch_args"]), "lossy")
+        for alias in ("-ctk", "-ctv"):
+            self.assertEqual(cli.redact_args([alias, "/private/path"]), [alias, "<redacted>"])
+            self.assertEqual(cli.fidelity.infer_fidelity_tier("BF16", cli.redact_args([alias + "=q4_0"])), "lossy")
+
     def test_fill_run_args_auto_detects_served_model_and_prompts_only_gaps(self):
         args = argparse.Namespace(
             base_url="",
@@ -81,8 +213,10 @@ class PreflightAndZeroFormTests(unittest.TestCase):
              patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8080", ["qwen3-32b.gguf"])), \
              patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8080/v1/models", "model_ids": ["qwen3-32b.gguf"], "engine": "llamacpp", "context_window": 32768}), \
              patch.object(capture, "search_hf_models", return_value=["Qwen/Qwen3-32B", "unsloth/Qwen3-32B-GGUF"]), \
-             patch.object(capture, "resolve_hf_revision", return_value=sha):
+             patch.object(capture, "resolve_hf_revision", return_value=sha), \
+             patch.object(cli.sys, "stderr", io.StringIO()) as stderr:
             cli._fill_run_args(args, ask=lambda _p: next(answers), interactive=True)
+        self.assertIn("--launch-args --", stderr.getvalue())
         self.assertEqual(args.base_url, "http://127.0.0.1:8080/v1")
         self.assertEqual(args.model_repo, "Qwen/Qwen3-32B")
         self.assertEqual(args.served_model, "qwen3-32b.gguf")
@@ -147,6 +281,10 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("https://receiptbench.dev/run/test-123", md)
 
     def test_detect_hardware_class_multigpu_amd_and_custom(self):
+        for names in (["RTX 5090", "RTX 4090"], ["RTX 4090"] * 3, ["RTX 3090"] * 8,
+                      ["RTX 5080"] * 2, ["RTX PRO BLACKWELL"] * 4):
+            with self.subTest(names=names), patch.object(capture, "gpus", return_value=[{"name": n} for n in names]):
+                self.assertEqual(capture.detect_hardware_class(1), "custom")
         with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 3090"}, {"name": "NVIDIA GeForce RTX 3090"}]):
             self.assertEqual(capture.detect_hardware_class(1), "rtx-3090-2x")
         with patch.object(capture, "gpus", return_value=[{"name": "NVIDIA GeForce RTX 5090"}] * 4):
@@ -162,6 +300,36 @@ class PreflightAndZeroFormTests(unittest.TestCase):
              patch.object(capture, "system", return_value={"cpu": "Generic x86_64"}), \
              patch.object(capture, "sh", return_value=None):
             self.assertEqual(capture.detect_hardware_class(1), "custom")
+
+    def test_custom_rocm_inventory_keeps_card_names_and_counts(self):
+        products = "\n".join(f"GPU[{i}] : Card series: Radeon RX 7900 XTX" for i in range(3))
+        products += "\nGPU[1] : Card series: Radeon RX 7900 XTX\nGPU[1] : Card model: duplicate"
+        with patch.object(capture, "sh", side_effect=[None, products]):
+            cards = capture.gpus()
+        self.assertEqual([g["name"] for g in cards], ["Radeon RX 7900 XTX"] * 3)
+        self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+        self.assertEqual(capture.detect_hardware_class(1, cards[:2]), "amd-7900-xtx-2x")
+        self.assertEqual(capture.detect_hardware_class(1, cards[:1]), "amd-7900-xtx")
+
+    def test_mixed_vendors_and_incomplete_inventory_never_imply_one_card(self):
+        products = "GPU[0] : Card series : AMD Radeon RX 7900 XTX"
+        with patch.object(capture, "sh", side_effect=["NVIDIA RTX 4090,1,200,2050", products]):
+            cards = capture.gpus()
+        self.assertEqual([c["name"] for c in cards], ["NVIDIA RTX 4090", "AMD Radeon RX 7900 XTX"])
+        self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+        self.assertTrue(cli.requires_nvidia_proof("custom", [c["name"] for c in cards]))
+        for name in ("Unknown", "N/A", "Not available", ""):
+            with patch.object(capture, "sh", side_effect=[None, products + "\nGPU[1] : Card series : " + name]):
+                cards = capture.gpus()
+            self.assertEqual(len(cards), 2)
+            self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+
+    def test_indexed_device_with_missing_series_remains_in_inventory(self):
+        products = "GPU[0] : Card series : Radeon RX 7900 XTX\nGPU[1] : Card model : Unknown"
+        with patch.object(capture, "sh", side_effect=[None, products]):
+            cards = capture.gpus()
+        self.assertEqual([card["name"] for card in cards], ["Radeon RX 7900 XTX", "Unknown"])
+        self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
 
     def test_listening_ports_falls_back_to_windows_netstat(self):
         sample = "  TCP    0.0.0.0:8000           0.0.0.0:0              LISTENING       1234\n  TCP    127.0.0.1:11434        0.0.0.0:0              LISTENING       5678\n"
@@ -238,8 +406,10 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *a): return False
 
-        with patch("urllib.request.urlopen", return_value=_SseResp(b'data: {"choices":[]}\n\n')) as m:
+        stream = b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[]}\n\ndata: [DONE]\n\n'
+        with patch("urllib.request.urlopen", return_value=_SseResp(stream)) as m:
             url = capture.check_chat_completion("http://127.0.0.1:8091", "qwen4")
+        self.assertEqual(json.loads(m.call_args[0][0].data)["max_tokens"], 4)
         self.assertEqual(url, "http://127.0.0.1:8091/v1/chat/completions")
         self.assertEqual(m.call_args[0][0].full_url, "http://127.0.0.1:8091/v1/chat/completions")
 
@@ -249,6 +419,55 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 capture.check_chat_completion("http://127.0.0.1:8091", "bad-model")
         self.assertIn("HTTP 404", str(ctx.exception))
         self.assertIn("model not found", str(ctx.exception))
+
+    def test_chat_preflight_rejects_non_chat_and_in_band_errors(self):
+        for response in (b"", b"<html>Login</html>", b"data: [DONE]\n", b"data: {bad}\n",
+                         b'data: {"choices":[]}\n', b'data: {"error":{"message":"no model"}}\n',
+                         b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"error":{}}\n',
+                         b":" * 65537):
+            with self.subTest(size=len(response)), patch("urllib.request.urlopen", return_value=io.BytesIO(response)):
+                with self.assertRaisesRegex(RuntimeError, "Chat preflight failed"):
+                    capture.check_chat_completion("http://mock.invalid", "example")
+
+    def test_stream_requires_text_and_allows_reasoning_and_usage_events(self):
+        for delta in ({}, {"role": "assistant"}, {"content": True}, {"content": "  "},
+                      {"reasoning_content": []}, {"reasoning": "ok"}, {"reasoning_content": "ok"}):
+            data = json.dumps({"choices": [{"delta": delta}]}).encode()
+            stream = b'data: ' + data + b'\n\ndata: {"choices":[]}\n\ndata: [DONE]\n'
+            with self.subTest(delta=delta), patch("urllib.request.urlopen", return_value=io.BytesIO(stream)):
+                if "ok" in delta.values():
+                    capture.check_chat_completion("http://mock.invalid", "example")
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "no streamed text"):
+                        capture.check_chat_completion("http://mock.invalid", "example")
+
+    def test_invalid_run_options_exit_before_auth_or_discovery(self):
+        with patch.object(cli.hub, "sign_in") as auth, patch.object(cli, "_fill_run_args") as discover:
+            for url in ("bad url", "http://a:0", "http://a:", "https://a:65536", "file:///tmp",
+                        "http://user@example.com", "http://a/#", "https://proxy?q=1", "http://[::"):
+                with self.subTest(url=url), self.assertRaisesRegex(SystemExit, "--base-url"):
+                    cli.main(["run", "--submit", "--base-url", url])
+            with self.assertRaisesRegex(SystemExit, "--dry-run"):
+                cli.main(["run", "--dry-run", "--submit"])
+            auth.assert_not_called()
+            discover.assert_not_called()
+        for url in ("https://proxy.example/path/v1", "http://localhost:8000", "http://[::1]:8080"):
+            cli._check_base_url(url)
+
+    def test_launch_flags_do_not_change_benchmark_options(self):
+        with patch.object(cli, "cmd_run") as run:
+            tail = ["--parallel", "8", "--ctx-size", "4096", "--submit"]
+            cli.main(["run", "--parallelism", "TP2", "--launch-args", "--", *tail])
+            parsed = run.call_args.args[0]
+            self.assertEqual(parsed.parallelism, "TP2")
+            self.assertFalse(parsed.submit)
+            self.assertEqual(parsed.launch_args, tail)
+            cli.main(["run", "--launch-args", "legacy", "value", "--quick"])
+            self.assertEqual(run.call_args.args[0].launch_args, ["legacy", "value"])
+            self.assertTrue(run.call_args.args[0].quick)
+            with patch.object(cli.sys, "stderr", io.StringIO()), self.assertRaises(SystemExit):
+                cli.main(["run", "--launch-args", "--parallel", "8"])
+            self.assertEqual(run.call_count, 2)
 
     def test_quick_cannot_be_combined_with_submit(self):
         with self.assertRaises(SystemExit) as ctx:
@@ -301,6 +520,27 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         docker_out = "my-vllm\tvllm/vllm-openai:latest\t0.0.0.0:8000->8000/tcp\npostgres\tpostgres:16\t5432/tcp\n"
         with patch.object(capture, "sh", return_value=docker_out):
             self.assertEqual(capture.detect_docker_container(port=8000), "my-vllm")
+
+    def test_container_selection_requires_the_host_tcp_port_or_one_unmapped_engine(self):
+        mapped = "box\tvllm\t0.0.0.0:1234->8000/tcp, :::1234->8000/tcp\n"
+        with patch.object(capture, "sh", return_value=mapped):
+            self.assertIsNone(capture.detect_docker_container(port=8000))
+            self.assertEqual(capture.detect_docker_container(port=1234), "box")
+        with patch.object(capture, "sh", return_value=mapped + "a\tvllm\t\n" + "b\tsglang\t\n"):
+            self.assertIsNone(capture.detect_docker_container(port=8000))
+        self.assertEqual(cli._server_port("https://localhost/v1"), 443)
+        self.assertEqual(cli._server_port("http://localhost/v1"), 80)
+        self.assertEqual(cli._server_port("http://[::1]:1234"), 1234)
+
+    def test_docker_selection_respects_the_target_bind_address(self):
+        containers = "lan\tvllm\t192.168.0.3:80->8000/tcp\nlocal\tvllm\t127.0.0.1:80->8000/tcp\n"
+        with patch.object(capture, "sh", return_value=containers):
+            self.assertEqual(capture.detect_docker_container(80), "local")
+            self.assertIsNone(capture.detect_docker_container(80, "::1"))
+        with patch.object(capture, "sh", return_value=containers + "ipv6\tvllm\t[::1]:80->8000/tcp\n"):
+            self.assertIsNone(capture.detect_docker_container(80))
+            self.assertEqual(capture.detect_docker_container(80, "::1"), "ipv6")
+            self.assertEqual(capture.detect_docker_container(80, "127.0.0.1"), "local")
 
     def test_low_parallel_warning_helper(self):
         self.assertEqual(cli._low_parallel_warning(["-c", "65536", "-np", "2"]), 2)
@@ -564,6 +804,8 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "submitted_at"):
                 cli.submit_bundle(p, check_only=True)
 
+    @patch.object(cli.sys, "stdin", io.StringIO())
+    @patch.object(capture, "gpus", new=lambda: [])
     def test_run_rejects_invalid_quant_and_recipe_url_at_second_1(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
              patch.object(capture, "inspect_local_processes", return_value={}), \
@@ -586,6 +828,18 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("A-Za-z0-9._+-", str(ctx.exception))
         fetch.assert_not_called()
 
+    def test_reject_oversize_launch_args_before_streaming_or_harness_fetch(self):
+        with patch.object(cli, "_preflight_saved_submitter"), patch.object(capture, "gpus", return_value=[]), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"model_ids": ["org/model"]}), \
+             patch.object(capture, "check_chat_completion") as chat, patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaisesRegex(SystemExit, "launch_args.*64"):
+                cli.main(["run", "--base-url", "https://mock.invalid", "--hardware-class", "custom",
+                          "--model-repo", "org/model", "--revision", "a" * 40, "--quant", "FP8",
+                          "--engine", "vllm", "--cooling", "air", "--launch-args", "--",
+                          *(["--parallel", "8"] * 33)])
+            chat.assert_not_called()
+            fetch.assert_not_called()
+
     def test_validate_run_metadata_catches_bot_schema_errors_and_accepts_valid(self):
         from receiptbench import rows as row_schema
         base = dict(
@@ -606,6 +860,8 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             spec_decoding="draft",
         )
         row_schema.validate_run_metadata(**base)  # must not raise
+        row_schema.validate_run_metadata(**base, launch_args=["x" * 300] * 64)
+        row_schema.validate_run_metadata(**base, gpus=["RTX 5090"] * 16)
 
         for bad_field, bad_val in (
             ("quant", "EXL3 4bpw"),
@@ -613,6 +869,8 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             ("recipe_url", "http://example.com/not-https"),
             ("engine_version", "x" * 101),
             ("model_repo", "no-slash-repo"),
+            ("launch_args", ["x" * 301]),
+            ("gpus", ["RTX 4090"] + ["AMD MI300X"] * 16),
         ):
             bad = dict(base)
             bad[bad_field] = bad_val
@@ -645,6 +903,8 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                     cli.submit_bundle(p, check_only=check_only)
                 self.assertIn("failed Certified rank checks", str(ctx.exception))
 
+    @patch.object(cli.sys, "stdin", io.StringIO())
+    @patch.object(capture, "gpus", new=lambda: [])
     def test_run_fails_fast_when_weight_hashes_unavailable_on_hf(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
              patch.object(capture, "inspect_local_processes", return_value={}), \
@@ -673,6 +933,8 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("could not hash weights", str(ctx.exception))
         fetch.assert_not_called()
 
+    @patch.object(cli.sys, "stdin", io.StringIO())
+    @patch.object(capture, "gpus", new=lambda: [])
     def test_run_fails_fast_when_linux_kernel_log_unreadable(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
              patch.object(capture, "inspect_local_processes", return_value={}), \

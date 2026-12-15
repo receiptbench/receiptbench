@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { maxDeviationPct } from "@/lib/receipt-index";
 import { loadKeys } from "@/lib/evidence";
-import { ReceiptCompare, SetupCheck, LegacyIndex } from "@/components/TaskEvidence";
+import { ReceiptCompare, LegacyIndex } from "@/components/TaskEvidence";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
@@ -12,22 +12,22 @@ import { Icon, type IconName } from "@/components/Icon";
 import { name, ref } from "@/lib/board";
 import { peer } from "@/lib/highlights";
 import { ReceiptNav, ReceiptView } from "@/components/ReceiptView";
-import { RunCommand } from "@/components/RunCommand";
+import { LocalRun } from "@/components/LocalRun";
+import { CopyButton } from "@/components/CopyButton";
+import { setupText } from "@/lib/local-run";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
 import ReceiptLoading from "@/components/ReceiptLoading";
 import { Receipt } from "@/components/Receipt";
-import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
 import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
-import { engineFullLabel, hardwareLabel } from "@/lib/hardware";
-import { LEVELS, isRanked } from "@/lib/levels";
+import { engineFullLabel, hardwareKey, hardwareLabel } from "@/lib/hardware";
+import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
-import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
@@ -36,7 +36,7 @@ export const revalidate = 60;
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
   if (!run) return { title: "Run not found", robots: { index: false } };
-  const title = modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class);
+  const title = modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class, run.hardware.gpus);
   if (run.example || !isRanked(run.cert_level)) return { title, robots: { index: false, follow: true } };
   const url = "/run/" + encodeURIComponent(run.run_id);
   const description = "Benchmark by @" + run.submitter + " · " + run.quant + ". See speed, tool results and signed evidence.";
@@ -158,7 +158,8 @@ async function RunDetails({run}: {run: Run}) {
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
   // Use the leaderboard's exact ranks in this hardware class, independent of a visitor's filters.
 
-  const cohort = pool.filter(r => r.hardware.hardware_class === hw.hardware_class);
+  const key = hardwareKey(run);
+  const cohort = pool.filter(r => hardwareKey(r) === key);
   // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
@@ -166,7 +167,7 @@ async function RunDetails({run}: {run: Run}) {
     const overallPool = pool
       .filter((r) => overallScore(r, tilt, pool) !== null)
       .sort((a, b) => overallScore(b, tilt, pool)! - overallScore(a, tilt, pool)!);
-    const rig = overallPool.filter((r) => r.hardware.hardware_class === hw.hardware_class);
+    const rig = overallPool.filter((r) => hardwareKey(r) === key);
     const rankOf = (rows: Run[]) => {
       const idx = rows.findIndex((r) => r.run_id === run.run_id);
       if (idx < 0) return undefined;
@@ -177,21 +178,8 @@ async function RunDetails({run}: {run: Run}) {
     return { breakdown, rankAll, rankRig, rigCount: rig.length, count: overallPool.length };
   };
 
-  const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
-  const independent = (run.verifications ?? []).filter(
-    (v) => v.verifier.trim().toLowerCase() !== run.submitter.trim().toLowerCase(),
-  );
+  const independent = independentChecks(run);
   const independentPasses = independent.filter(v => v.result === "pass").length;
-
-  // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
-  const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: reproduceEngine, quant: run.quant, hardwareClass: hw.hardware_class });
-  const reproduce = [
-    UVX + " receiptbench run",
-    "  --model-repo " + (run.example ? "'<model-repo>'" : shellQuote(run.model_repo)),
-    "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
-    "  --engine " + shellQuote(reproduceEngine),
-    "  --quant " + shellQuote(run.quant),
-  ].join(" ");
 
   const receiptJson = JSON.stringify(
     {
@@ -228,9 +216,7 @@ async function RunDetails({run}: {run: Run}) {
   );
   const verifyCmd = bundleUrl
     ? `${UVX} receiptbench validate ${run.run_id}.rbz`
-    : `${UVX} receiptbench validate <bundle>.rbz`;
-  const mdText = markdownReceipt(run);
-  const oneLinePost = postText(run);
+    : null;
 
   const grid=run.evidence?.grid;
   const repeats = grid ? loadKeys.map(key=>({
@@ -244,7 +230,7 @@ async function RunDetails({run}: {run: Run}) {
   ];
 
   const history: { who: string; when: string; what: string; icon: IconName; tone: string }[] = [
-    ...(run.verifications ?? []).map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: "user-check" as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
+    ...independent.map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: "user-check" as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
     ...(ranked
       ? [{ who: "ReceiptBench bot", when: run.accepted_at ?? run.submitted_at, what: "Automated validation accepted this receipt.", icon: "bot" as IconName, tone: "text-muted" }]
       : run.accepted_at
@@ -303,27 +289,7 @@ async function RunDetails({run}: {run: Run}) {
     ["Harness version", run.harness_version],
   ];
 
-  const setup = (
-      <section id="run-setup" tabIndex={-1} className="card w-full">
-        {commandOk && <CopyButton text={reproduce} label="Copy command" />}
-        <h2 className="text-xl font-semibold">Run {ref(run)} locally</h2>
-        <p className="mt-2">
-          {run.recipe_url ? (
-            <>Start the model server using the <a className="prose-link" href={run.recipe_url}>contributor’s setup guide</a>. Check the revision and profile against this receipt.</>
-          ) : (
-            <>The contributor didn’t share server instructions. Start a compatible model server before running this benchmark.</>
-          )}
-        </p>
-        <p className="mb-3 mt-2 text-sm text-muted">The command below tests your server locally. Leave Engine URL blank to detect it automatically. Check the engine build, cache precision, draft model and template separately.</p>
-        <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
-        <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
-        <SetupCheck />
-        <RunCommand
-          submit={false}
-          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
-        />
-      </section>
-  );
+  const setup = <LocalRun key={run.run_id} run={run} />;
   const evidence = (
     <div className="space-y-4">
       <p className="wrap-anywhere text-sm">Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}</p>
@@ -415,7 +381,7 @@ async function RunDetails({run}: {run: Run}) {
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.5 and v0.4 measure stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
+                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. Stability is reported separately in v0.6. Versions 0.5 and 0.4 score throughput variation. In v0.3, thermal slowdown halves the stability points."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -505,15 +471,16 @@ async function RunDetails({run}: {run: Run}) {
         </section>
       ) : null}
 
-      <RunProofTabs
+      <Suspense fallback={null}><RunProofTabs
         receiptJson={receiptJson}
         messages={{
-          "0.5": {markdown: mdText, post: oneLinePost},
+          "0.6": {markdown: markdownReceipt(run, "0.6"), post: postText(run, "0.6")},
+          "0.5": {markdown: markdownReceipt(run, "0.5"), post: postText(run, "0.5")},
           "0.4": {markdown: markdownReceipt(run, "0.4"), post: postText(run, "0.4")},
         }}
         verifyCmd={verifyCmd}
         bundleUrl={bundleUrl}
-      />
+      /></Suspense>
 
     </div>
   );
@@ -521,7 +488,7 @@ async function RunDetails({run}: {run: Run}) {
     <article className="rb-detail space-y-4">
       <Suspense fallback={<Link href="/">← Leaderboard</Link>}>
         <ReceiptNav r={run} options={Object.fromEntries(pool.map(r=>[r.run_id,
-          name(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
+          name(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
       </Suspense>
 
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
@@ -551,31 +518,34 @@ async function RunDetails({run}: {run: Run}) {
                 </span>
               </>
             ) : null}{" "}
-            · {hardwareLabel(hw.hardware_class)} · {run.quant} · {day(run.submitted_at)}
+            · {hardwareLabel(hw.hardware_class, hw.gpus)} · {run.quant} · {day(run.submitted_at)}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
             <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
+            {run.recipe_url ? (
+              <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="rb-link"
+                aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
+                Setup guide ↗
+              </a>
+            ) : !run.example && <span className="partial-setup">Partial setup</span>}
           </p>
         </div>
         <div className="rb-run-actions sm:justify-self-start lg:col-span-5 lg:justify-self-end">
-          {run.recipe_url ? (
-            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary" title={run.recipe_url}
-              aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
-              <Icon name="folder-git-2" size={16} />
-              Setup guide
-            </a>
-          ) : null}
+          <a className="btn-primary" href="#setup">
+            <Icon name="terminal" size={16} /> Run locally
+          </a>
+          <CopyButton text={setupText(run)} label="Copy setup" />
           {bundleUrl ? (
-            <a href={bundleUrl} className={run.recipe_url ? "btn-secondary text-sm" : "btn-primary text-sm"}>
+            <a href={bundleUrl} className="btn-secondary text-sm">
               <Icon name="download" size={16} />
               Download .rbz
             </a>
           ) : (
             <a className="btn-secondary" href={ranked ? "#evidence" : "#proof-h"}>Evidence</a>
           )}
-          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
+          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} available={pool.map(r => r.run_id)} /></Suspense>}
         </div>
       </header>
 
@@ -589,11 +559,11 @@ async function RunDetails({run}: {run: Run}) {
               <span>{engineFullLabel(sw.engine,sw.engine_version)} · {hw.parallelism || "Parallelism unknown"} · {run.quant}</span>
               <span>{independent.length ? independentPasses+" of "+independent.length+" independent checks matched" : "No independent reruns"} · <a href="#evidence" className="prose-link">See evidence</a></span>
             </div>}
-            legacy={<Suspense fallback={null}><LegacyIndex run={run} hardware={hardwareLabel(hw.hardware_class)} onFrontier={onFrontier}
+            legacy={<Suspense fallback={null}><LegacyIndex run={run} hardware={hardwareLabel(hw.hardware_class, hw.gpus)} onFrontier={onFrontier}
               scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }} /></Suspense>}
           />
         </Suspense>
-      ) : <><p>Unranked receipt · No ReceiptIndex score.</p>{evidence}{setup}</>}
+      ) : <><p>Unranked receipt · No ReceiptIndex score.</p>{evidence}<div id="setup" tabIndex={-1}>{setup}</div></>}
     </article>
   );
 }

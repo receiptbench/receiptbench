@@ -153,6 +153,15 @@ def _str_list(v, field, max_items, max_len=MAX_STR):
     return [_str(x, field + "[]", max_len) for x in v]
 
 
+def _launch_args(args):
+    return _str_list(args, "software.launch_args", MAX_ARGS, 300)
+
+
+def _gpu_inventory(names):
+    names = _str_list(names, "hardware.gpus", MAX_LIST)
+    return None if names is None else [_text(name, "hardware.gpus[]") for name in names]
+
+
 def check_result_size(members):
     data = members.get("result.json")
     if data is not None and len(data) > MAX_RESULT_BYTES:
@@ -175,6 +184,8 @@ def validate_run_metadata(
     interconnect=None,
     cable=None,
     engine_version=None,
+    launch_args=None,
+    gpus=None,
     spec_decoding="none",
     clock_cap_mhz=None,
     ambient_c=None,
@@ -204,6 +215,7 @@ def validate_run_metadata(
         except RowError as e:
             raise RowError(f"{e} (must be an https:// URL up to 300 chars)") from None
     _enum(hardware_class, "hardware.hardware_class", tuple(HARDWARE_CLASSES))
+    _gpu_inventory(gpus)
     for k, val in (("parallelism", parallelism), ("interconnect", interconnect), ("cable", cable)):
         if val not in (None, ""):
             _text(val, "hardware." + k)
@@ -218,6 +230,7 @@ def validate_run_metadata(
     if start_state not in (None, ""):
         _enum(start_state, "hardware.start_state", START_STATES)
     _enum(engine, "software.engine", ENGINES)
+    _launch_args(launch_args)
     if engine_version not in (None, ""):
         _text(engine_version, "software.engine_version", MAX_SHORT)
     if spec_decoding is not None:
@@ -273,9 +286,9 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
             hw[k] = v
     if hw_in.get("start_state") not in (None, ""):
         hw["start_state"] = _enum(hw_in.get("start_state"), "hardware.start_state", START_STATES)
-    gpus = _str_list(hw_in.get("gpus"), "hardware.gpus", MAX_LIST)
+    gpus = _gpu_inventory(hw_in.get("gpus"))
     if gpus is not None:
-        hw["gpus"] = [_text(g, "hardware.gpus[]") for g in gpus]
+        hw["gpus"] = gpus
     row["hardware"] = hw
 
     sw_in = _obj(r.get("software"), "software")
@@ -286,7 +299,7 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
         sw["stack_hash"] = _str(sw_in.get("stack_hash"), "software.stack_hash", 64, SHA256)
     if sw_in.get("spec_decoding") is not None:
         sw["spec_decoding"] = _enum(sw_in.get("spec_decoding"), "software.spec_decoding", SPEC)
-    args = _str_list(sw_in.get("launch_args"), "software.launch_args", MAX_ARGS, 300)
+    args = _launch_args(sw_in.get("launch_args"))
     if args is not None:
         from .redact import redact_args
         # Re-apply the launch_args allowlist on the bot side: the bundle may come from an old CLI.

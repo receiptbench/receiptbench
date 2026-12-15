@@ -4,7 +4,8 @@ import { Icon } from "@/components/Icon";
 import { SubmitFlow } from "@/components/SubmitFlow";
 import { SubmissionStatus } from "@/components/SubmissionStatus";
 import { CHECK_GROUPS, CHECKS } from "@/lib/checks";
-import { DEFAULT_DATASET, datasetId } from "@/lib/site";
+import { CLI_VERSION, DEFAULT_DATASET, datasetId } from "@/lib/site";
+import { CURRENT_INDEX } from "@/lib/receipt-index";
 
 export const metadata: Metadata = { title: "Submit a run" };
 
@@ -13,29 +14,27 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
   const ds = datasetId();
   const dsFlag = ds === DEFAULT_DATASET ? "" : " --dataset " + ds;
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
       <header>
         <h1 className="text-[28px] font-bold tracking-tight sm:text-[40px]">Submit a run</h1>
-        <p className="mt-2 max-w-prose text-lg text-muted">
-          Run a local check first or submit a full benchmark. The CLI previews the upload and asks for approval. Large files may be truncated in the preview. Review the full archive, including raw reports and local identifiers, before approving. <Link href="/standard" className="prose-link inline-block">Read the standard (spec v0.1)</Link>
+        <p className="mt-2 max-w-prose text-base text-muted">
+          Try a short local test or run the full benchmark. Review the entire archive before publishing. The CLI preview can shorten large files.
         </p>
-        <a href="#status" className="prose-link mt-3 inline-block text-sm">Track an existing submission</a>
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <span>CLI {CLI_VERSION}</span>
+          <Link href="/standard" className="prose-link">Spec v0.1 · ReceiptIndex v{CURRENT_INDEX}</Link>
+          <a href="#status" className="prose-link">Track an existing submission</a>
+        </div>
       </header>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-muted">Requires:</span>
+          <span className="font-semibold text-muted">Requirements</span>
           <span className="req-pill">uv</span>
           <span className="req-pill">git</span>
           <span className="req-pill">Hugging Face account to publish</span>
           <span className="req-pill">OpenAI-compatible API</span>
         </div>
-        <p className="flex items-start gap-2 font-medium text-good">
-          <Icon name="shield-check" size={16} className="mt-0.5 shrink-0" />
-          <span>
-            Certified preflight checks sign-in, <code className="font-mono">/v1/models</code> &amp; 1-token chat before benchmarking
-          </span>
-        </p>
       </div>
 
       <SubmitFlow dsFlag={dsFlag} />

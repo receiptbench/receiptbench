@@ -152,9 +152,9 @@ export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBr
             {b.decode.toFixed(1)}<span className="text-xs font-normal text-muted">/{b.weights.decode}</span>
           </dd>
           <dd className="text-[11px] text-muted">
-            {b.decodeDraftMax > 0 ? `${b.decodeDraft.toFixed(1)}/${b.decodeDraftMax.toFixed(0)} draft` : null}
+            {b.decodeDraftMax > 0 ? `${b.decodeDraft.toFixed(1)}/${fmtMax(b.decodeDraftMax)} draft` : null}
             {b.decodeDraftMax > 0 && b.decodeAdvMax > 0 ? " + " : null}
-            {b.decodeAdvMax > 0 ? `${b.decodeAdv.toFixed(1)}/${b.decodeAdvMax.toFixed(0)} adv` : null}
+            {b.decodeAdvMax > 0 ? `${b.decodeAdv.toFixed(1)}/${fmtMax(b.decodeAdvMax)} adv` : null}
           </dd>
         </div>
 
@@ -167,9 +167,9 @@ export function IndexDetails({ run, b, compact = false }: { run: Run; b: IndexBr
             {b.concurrency.toFixed(1)}<span className="text-xs font-normal text-muted">/{b.weights.concurrency}</span>
           </dd>
           <dd className="text-[11px] text-muted">
-            {b.c4Max > 0 ? `${b.c4.toFixed(1)}/${b.c4Max.toFixed(0)} C4` : null}
+            {b.c4Max > 0 ? `${b.c4.toFixed(1)}/${fmtMax(b.c4Max)} C4` : null}
             {b.c4Max > 0 && b.c8Max > 0 ? " + " : null}
-            {b.c8Max > 0 ? `${b.c8.toFixed(1)}/${b.c8Max.toFixed(0)} C8` : null}
+            {b.c8Max > 0 ? `${b.c8.toFixed(1)}/${fmtMax(b.c8Max)} C8` : null}
           </dd>
         </div>
 

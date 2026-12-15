@@ -1,13 +1,12 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { viewIndexVersion } from "@/lib/board";
+import type { IndexVersion } from "@/lib/receipt-index";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
-
-import { CURRENT_INDEX, type IndexVersion } from "@/lib/receipt-index";
-
-export const ReceiptVersion = createContext<IndexVersion>(CURRENT_INDEX);
 
 export function RunProofTabs({
   receiptJson,
@@ -17,10 +16,10 @@ export function RunProofTabs({
 }: {
   receiptJson: string;
   messages: Record<IndexVersion, {markdown: string; post: string}>;
-  verifyCmd: string;
+  verifyCmd: string | null;
   bundleUrl: string | null;
 }) {
-  const { markdown, post } = messages[useContext(ReceiptVersion)];
+  const { markdown, post } = messages[viewIndexVersion(useSearchParams())];
   const [tab, setTab] = useState<"json" | "verify" | "share">("json");
 
   return (
@@ -28,7 +27,7 @@ export function RunProofTabs({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <h2 id="proof-h" className="flex items-center gap-2 text-xl font-semibold text-ink">
           <Icon name="file-signature" size={20} className="text-gold" />
-          Signed proof &amp; share
+          {bundleUrl ? "Signed proof & share" : "Example data & share"}
         </h2>
         <div className="grid w-full grid-flow-col sm:inline-flex sm:w-auto" role="group" aria-label="Proof and share views">
           <button
@@ -71,22 +70,20 @@ export function RunProofTabs({
         </div>
       ) : tab === "verify" ? (
         <div className="space-y-3 text-sm text-muted">
-          <p>
-            Download the signed <code className="font-mono text-ink">.rbz</code> archive to inspect the raw harness CSVs, tool-eval JSON, provenance snapshots, and ed25519 signature locally.
-          </p>
-          {bundleUrl ? (
-            <div>
+          {bundleUrl && verifyCmd ? (
+            <>
+              <p>Download the signed archive. Run this command in the download folder to check its contents and signature.</p>
               <a href={bundleUrl} className="btn-secondary text-sm">
                 <Icon name="download" size={16} />
                 Download signed .rbz
               </a>
-            </div>
+              <Command text={verifyCmd} label="Copy verify command" />
+            </>
           ) : (
             <p className="rounded-lg border border-dashed border-line-strong p-3 text-ink">
-              Example row: no signed <code className="font-mono">.rbz</code> archive exists on Hugging Face.
+              This example has no signed <code className="font-mono">.rbz</code> archive to verify.
             </p>
           )}
-          <Command text={verifyCmd} label="Copy verify command" missing={[]} />
         </div>
       ) : (
         <div className="space-y-3">

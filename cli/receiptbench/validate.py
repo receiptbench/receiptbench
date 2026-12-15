@@ -1,13 +1,14 @@
 import csv
 import json
 import re
+from decimal import Decimal
 
 from . import bundle
 from .metrics import finite_number, parse_csv, summarize, summarize_thermal, workload_worst_spread
 from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
                    QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
-                   TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, WORKLOADS)
-from .rows import MAX_REPEATS
+                   TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, UNKNOWN_GPU_NAMES, WORKLOADS)
+from .rows import MAX_REPEATS, SUBMITTER
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 MULTI_BOX = {"spark-2x", "spark-3x", "spark-4x"}
@@ -78,6 +79,17 @@ def validate_members(members, registered_keys=None):
     return rep, result
 
 
+def requires_nvidia_proof(hw_class, gpu_names):
+    if _text(hw_class).startswith(("spark-", "rtx-", "h100", "l40s")):
+        return True
+    # Mixed and unsupported GPU counts are recorded as custom. They still
+    # need the same clock and kernel evidence as named NVIDIA classes.
+    return hw_class == "custom" and isinstance(gpu_names, list) and any(
+        re.search(r"\b(NVIDIA|GeForce|RTX|GB10|H100|L40S)\b", _text(name), re.I)
+        for name in gpu_names
+    )
+
+
 def check_rank(rep, r, members):
     def add(label, ok, note=""):
         rep.add("rank", label, ok, note)
@@ -94,9 +106,10 @@ def check_rank(rep, r, members):
             f"expected clean checkout at {pin['commit'][:12]}")
     add("Model pinned to a commit revision", bool(SHA40.match(_text(r.get("model_revision")))))
     hw = _dict(r.get("hardware", {}))
-    add("Hardware class recognized", hw.get("hardware_class") in HARDWARE_CLASSES)
+    hw_class = _text(hw.get("hardware_class"))
+    add("Hardware class recognized", hw_class in HARDWARE_CLASSES)
     add("Cooling declared", bool(_text(hw.get("cooling")).strip()), "the only field you type by hand")
-    if hw.get("hardware_class") in MULTI_BOX:
+    if hw_class in MULTI_BOX:
         add("Cable declared for a multi-box rig", bool(_text(hw.get("cable")).strip()))
     m = _dict(r.get("metrics", {}))
     engine = _dict(r.get("software")).get("engine")
@@ -106,10 +119,8 @@ def check_rank(rep, r, members):
     _check_tool_eval(add, members, m, model)
     p = _dict(r.get("provenance", {}))
     add("Idle-port proof captured", bool(_dict(_dict(p.get("idle", {})).get("listening", {})).get("available")))
-    hw_cls = str(hw.get("hardware_class") or "")
     sys_os = str(_dict(hw.get("system", {})).get("os") or "").lower()
-    is_nvidia_class = hw_cls.startswith(("spark-", "rtx-", "h100", "l40s"))
-    if is_nvidia_class:
+    if requires_nvidia_proof(hw_class, hw.get("gpus")):
         add("GPU clock snapshots before and after", bool(_dict(p.get("clocks_before", {})).get("available") and _dict(p.get("clocks_after", {})).get("available")))
         if sys_os != "windows":
             k = _dict(p.get("kernel_errors", {}))
@@ -170,9 +181,17 @@ def _check_optional_probes(add, r, metrics, members):
                 except (csv.Error, UnicodeError):
                     pass
             if csv_rows:
-                cb = _dict(json.loads(members["provenance/clocks_before.json"])) if "provenance/clocks_before.json" in members else None
-                ca = _dict(json.loads(members["provenance/clocks_after.json"])) if "provenance/clocks_after.json" in members else None
-                expected_t = summarize_thermal(csv_rows, cb, ca)
+                snapshots = []
+                for path in ("provenance/clocks_before.json", "provenance/clocks_after.json"):
+                    try:
+                        snapshot = json.loads(members.get(path, b"{}"))
+                    except (ValueError, RecursionError):
+                        snapshot = None
+                    if not isinstance(snapshot, dict):
+                        add("Thermal clock snapshot readable", False, path + " must contain a JSON object")
+                        return
+                    snapshots.append(snapshot)
+                expected_t = summarize_thermal(csv_rows, *snapshots)
                 ok = (
                     _matches_number(tprov.get("worst_spread_pct"), expected_t.get("worst_spread_pct"))
                     and (expected_t.get("c1_draft_drift_pct") is None or _matches_number(tprov.get("c1_draft_drift_pct"), expected_t.get("c1_draft_drift_pct")))
@@ -338,37 +357,83 @@ def _check_tool_eval(add, members, metrics, model):
         add(label, ok, "signed summary differs from report score" if not ok else "")
 
 
+def _custom_inventory(hardware):
+    names = hardware.get("gpus")
+    if not isinstance(names, list) or not names:
+        return None
+    inventory = sorted(" ".join(_text(name).lower().split()) for name in names)
+    return None if any(name in UNKNOWN_GPU_NAMES for name in inventory) else inventory
+
+
 def compare(original, rerun):
     rep = Report()
-    same = lambda a, b: (a or "").strip().lower() == (b or "").strip().lower()
-    rep.add("integrity", "Verifier is not the submitter", not same(original.get("submitter"), rerun.get("submitter")), "nobody verifies their own runs")
-    rep.add("integrity", "Verifier key differs from the submitter key", original.get("signer_key_id") != rerun.get("signer_key_id"))
+    users = [_text(r.get("submitter")).strip().lower() for r in (original, rerun)]
+    signers = [_text(r.get("signer_key_id")) for r in (original, rerun)]
+    rep.add("integrity", "Verifier is not the submitter",
+            all(SUBMITTER.fullmatch(u) for u in users) and users[0] != users[1],
+            "both runs need distinct Hugging Face usernames")
+    rep.add("integrity", "Verifier key differs from the submitter key", all(signers) and signers[0] != signers[1])
     rep.add("integrity", "Same model revision", original.get("model_revision") == rerun.get("model_revision"))
-    rep.add("integrity", "Same hardware class", original.get("hardware", {}).get("hardware_class") == rerun.get("hardware", {}).get("hardware_class"))
-    a, b = original.get("metrics", {}), rerun.get("metrics", {})
+    left, right = (_dict(row.get("hardware")) for row in (original, rerun))
+    hw_class = left.get("hardware_class")
+    rep.add("integrity", "Same hardware class", hw_class in HARDWARE_CLASSES and hw_class == right.get("hardware_class"))
+    if hw_class == right.get("hardware_class") == "custom":
+        inventory = _custom_inventory(left)
+        rep.add("integrity", "Same custom GPU inventory", inventory is not None and inventory == _custom_inventory(right),
+                "custom rigs require the same recorded GPU models and counts")
+    a, b = (_dict(r.get("metrics")) for r in (original, rerun))
+
+    def measured(key):
+        return all(type(row.get(key)) in (int, float) and finite_number(row[key]) is not None and row[key] >= 0
+                   for row in (a, b))
+
     for key, tol in TOLERANCE.items():
-        if not a.get(key):
+        label = f"{key} within {tol:.0%}"
+        if not measured(key):
+            rep.add("rank", label, False, "missing or invalid measurement")
             continue
-        delta = abs((b.get(key) or 0) - a[key]) / a[key]
-        rep.add("rank", f"{key} within {tol:.0%}", delta <= tol, f"off by {delta:.1%}")
-    if a.get("quality_score") is not None:
-        d = abs((b.get("quality_score") or 0) - a["quality_score"])
-        rep.add("rank", f"quality within {QUALITY_TOLERANCE_POINTS} points", d <= QUALITY_TOLERANCE_POINTS, f"off by {d:.2f}")
+        if a[key] == 0:
+            # A zero first-token wait is allowed, but has no relative tolerance.
+            rep.add("rank", label, b[key] == 0, "a zero baseline requires an exact match")
+        else:
+            # The published tolerances are inclusive. Compare decimal readings
+            # before division so an exact boundary is not rounded out of range.
+            baseline = Decimal(str(a[key]))
+            difference = abs(Decimal(str(b[key])) - baseline)
+            within = difference <= baseline * Decimal(str(tol))
+            rep.add("rank", label, within, f"off by {difference / baseline:.3%}")
+    label = f"quality within {QUALITY_TOLERANCE_POINTS} points"
+    if measured("quality_score"):
+        d = abs(Decimal(str(b["quality_score"])) - Decimal(str(a["quality_score"])))
+        rep.add("rank", label, d <= Decimal(str(QUALITY_TOLERANCE_POINTS)), f"off by {d:.3f}")
+    else:
+        rep.add("rank", label, False, "missing or invalid measurement")
     return rep
 
 
 def check_dataset_rows(rows):
     problems = []
-    for r in rows:
+    for i, r in enumerate(rows, 1):
+        if not isinstance(r, dict):
+            problems.append(f"row {i}: expected a JSON object")
+            continue
         rid = r.get("run_id", "?")
-        sub = (r.get("submitter") or "").strip().lower()
+        sub = _text(r.get("submitter")).strip().lower()
+        if not SUBMITTER.fullmatch(sub):
+            problems.append(f"{rid}: missing or invalid submitter")
         level = r.get("cert_level")
         if level not in LEVELS:
             problems.append(f"{rid}: unknown cert_level {level!r}")
         independent = 0
-        for v in r.get("verifications", []):
-            who = (v.get("verifier") or "").strip().lower()
-            if who == sub or (v.get("signer_key_id") and v.get("signer_key_id") == r.get("signer_key_id")):
+        verifications = r.get("verifications", [])
+        if not isinstance(verifications, list):
+            problems.append(f"{rid}: expected a list of verifications")
+            verifications = []
+        for v in verifications:
+            who = _text(_dict(v).get("verifier")).strip().lower()
+            if not SUBMITTER.fullmatch(who):
+                problems.append(f"{rid}: missing or invalid verifier")
+            elif who == sub or (v.get("signer_key_id") and v.get("signer_key_id") == r.get("signer_key_id")):
                 problems.append(f"{rid}: {v.get('verifier')} cannot verify their own run")
             elif v.get("result") == "pass":
                 independent += 1

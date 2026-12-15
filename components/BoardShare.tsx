@@ -19,7 +19,7 @@ import {
   waits,
   type View,
 } from "@/lib/board";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
+import { INDEX_MAX, indexParts, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { Mark, Pop } from "./BoardControls";
@@ -53,16 +53,19 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
   const receiptIndex = s.m === "index"
     ? {
         version: s.indexVersion,
-        throughputCurve: s.indexVersion === "0.4" ? "log1p" : "square-root",
+        ...(s.indexVersion === "0.6"
+          ? { tasks: 109, taskWeights: "equal", timing: { fullPassesOnly: true, graceSeconds: 2, halfCreditSeconds: 17 } }
+          : { throughputCurve: s.indexVersion === "0.4" ? "log1p" : "square-root" }),
         provisional: true,
         mode: "no_think",
         maxPoints: INDEX_MAX,
         pending: { longPrompts: INDEX_PENDING },
-        parts: INDEX_PARTS,
+        parts: indexParts(s.indexVersion),
       }
     : index
       ? { version: "0.3", preset: s.m, mode: "no_think", maxPoints: 100 }
       : undefined;
+  const mixedModes = index && s.mode === "think";
   const title = [
     label(s),
     s.m === "timed"
@@ -71,7 +74,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
         ? waitScope(s)
         : "",
     s.m === "index" ? `Out of ${INDEX_MAX} · ${INDEX_PENDING} long-prompt points pending` : "",
-    index ? "Thinking off" : modeName(s),
+    mixedModes ? "Thinking off for the score · Thinking on for tasks" : index ? "Thinking off" : modeName(s),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -126,7 +129,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       })
       .join("");
     download(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="23" fill="#91b1ff">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings${index ? " (" + xml(modeName(s)) + ")" : ""} · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}" font-size="13">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · ${xml(method)}</text></g></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white"><text x="25" y="38" font-size="${mixedModes ? 18 : 23}" fill="#91b1ff">ReceiptBench · ${xml(title)}</text><text x="25" y="72">Selected receipts · one trial per task · reported times · full-suite warnings${index ? " (" + xml(modeName(s)) + ")" : ""} · independent replication not implied</text>${lines}<text x="25" y="${138 + runs.length * 80}" font-size="13">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · ${xml(method)}</text></g></svg>`,
       "svg",
     );
   }

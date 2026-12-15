@@ -1,13 +1,17 @@
-import { SITE } from "./site";
-import { engineLabel, hardwareLabel } from "./hardware";
-import { FIDELITY_META, resolveFidelity } from "./fidelity";
-import { modelName, num, shortSha } from "./format";
-import { LEVELS } from "./levels";
-import { CURRENT_INDEX, indexMethod, type IndexVersion, INDEX_MAX, INDEX_PENDING, provisionalIndex } from "./receipt-index";
+import { SITE } from "./site.ts";
+import { engineLabel, hardwareLabel } from "./hardware.ts";
+import { FIDELITY_META, resolveFidelity } from "./fidelity.ts";
+import { modelName, num, shortSha } from "./format.ts";
+import { LEVELS } from "./levels.ts";
+import { CURRENT_INDEX, indexMethod, type IndexVersion, INDEX_MAX, INDEX_PENDING, provisionalIndex } from "./receipt-index.ts";
 import type { Run } from "./types";
 
 export function runUrl(run: Run) {
   return SITE.url + "/run/" + encodeURIComponent(run.run_id);
+}
+
+export function markdownCell(text: string) {
+  return text.replace(/[\r\n]+/g, " ").replace(/[\\|<>\[\]]/g, "\\$&");
 }
 
 function v(n: number | null | undefined, digits = 0, unit = "") {
@@ -25,7 +29,7 @@ function indexLine(run: Run, version: IndexVersion) {
 export function postText(run: Run, version: IndexVersion = CURRENT_INDEX) {
   const m = run.metrics;
   const line = [
-    `${modelName(run)} (${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class)}`,
+    `${modelName(run)} (${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)}`,
     indexLine(run, version),
     `C1 ${v(m.c1_draftable_toks, 0, " tok/s")}`,
     `Estimated C4 ${v(m.c4_agg_toks, 0, " tok/s")}`,
@@ -41,8 +45,8 @@ export function postText(run: Run, version: IndexVersion = CURRENT_INDEX) {
 export function markdownReceipt(run: Run, version: IndexVersion = CURRENT_INDEX) {
   const m = run.metrics;
   const index = indexLine(run, version);
-  const hw = hardwareLabel(run.hardware.hardware_class);
-  const eng = `${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}`;
+  const hw = markdownCell(hardwareLabel(run.hardware.hardware_class, run.hardware.gpus));
+  const eng = markdownCell(`${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}`);
   const fid = resolveFidelity(run);
   const fidText = FIDELITY_META[fid.tier].label;
   const extraBits = [

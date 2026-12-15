@@ -105,7 +105,7 @@ export function CreditsDirectory() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Credit categories">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Credit categories">
           {CREDIT_CATEGORIES.map((c) => {
             const count =
               c.id === "all" ? CREDIT_ITEMS.length : CREDIT_ITEMS.filter((i) => i.category === c.id).length;
@@ -113,8 +113,7 @@ export function CreditsDirectory() {
               <button
                 key={c.id}
                 type="button"
-                role="tab"
-                aria-selected={cat === c.id}
+                aria-pressed={cat === c.id}
                 data-active={cat === c.id}
                 onClick={() => setCat(c.id)}
                 className="quickpick"
@@ -124,7 +123,7 @@ export function CreditsDirectory() {
             );
           })}
         </div>
-        <p className="font-mono text-xs text-muted">{items.length} projects credited</p>
+        <p role="status" className="font-mono text-xs text-muted">{items.length} {items.length === 1 ? "project" : "projects"} credited</p>
       </div>
 
       <ul key={cat} className="about-panel-fade grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

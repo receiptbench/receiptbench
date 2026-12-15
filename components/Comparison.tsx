@@ -19,7 +19,6 @@ import {
   reasons,
   ref,
   rig,
-  runVariants,
   setName,
   totals,
   value,
@@ -29,23 +28,29 @@ import {
   publicReceiptPath,
   type View,
 } from "@/lib/board";
-import { engineFullLabel } from "@/lib/hardware";
+import { engineFullLabel, hardwareKey } from "@/lib/hardware";
 import { day } from "@/lib/format";
+import { markdownCell } from "@/lib/share";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
+import { INDEX_MAX, indexParts, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
-import { Mark, Timing, RunSource, taskCount, seconds } from "./BoardControls";
+import { Mark, Timing, RunSource, ScoringVersion, taskCount, seconds } from "./BoardControls";
 import { RunPicker, column } from "./RunPicker";
 import { detail } from "./BoardCharts";
 import { Share } from "./BoardShare";
 import { CaseList } from "./TaskEvidence";
+import { useViewFragment } from "./ViewNavigation";
 
+const inventory = (r: Run) => {
+  const key = hardwareKey(r);
+  return key.startsWith("unknown:") ? null : key;
+};
 const fields: [string, (r: Run) => string | null | undefined][] = [
   ["Model", name],
-  ["Hardware", rig],
+  ["Hardware", inventory],
   ["Topology", (r) => [r.hardware.parallelism, r.hardware.interconnect].filter(Boolean).join(" ")],
   ["Cable", (r) => r.hardware.cable],
   ["Driver / CUDA", (r) => r.hardware.driver_cuda],
@@ -148,7 +153,7 @@ function ResultsGroup({
               return (
                 <td role="cell" key={r.run_id} data-leading={leading} data-flagged={!!flagged}>
                   {values[i] == null ? (
-                    <span className="rb-small">{setup ? "Not reported" : "Not measured"}</span>
+                    <span className="rb-small">{text[i]}</span>
                   ) : (
                     <>
                       <span className="rb-reading">{text[i]}</span>
@@ -210,10 +215,18 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const ids = keys.map((k) => params.get(k) || "");
   const selections = ids.map((id) => runs.find((r) => r.run_id === id));
   const rs = selections.filter((r): r is Run => !!r);
+  // A direct comparison URL may contain columns without a corresponding pin list.
+  s.pins = [...new Set(rs.map((r) => r.run_id))].join(",");
   const [a, b] = rs;
   const duplicate = new Set(rs).size !== rs.length;
   const missing = ids.some((id, i) => id && !selections[i]);
   const ready = !!selections[0] && !!selections[1] && !duplicate && !missing;
+  const fragment = useViewFragment();
+  const section = ["index", "tasks", "scores", "performance", "setup", "evidence"].includes(fragment) ? fragment : "";
+  if (section) s.full = true;
+  useLayoutEffect(() => {
+    if (ready && section) document.getElementById(section)?.scrollIntoView({ block: "start" });
+  }, [ready, section]);
   const headers = useRef<HTMLTableSectionElement>(null);
   const changedSlot = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -233,8 +246,15 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       if (id) p.set(keys[i], id);
     });
     window.history.replaceState(null, "", "/compare?" + p);
+    window.dispatchEvent(new Event("receiptchange"));
   };
-  const variant = runVariants(runs);
+  // Label the selected recipes consistently, independent of unselected runs.
+  const recipe = (r: Run) => {
+    const similar = rs.filter(other => other !== r && name(other) === name(r) && other.quant === r.quant);
+    if (!similar.length) return r.quant;
+    const revision = r.model_revision.slice(0, 8);
+    return r.quant + " · " + (similar.some(other => other.model_revision.startsWith(revision)) ? ref(r) : "rev " + revision);
+  };
   const changeRun = (id: string) => {
     if (slot === null) return;
     changedSlot.current = slot;
@@ -242,7 +262,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   };
   const identify = (r: Run) => column(rs.indexOf(r)) + " · " + name(r);
   const outside = rs.filter((r) => reasons(r, s).length);
-  const parity = fields.filter(([, get]) => rs.some(get));
+  const parity = fields.filter(([, get]) => get === inventory || rs.some(get));
   const unknown = parity.filter(([, get]) => rs.some((r) => !get(r))).map(([k]) => k.toLowerCase());
   const differences = parity
     .filter(([, get]) => new Set(rs.map(get).filter(Boolean)).size > 1)
@@ -256,12 +276,15 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     .join(". ");
   const setupRows: Row[] = [...parity, ...provenance].map(([title, get]) => {
     const values = rs.map((r) => get(r) || null);
-    return { title, values, text: values.map((x) => x ?? "Not reported") };
+    const text = get === inventory
+      ? rs.map((r, i) => values[i] ? rig(r) : rig(r) + " · Incomplete inventory")
+      : values.map((x) => x ?? "Not reported");
+    return { title, values, text };
   });
   const selected = rs.map((r) => outcomes(r, s));
   const all = rs.map((r) => totals(r, s));
   const matches = sharedPasses(selected);
-  const mixed = new Set(rs.map(rig)).size > 1;
+  const hardware = compareReadings(rs.map(inventory));
   const indexes = rs.map(r => provisionalIndex(r, s.indexVersion));
   const indexTotal = numberRow(
     label({ ...s, m: "index" }),
@@ -273,7 +296,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   );
   const indexRows =
     s.m === "index"
-      ? INDEX_PARTS.map(({ key, label, max }) =>
+      ? indexParts(s.indexVersion).map(({ key, label, max }) =>
           numberRow(
             label,
             indexes.map((index) => index?.[key] ?? null),
@@ -310,8 +333,11 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const leader = summary.leaders.length === 1 ? rs[summary.leaders[0]] : null;
   const overview = [
     primary,
-    ...(s.m === "timed" ? [] : [correct(!!s.limit)]),
-    ...(s.limit ? [correct(false)] : []),
+    ...(s.m !== "timed" || s.limit ? [correct(false)] : []),
+    ...(s.m === "index" ? [
+      numberRow("Chat speed", rs.map(r => r.metrics.c1_draftable_toks ?? null), "higher", " tok/s", "One draftable stream"),
+    ] : []),
+    ...(s.m !== "timed" && s.limit ? [correct(true)] : []),
     ...(s.set === "hard"
       ? []
       : [
@@ -444,7 +470,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
         ]
       : []),
     ...(["c1", "adv", "c4", "c8"] as const)
-      .filter((m) => m !== s.m || ((m === "c4" || m === "c8") && s.corpus !== "both"))
+      .filter((m) => !(s.m === "index" && m === "c1") &&
+        (m !== s.m || ((m === "c4" || m === "c8") && s.corpus !== "both")))
       .map((m) => {
         const view: View = { ...s, m, corpus: "both" };
         return numberRow(
@@ -473,12 +500,12 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       undefined,
       " tokens",
     ),
-    numberRow(
+    ...(s.m === "prefill" ? [] : [numberRow(
       "Long prompt prefill",
       rs.map((r) => r.metrics.prefill_32k_toks ?? null),
       "higher",
       " tok/s",
-    ),
+    )]),
     numberRow(
       "Replay speedup",
       rs.map((r) => r.metrics.replay_32k_speedup_x ?? null),
@@ -496,7 +523,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       ? [{
           id: "index",
           title: "Index points",
-          hint: "v" + s.indexVersion + " · Totals use unrounded points",
+          hint: "v" + s.indexVersion + (s.mode === "think" || s.set !== "all" ? " · All 109 tasks · Thinking off" : "") + " · Totals use unrounded points",
           rows: indexRows,
         }]
       : []),
@@ -557,14 +584,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
         (r) =>
           (r.example ? "Example " : "") + identify(r) + " · " + r.quant + " · " + rig(r) + " · " + ref(r),
       ),
-    ].join(" | "),
+    ].map(markdownCell).join(" | "),
     ["---", ...rs.map(() => "---")].join(" | "),
     ["Difference", ...deltas].join(" | "),
     ...[...overview, ...indexRows, ...tasks, ...grades, ...speed].map((row) => {
       const scope = indexRows.includes(row)
         ? "ReceiptIndex v" + s.indexVersion + " points"
         : grades.includes(row) && !row.title.startsWith("ReceiptIndex") ? "All 109 tasks" : "";
-      return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].join(" | ");
+      return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].map(markdownCell).join(" | ");
     }),
     "",
     ...rs.map(
@@ -583,7 +610,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       dataset +
       " · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · https://receiptbench.dev" + explain,
   ].join("\n");
-  const leadName = leader && identify(leader);
+  const leadName = leader && identify(leader) +
+    (rs.some(r => r !== leader && name(r) === name(leader)) ? " · " + recipe(leader) : "");
   const result = summary.incomplete
     ? "Some results are missing. Compare the reported values below."
     : summary.same
@@ -596,7 +624,9 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               : s.set === "hard"
                 ? " got the most hard tasks right."
                 : " got the most tasks right.")
-          : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
+          : s.m === "index"
+            ? column(rs.indexOf(leader)) + " leads overall · " + primary.text[rs.indexOf(leader)]
+            : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
         : summary.leaders.map((i) => identify(rs[i])).join(" and ") + " tied for the top result.";
   return (
     <article className="rb rb-stack rb-home rb-compare">
@@ -607,7 +637,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
         </div>
         <div className="rb-row rb-compare-tools">
           <Link className="rb-link" href={"/?" + query(s)}>
-            Back to results
+            <span className="rb-back-label">Back to results</span><span className="rb-back-short">Results</span>
           </Link>
           {ready && (
             <>
@@ -707,7 +737,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               onClick={() => {
                 const left = a ?? runs[0];
                 const right =
-                  runs.find((r) => r !== left && rig(r) === rig(left)) ?? runs.find((r) => r !== left)!;
+                  runs.find((r) => r !== left && hardwareKey(r) === hardwareKey(left)) ?? runs.find((r) => r !== left)!;
                 update([left.run_id, right.run_id]);
               }}
             >
@@ -720,26 +750,31 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
           {s.m === "timed" ? (
             <Timing s={s} change={(v) => update(ids, v)} />
           ) : (
-            <div>
-              <div className="rb-row spread"><h2>{title}</h2>
-                {s.m === "index" && <button className="rb-link" onClick={()=>update(ids,{indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
-                  {s.indexVersion==="0.4"?"Use v0.5":"View v0.4"}
-                </button>}
-              </div>
-              <p className="rb-small">
-                {s.m === "index"
-                  ? `Scores are out of ${INDEX_MAX}. All runs have ${INDEX_PENDING} long-prompt points pending.`
-                  : profile(s) === "custom"
+            <div className="rb-compare-settings">
+              {s.m !== "index" && <>
+                <h2>{title}</h2>
+                <p className="rb-small">
+                  {profile(s) === "custom"
                     ? "The previous scoring method uses a 100-point scale."
                     : (low(s) ? "Lower is faster." : "Higher scores lead.") + " The time limit applies only to the timed task count."}
-              </p>
-              {profile(s) === "custom" && (
-                <small>ReceiptIndex always uses thinking off. Task settings affect the other results.</small>
+                </p>
+              </>}
+              {s.m === "index" && (
+                <div className="rb-row spread rb-small">
+                  <span>ReceiptIndex v{s.indexVersion} · Provisional</span>
+                  <ScoringVersion version={s.indexVersion} onChange={indexVersion => update(ids, { indexVersion })} />
+                </div>
               )}
               <details>
                 <summary>
-                  Task settings · {deadline(s)} · {taskCount(s)} tasks · {modeName(s)}
+                  Task settings · {deadline(s)} · {taskCount(s)} tasks · Thinking {s.mode === "think" ? "on" : "off"}
                 </summary>
+                {profile(s) === "custom" && (
+                  <p className="rb-small">
+                    ReceiptIndex always uses thinking off. Task settings affect the task results only.
+                    {s.m === "index" && " Scores are out of " + INDEX_MAX + " with " + INDEX_PENDING + " long-prompt points pending."}
+                  </p>
+                )}
                 <Timing s={s} change={(v) => update(ids, v)} />
               </details>
             </div>
@@ -753,13 +788,13 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 {s.m === "timed" ? "How the pilot works" : "How it works"}
               </Link>
             </div>
-            {(mixed || outside.length > 0) && (
+            {(!hardware.same || outside.length > 0) && (
               <p className="rb-context">
                 <Mark k="info" size={16} />
                 <span>
-                  {mixed && (
+                  {!hardware.same && (
                     <>
-                      <strong>Different hardware.</strong> Results reflect the whole setup.{" "}
+                      <strong>{hardware.different ? "Different hardware." : "GPU inventory incomplete."}</strong> Results reflect the whole setup.{" "}
                     </>
                   )}
                   {outside.length > 0 && (
@@ -772,7 +807,13 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               </p>
             )}
             <div className="rb-row spread">
-              <nav className="rb-row rb-skip" aria-label="Comparison sections">
+              <button className="rb-btn" aria-expanded={s.full}
+                aria-label={s.full ? "Key results only" : "All metrics, setup and tasks"}
+                onClick={() => update(ids, { full: !s.full })}>
+                <Mark k={s.full ? "down" : "right"} />
+                {s.full ? "Key results only" : "All metrics"}
+              </button>
+              {s.full && <nav className="rb-row rb-skip" aria-label="Comparison sections">
                 {groups.slice(1).map((group) => (
                   <a key={group.id} href={"#" + group.id} className="rb-link">
                     {group.id === "performance" ? "Speed" : group.title}
@@ -781,10 +822,10 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 <a href="#evidence" className="rb-link">
                   Task list
                 </a>
-              </nav>
+              </nav>}
               <label className="rb-row rb-difference-filter">
                 <input type="checkbox" checked={diffsOnly} onChange={(e) => setDiffsOnly(e.target.checked)} />
-                Hide matching rows
+                Hide matches
               </label>
             </div>
             <div className="rb-card rb-matrix">
@@ -807,26 +848,19 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                             <span className="sr-only">Change run </span>
                             <b>{column(i)}</b>
                             <span className="rb-full-name">{name(r)}</span>
-                            <span className="rb-short-name">{modelFamily(r)}</span>
+                            <span className="rb-short-name">{
+                              rs.some(other => modelFamily(other) === modelFamily(r) && name(other) !== name(r))
+                                ? name(r) : modelFamily(r)
+                            }</span>
                             <Mark k="down" size={15} />
                           </span>
                           <small className="rb-full-name">
-                            {variant(r)}
+                            {recipe(r)}
                             <span className="rb-header-rig"> · {rig(r)}</span>
                           </small>
                           <small className="rb-short-name">
-                            {rs.some((other) => other !== r && modelFamily(other) === modelFamily(r)) ? (
-                              r.metrics.c1_draftable_toks != null ? (
-                                <>
-                                  <span className="sr-only">One user </span>
-                                  {r.metrics.c1_draftable_toks} tok/s
-                                </>
-                              ) : (
-                                "rev " + r.model_revision.slice(0, 7)
-                              )
-                            ) : (
-                              rig(r)
-                            )}
+                            {recipe(r)}
+                            {!hardware.same && " · " + rig(r)}
                           </small>
                         </button>
                         <Link className="rb-link" href={detail(r, s)}>
@@ -836,7 +870,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                     ))}
                   </tr>
                 </thead>
-                {groups.map((group) => (
+                {(s.full ? groups : groups.slice(0, 1)).map((group) => (
                   <ResultsGroup
                     key={group.id}
                     {...{ group, rs, s, primary }}
@@ -855,13 +889,13 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                   <Mark k="warn" size={16} /> Tool warnings need review
                 </span>
               </p>
-              <CopyButton label="Copy Markdown" text={md} />
+              <CopyButton label="Copy all metrics as Markdown" text={md} />
               <a href="#rb-conclusion" className="rb-link">
                 Back to key results
               </a>
             </div>
           </section>
-          <section className="rb-stack" id="evidence" aria-label="Task evidence">
+          {s.full && <section className="rb-stack" id="evidence" aria-label="Task evidence">
             {matches && (
               <p>
                 All selected runs passed {matches.common} of {taskCount(s)} tasks in common{" "}
@@ -893,7 +927,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               a single pair of long-prompt waits. These waits cannot establish comprehension.
               Setup differences can affect the entire result.
             </p>
-          </section>
+          </section>}
         </>
       )}
     </article>

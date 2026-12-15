@@ -22,10 +22,11 @@ export function HeaderSubmit() {
   return (
     <Link
       href="/submit"
+      aria-label="Submit your run"
       className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-amber px-2 text-base font-semibold text-on-amber hover:bg-[#ffc457] min-[421px]:px-4"
     >
       <Icon name="upload" className="hidden lg:block" />
-      <span>Submit<span className="hidden lg:inline"> a run</span></span>
+      <span>Submit<span className="hidden lg:inline"> your run</span></span>
     </Link>
   );
 }

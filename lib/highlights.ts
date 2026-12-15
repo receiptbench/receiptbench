@@ -5,7 +5,7 @@ import type { Run } from "./types";
 export const highlightKeys = ["rank", "hard", "correct", "solo", "met", "first", "eight"] as const;
 type Key = (typeof highlightKeys)[number];
 const titles = {
-  rank: "Top index",
+  rank: "Best overall",
   hard: "Most hard passes",
   correct: "Most correct",
   solo: "Fastest chat",
@@ -25,7 +25,11 @@ export function peer(r: Run) {
   return {
     id: r.run_id,
     model: modelKey(r),
-    totals: { "0.4": provisionalIndex(r,"0.4")?.total ?? null, "0.5": provisionalIndex(r,"0.5")?.total ?? null },
+    totals: {
+      "0.6": provisionalIndex(r, "0.6")?.total ?? null,
+      "0.5": provisionalIndex(r, "0.5")?.total ?? null,
+      "0.4": provisionalIndex(r, "0.4")?.total ?? null,
+    },
     solo: r.metrics.c1_draftable_toks ?? null,
     first: r.metrics.ttft_ms_p50 ?? null,
     eight: r.metrics.c8_agg_toks ?? null,
@@ -55,12 +59,31 @@ export function highlights(peers: Peer[], s: View) {
     const best = k === "first" ? Math.min(...nums) : Math.max(...nums);
     leaders.set(k, { value: best, tied: nums.filter((n) => n === best).length > 1 });
   }
+  // One descending pass gives competition ranks (1, 1, 3) for both the rig
+  // and each model. A row lookup no longer re-scans or re-normalizes peers.
+  const ids = new Set(peers.map(p => p.id));
+  const ranked = values.filter(p => p.rank != null).sort((a, b) => b.rank! - a.rank!);
+  const places = new Map<number, number>();
+  const ties = new Set<number>();
+  const models = new Map<string, { count: number; positions: Map<number, number> }>();
+  ranked.forEach((p, i) => {
+    const score = p.rank!;
+    if (places.has(score)) ties.add(score);
+    else places.set(score, i + 1);
+    let group = models.get(p.model);
+    if (!group) {
+      group = { count: 0, positions: new Map() };
+      models.set(p.model, group);
+    }
+    group.count++;
+    if (!group.positions.has(score)) group.positions.set(score, group.count);
+  });
   return (r: Run) => {
     const index = provisionalIndex(r, s.indexVersion);
     const metrics = { rank: index?.total ?? null, ...measures(r, s) };
     const tags: Tag[] = [];
     const marks: Partial<Record<Key, number>> = {};
-    const inGroup = peers.some((p) => p.id === r.run_id);
+    const inGroup = ids.has(r.run_id);
     for (const k of highlightKeys) {
       const best = leaders.get(k),
         n = metrics[k];
@@ -83,19 +106,20 @@ export function highlights(peers: Peer[], s: View) {
     }
     if (index && index.spreadPct <= 3) tags.push({ tone: "info", label: "≤3% spread" });
     if (metrics.replay != null) tags.push({ tone: "info", label: "Replay measured" });
-    const scored = values.filter(p => p.rank != null);
-    const same = scored.filter((p) => p.model === modelKey(r));
-    const place = inGroup && index && scored.length > 1 ? 1 + scored.filter(p => p.rank! > index.total).length : null;
+    const group = models.get(modelKey(r));
+    const place = inGroup && index && ranked.length > 1 ? places.get(index.total) ?? null : null;
     const position =
-      inGroup && index && same.length > 1 ? 1 + same.filter((p) => p.rank! > index.total).length : null;
+      inGroup && index && group && group.count > 1 ? group.positions.get(index.total) ?? null : null;
     return {
       metrics,
       marks,
       tags: tags.slice(0, 2),
+      summaryTags: tags.filter(t => t.tone === "best" &&
+        (t.key === "rank" || t.key === "correct" || t.key === "solo")),
       index,
       position,
-      place, rigCount: scored.length, tied: place != null && scored.some(p=>p.id!==r.run_id && p.rank===index?.total),
-      count: same.length,
+      place, rigCount: ranked.length, tied: place != null && index != null && ties.has(index.total),
+      count: group?.count ?? 0,
       maxSolo: leaders.get("solo")?.value,
       maxEight: leaders.get("eight")?.value,
     };

@@ -36,8 +36,8 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         {run ? (
           <div style={{ display: "flex", flexDirection: "column", marginTop: 48 }}>
             <div style={{ fontSize: 64, fontWeight: 700, lineHeight: 1.05 }}>{modelName(run)}</div>
-            <div style={{ fontSize: 32, color: "#a6adb8", marginTop: 12 }}>
-              {hardwareLabel(run.hardware.hardware_class) + "  |  " + run.quant + "  |  " + LEVELS[run.cert_level].label}
+            <div style={{ fontSize: 32, color: "#a6adb8", marginTop: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {hardwareLabel(run.hardware.hardware_class, run.hardware.gpus) + "  |  " + run.quant + "  |  " + LEVELS[run.cert_level].label}
             </div>
             <div style={{ display: "flex", gap: 48, marginTop: 56 }}>
               {stats.map(([k, v]) => (

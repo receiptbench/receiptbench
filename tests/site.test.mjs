@@ -5,13 +5,34 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
+import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
+import { markdownCell, markdownReceipt, postText } from "../lib/share.ts";
+import { median, reference, range } from "../lib/stats.ts";
+import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
+import {
+  CURRENT_INDEX, INDEX_MAX, INDEX_PARTS, INDEX_PENDING, INDEX_VERSIONS, indexParts, isIndexVersion,
+  maxDeviationPct, provisionalIndex, scoredParts, speedCredit, timingCredit,
+} from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
+import { localFields, localRun, setupText } from "../lib/local-run.ts";
+import { buildRunCommand, editField } from "../lib/run-command.ts";
+import { boardChange, chips, filterCounts, filterPatch, resetFilters } from "../lib/filters.ts";
+import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
-import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
+import { checkRow, commandValuesOk, shellQuote, validRunId, validEngineUrl } from "../lib/rowcheck.ts";
+
+test("engine URLs allow local servers and proxy paths without credentials or ambiguous suffixes", () => {
+  for (const url of ["http://localhost:8000", "https://engine.example/proxy/v1/", "http://[::1]:1234"]) {
+    assert.equal(validEngineUrl(url), true, url);
+  }
+  for (const url of ["bad url", "file:///tmp", "http://", "http:///proxy", "http://a:", "http://a:0",
+    "http://a:65536", "http://user@example.com", "http://host?q=1", "http://a/#", "http://a b"]) {
+    assert.equal(validEngineUrl(url), false, url);
+  }
+});
 import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
 import {
   effectiveSpeed,
@@ -39,6 +60,115 @@ const good = () => ({
 });
 
 test("a well-formed row passes", () => assert.equal(checkRow(good()), true));
+
+test("copy setup describes the original public rig, never local edits or hidden fields", () => {
+  const r = good();
+  r.software.launch_args = ["PRIVATE_ARG"];
+  r.hardware.cooling = "PRIVATE_COOLING";
+  r.hardware.parallelism = "TP2";
+  r.hardware.interconnect = "NVLink";
+  r.draft_model_repo = "owner/draft";
+  r.draft_model_revision = "f".repeat(40);
+  r.cli_version = "0.2.0";
+  r.fidelity_tier = "lossy";
+  const setup = setupText(r);
+  assert.match(setup, /Fidelity · lossy/);
+  for (const field of [r.run_id, r.model_repo, r.model_revision, r.quant, "TP2", "NVLink", "0.11", "0.2.0",
+    "4090", "owner/draft@" + r.draft_model_revision, "Partial setup"]) assert.ok(setup.includes(field), field);
+  assert.doesNotMatch(setup, /PRIVATE_/);
+  r.recipe_url = "https://example.org/guide";
+  assert.ok(setupText(r).includes(r.recipe_url));
+  assert.doesNotMatch(setupText(r), /Partial setup/);
+});
+
+test("full and quick local commands agree with their agent prompts and stay separate from submission", () => {
+  const r = good();
+  r.software = { engine: "other", engine_version: "TensorFold 2026", launch_args: ["UNTRUSTED_ARG"] };
+  r.hardware.parallelism = "UNTRUSTED_TOPOLOGY";
+  r.recipe_url = "https://example.org/UNTRUSTED_RECIPE";
+  const fields = localFields(r);
+  assert.equal(fields.engine, "tensorfold");
+  assert.equal(fields.revision, r.model_revision);
+  fields.baseUrl = "http://localhost:1234/v1";
+  fields.quant = "EXL3-2.8bpw";
+  fields.cooling = "other machine";
+  for (const quick of [true, false]) {
+    const { command, prompt } = localRun(r, fields, quick);
+    assert.equal(command.includes("--quick"), quick);
+    assert.match(command, /--base-url 'http:\/\/localhost:1234\/v1'/);
+    assert.ok(command.includes("--revision '" + fields.revision + "'"));
+    assert.match(command, /--engine 'tensorfold' --quant 'EXL3-2.8bpw'/);
+    assert.ok(prompt.includes(command));
+    assert.match(prompt, /Keep the result local/);
+    assert.doesNotMatch(prompt, /--submit|--yes|other machine|UNTRUSTED/);
+    assert.doesNotMatch(setupText(r), /localhost|EXL3-2.8bpw|other machine/);
+  }
+  assert.match(buildRunCommand(fields, true), /run --submit .*--cooling 'other machine'/);
+});
+
+test("pinning a served alias works for both local modes and changing repositories drops stale pins", () => {
+  const r = good();
+  const fields = editField(localFields(r), "servedModel", "local/model:fp8");
+  for (const quick of [true, false]) {
+    const run = localRun(r, fields, quick);
+    assert.match(run.command, /--served-model 'local\/model:fp8'/);
+    assert.ok(run.prompt.includes(run.command));
+    const changed = editField(fields, "modelRepo", "org/other");
+    assert.equal(changed.servedModel, "");
+    assert.equal(changed.revision, "");
+    assert.doesNotMatch(localRun(r, changed, quick).command, /--served-model|--revision/);
+    assert.equal(editField(fields, "quant", "Q4").revision, fields.revision);
+    assert.equal(localRun(r, { ...fields, servedModel: "--submit" }, quick).prompt, null);
+  }
+});
+
+test("examples and incomplete forms cannot produce a runnable agent prompt", () => {
+  const example = { ...good(), example: true };
+  const fields = localFields(example);
+  assert.equal(fields.modelRepo, "");
+  assert.equal(fields.revision, "");
+  assert.doesNotMatch(setupText(example), /receiptbench\.dev/);
+  for (const quick of [true, false]) {
+    const blank = localRun(example, fields, quick);
+    assert.equal(blank.prompt, null);
+    assert.ok(blank.command.includes("<model-repo>"));
+    for (const invalid of [{ baseUrl: "http://user@host" }, { modelRepo: "bad repo" },
+      { quant: "--submit" }, { engine: "missing" }, { revision: "HEAD" }]) {
+      const next = localRun(good(), { ...localFields(good()), ...invalid }, quick);
+      assert.equal(next.command, null);
+      assert.equal(next.prompt, null);
+    }
+  }
+});
+
+test("optional draft and signer fields cannot break the receipt page", () => {
+  for (const [field, valid] of Object.entries({
+    draft_model_repo: "owner/draft", draft_model_revision: "d".repeat(40), signer_key_id: "ed25519:" + "a".repeat(16),
+  })) {
+    for (const v of [undefined, null, valid]) assert.ok(checkRow({ ...good(), [field]: v }));
+    for (const v of [42, {}, "x".repeat(256)]) assert.ok(!checkRow({ ...good(), [field]: v }));
+  }
+});
+
+test("only independent passes support Verified or Reference, preserving older account-only records", () => {
+  for (const cert_level of ["verified", "reference"]) {
+    const v = { verifier: "bob", result: "pass", at: "2026-12-09T10:00:00Z" };
+    const row = { ...good(), cert_level, signer_key_id: "same", verifications: [v] };
+    assert.equal(effectiveLevel(row), cert_level);
+    v.signer_key_id = "same";
+    assert.deepEqual(independentChecks(row), []);
+    assert.equal(effectiveLevel(row), "valid");
+    v.signer_key_id = "distinct";
+    assert.equal(effectiveLevel(row), cert_level);
+    v.verifier = "Alice";
+    assert.equal(effectiveLevel(row), "valid");
+    v.verifier = "bob";
+    v.result = "fail";
+    assert.equal(effectiveLevel(row), "valid");
+    v.signer_key_id = 42;
+    assert.equal(checkRow(row), false);
+  }
+});
 
 test("N1: wrong types are rejected", () => {
   const cases = [
@@ -623,6 +753,21 @@ function indexRun(n, seconds = 2, variation = 0) {
   return r;
 }
 
+test("legacy prefill sort and minimum grade keep their units and do not require task evidence", () => {
+  const a = makeRun("fast", { prefill_32k_toks: 4400, cold_32k_ttft_ms: 1200, quality_score: 88 });
+  const b = makeRun("slow", { prefill_32k_toks: 1200, cold_32k_ttft_ms: 800, quality_score: 91 });
+  const runs = [a, b];
+  const s = parseView(new URLSearchParams("sort=prefill_32k&minq=85&dir=desc"), runs);
+  assert.equal(s.base, "grade");
+  assert.equal(s.m, "prefill");
+  assert.equal(display(value(a, s, runs), s), "4400 tok/s");
+  assert.equal(board(runs, s).pick, a);
+  assert.equal(board(runs, { ...s, floor: 90 }).pick, b);
+  assert.equal(board(runs, { ...s, m: "cold" }).pick, b);
+  assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);
+  assert.equal(parseView(new URLSearchParams("minq=85&floor=90"), runs).base, "points");
+});
+
 test("fresh visits rank by provisional ReceiptIndex while a timed link uses its own winner", () => {
   const fast = indexRun(1, 10), accurate = indexRun(2, 11);
   fast.evidence.no_think.points.fill(0, 99);
@@ -631,9 +776,10 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   const home = parseView(new URLSearchParams(), runs);
   assert.equal(home.m, "index");
   assert.equal(profile(home), "custom");
-  assert.match(label(home), /ReceiptIndex v0.5 · Provisional/);
+  assert.equal(label(home), "ReceiptIndex v0.6 · Provisional");
   assert.equal(methodHref(home), "/standard#ranking");
-  assert.equal(home.group, true);
+  assert.equal(home.group, false);
+  assert.equal(home.full, false);
   assert.equal(home.table, true);
   assert.equal(board(runs, home).pick, accurate);
   assert.equal(board(runs, home).score(accurate), provisionalIndex(accurate).total);
@@ -644,8 +790,83 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   assert.deepEqual(parseView(new URLSearchParams(query(timed)), runs), timed);
 });
 
+test("summary and all metrics retain the same ranking, receipt, filters and pins", () => {
+  const runs = [indexRun(1, 5), indexRun(2, 20), indexRun(3, 10)];
+  const home = parseView(new URLSearchParams(), runs);
+  assert.deepEqual(board(runs, home).rows.map(board(runs, home).rank), [1, 2, 3]);
+  const summary = { ...home, sel: "test-1", pins: "test-1,test-3", sort: "first", reverse: true, limit: 5.25, indexVersion: "0.4" };
+  const full = parseView(new URLSearchParams(query({ ...summary, full: true })), runs);
+  assert.deepEqual(full, { ...summary, full: true });
+  assert.deepEqual(board(runs, full).rows, board(runs, summary).rows);
+  assert.deepEqual(parseView(new URLSearchParams(query({ ...full, full: false })), runs), summary);
+});
+
+test("filter previews count actual matching runs across workloads and keep other model choices", () => {
+  const rows = [indexRun(1), indexRun(2), indexRun(3)];
+  rows[0].model_repo = "test/DeepSeek-V4";
+  rows[1].model_repo = "test/GLM-5";
+  rows[2].model_repo = "test/DeepSeek-V3";
+  rows[2].evidence = undefined;
+  const s = { ...defaults, model: "DeepSeek" };
+  assert.equal(filterCounts(rows, s).matches, 2);
+  assert.equal(filterCounts(rows, s).options.find(o => o.model === "GLM").count, 1);
+  for (const patch of [{}, { clean: true }, { floor: 90 }, { mode: "think", complete: true },
+    { m: "c4", wait: 100 }, { q: "GLM", model: "" }, { ids: rows[0].run_id }, { model: "Unknown" }]) {
+    const draft = { ...s, ...patch };
+    assert.equal(filterCounts(rows, draft).matches, board(rows, draft).pool.length);
+  }
+  assert.equal(filterCounts(rows, { ...s, clean: true }).matches, 1);
+});
+
+test("clearing filters preserves hardware, formula, grouping and picks, even after zero matches", () => {
+  const view = { ...defaults, hw: "spark-2x", full: true, group: true, pins: "test-1", indexVersion: "0.4",
+    ctx: 777, quant: "FP8", clean: true, q: "test", floor: 82, sel: "test-2", model: "GLM", ids: "test-1" };
+  const clear = filterPatch(view, { ...view, ...resetFilters });
+  const { next, undo } = boardChange(view, clear);
+  assert.deepEqual(chips(next), []);
+  for (const k of ["hw", "full", "group", "pins", "indexVersion"]) assert.equal(next[k], view[k]);
+  assert.equal(next.sel, "");
+  assert.deepEqual({ ...next, ...undo }, view);
+  assert.equal(boardChange(view, filterPatch(view, view)).undo, null);
+  assert.equal(boardChange(view, { full: false, sort: "correct" }).undo, null);
+});
+
+test("undo restores a hard-only workload after returning to the all-task leaderboard", () => {
+  const timed = { ...defaults, m: "timed", set: "hard", limit: 0 };
+  const { next, undo } = boardChange(timed, { m: "index" });
+  assert.equal(next.set, "all");
+  assert.deepEqual(boardChange(next, undo).next, timed);
+  const shared = { ...defaults, m: "c4", wait: 25 };
+  const switched = boardChange(shared, { m: "index" });
+  assert.equal(switched.next.wait, 0);
+  assert.equal(boardChange(switched.next, { m: "c1" }).next.wait, 0);
+  assert.deepEqual(boardChange(switched.next, switched.undo).next, shared);
+});
+
+test("no-op submissions retain Undo while subsequent compatible sort and selection choices win", () => {
+  const solo = { ...defaults, m: "c1", sort: "name", reverse: true, sel: "test-1" };
+  const board = boardChange(solo, { m: "index", sort: "rank", reverse: false, sel: "" });
+  const same = boardChange(board.next, filterPatch(board.next, board.next), board.undo);
+  assert.deepEqual(same.undo, board.undo);
+  const chosen = boardChange(same.next, { sel: "test-2", sort: "warnings" }, same.undo);
+  assert.deepEqual(boardChange(chosen.next, chosen.undo).next, { ...solo, sel: "test-2", sort: "warnings", reverse: false });
+  const indexOnly = boardChange(board.next, { sort: "correct" }, board.undo);
+  assert.deepEqual(boardChange(indexOnly.next, indexOnly.undo).next, solo);
+  const start = { ...defaults, m: "c1" };
+  const home = boardChange(start, { m: "index" });
+  const once = boardChange(home.next, { sort: "correct" }, home.undo);
+  const twice = boardChange(once.next, { reverse: true }, once.undo);
+  assert.deepEqual(boardChange(twice.next, twice.undo).next, start);
+  const fallback = boardChange(twice.next, { m: "c1" });
+  assert.deepEqual(fallback.next, start);
+  assert.deepEqual(boardChange(fallback.next, fallback.undo).next, twice.next);
+});
+
 test("explicit workload links take priority over legacy timing shortcuts", () => {
   const read = (q) => parseView(new URLSearchParams(q), []);
+  const implied = read("set=hard&order=solo");
+  assert.equal(implied.m, "timed");
+  assert.deepEqual(read(query(implied)), implied);
   for (const limit of [0, 10, 30, 5.25]) {
     const s = read("hw=spark-2x&limit=" + limit);
     assert.equal(s.m, "timed");
@@ -661,16 +882,28 @@ test("explicit workload links take priority over legacy timing shortcuts", () =>
   assert.equal(read("limit=-5").m, "index");
 });
 
-test("v0.5 caps at 90 and reserves 10 for everyone, independent of filters and long-prompt timings", () => {
+test("all provisional versions cap at 90 and reserve 10, independent of filters and long-prompt timings", () => {
+  assert.equal(CURRENT_INDEX, "0.6");
+  assert.deepEqual(INDEX_VERSIONS, ["0.6", "0.5", "0.4"]);
+  assert.deepEqual(indexParts(CURRENT_INDEX), INDEX_PARTS);
+  assert.deepEqual(INDEX_PARTS.map(p => p.key), ["tools", "timing"]);
+  for (const version of INDEX_VERSIONS) {
+    const r = indexRun(1);
+    const b = provisionalIndex(r, version);
+    const parts = indexParts(version);
+    const expected = version === "0.6" ? [80, 10] : [50, 15, 10, 10, 5];
+    assert.deepEqual([b.version, INDEX_MAX, INDEX_PENDING, b.total], [version, 90, 10, 90]);
+    assert.deepEqual(parts.map(p => p.max), expected);
+    assert.deepEqual(parts.map(p => b[p.key]), expected);
+    assert.deepEqual(scoredParts(b), parts.map(p => ({ ...p, value: p.max })));
+    const view = { ...defaults, indexVersion: version };
+    assert.equal(display(b.total, view), "90.00 / 90");
+    Object.assign(r.metrics, { cold_32k_ttft_ms: 45, replay_32k_ttft_ms: 5, prefill_32k_toks: 50000 });
+    r.evidence.prompt_tokens = 32768;
+    assert.deepEqual(provisionalIndex(r, version), b);
+    assert.equal(value(r, { ...view, mode: "think", set: "hard", limit: 1 }, []), 90);
+  }
   const r = indexRun(1);
-  const b = provisionalIndex(r);
-  assert.deepEqual([INDEX_MAX, INDEX_PENDING, b.total], [90, 10, 90]);
-  assert.deepEqual(INDEX_PARTS.map(p => b[p.key]), [50, 15, 10, 10, 5]);
-  assert.equal(display(b.total, defaults), "90.00 / 90");
-  Object.assign(r.metrics, { cold_32k_ttft_ms: 45, replay_32k_ttft_ms: 5, prefill_32k_toks: 50000 });
-  r.evidence.prompt_tokens = 32768;
-  assert.deepEqual(provisionalIndex(r), b);
-  assert.equal(value(r, { ...defaults, mode: "think", set: "hard", limit: 1 }, []), 90);
   for (const m of ["balanced", "speed", "quality"]) {
     const legacy = parseView(new URLSearchParams("m=" + m), [r]);
     assert.equal(value(r, legacy, [r]), overallScore(r, m, [r]));
@@ -679,28 +912,89 @@ test("v0.5 caps at 90 and reserves 10 for everyone, independent of filters and l
   }
 });
 
+test("v0.6 scores only thinking-off full passes and smoothly rewards completion after two seconds", () => {
+  for (const [seconds, credit] of [[0.01, 1], [2, 1], [2.01, 15/15.01], [10, 15/23], [17, 0.5], [47, 0.25]]) {
+    assert.ok(Math.abs(timingCredit(seconds) - credit) < 1e-12);
+    const r = indexRun(1);
+    r.evidence.no_think.centiseconds.fill(Math.round(seconds * 100));
+    const result = provisionalIndex(r);
+    assert.equal(result.tools, 80);
+    assert.ok(Math.abs(result.timing - 10 * credit) < 1e-12);
+    assert.equal(result.total, result.tools + result.timing);
+  }
+  const r = indexRun(2, 17);
+  r.evidence.think = structuredClone(r.evidence.no_think);
+  r.metrics.tool_eval_hard_score.think = 100;
+  r.evidence.no_think.points.fill(0);
+  r.metrics.tool_eval_hard_score.no_think = 0;
+  assert.equal(provisionalIndex(r).total, 0);
+  assert.equal(value(r, { ...defaults, mode: "think", set: "hard", limit: 30 }, [r]), 0);
+});
+
+test("v0.6 gives equal credit across core and hard tasks and preserves exact ties under permutation", () => {
+  const a = indexRun(1, 17), b = indexRun(2, 17), late = indexRun(3, 47);
+  const tasks = a.evidence.no_think;
+  tasks.points.splice(5, 3, 1, 0, -1);
+  tasks.centiseconds.splice(5, 3, 1, 1, 0);
+  tasks.centiseconds[0] = 1000;
+  tasks.centiseconds[108] = 1500;
+  a.metrics.tool_eval_hard_score.no_think = b.metrics.tool_eval_hard_score.no_think = 99;
+  b.evidence.no_think.points = tasks.points.toReversed();
+  b.evidence.no_think.centiseconds = tasks.centiseconds.toReversed();
+  const x = provisionalIndex(a), y = provisionalIndex(b);
+  assert.deepEqual([x.corePasses, x.hardPasses, y.corePasses, y.hardPasses], [66, 40, 69, 37]);
+  assert.equal(x.tools, 80 * 106 / 109);
+  assert.ok(Math.abs(x.timing - 10 * (104 * 0.5 + 15/23 + 15/28) / 109) < 1e-12);
+  assert.equal(x.total, y.total);
+  assert.ok(provisionalIndex(a, "0.5").tools > provisionalIndex(b, "0.5").tools);
+  const result = board([late, b, a], defaults);
+  assert.deepEqual(result.rows.map(r => r.pr), [1, 2, 3]);
+  assert.deepEqual(result.rows.map(result.rank), [1, 1, 3]);
+});
+
+test("v0.6 still validates throughput evidence but raw speed, first token and spread earn no points", () => {
+  const slow = indexRun(1, 10, 19.5), fast = indexRun(2, 10);
+  for (const key of loadKeys) {
+    const group = slow.evidence.grid[key];
+    group.speed = group.speed.map(n => n / 2);
+    group.wait.fill(3000);
+  }
+  for (const key of Object.keys(slow.repeat_values)) {
+    slow.metrics[key] = key === "ttft_ms_p50" ? 3000 : slow.metrics[key] / 2;
+    slow.repeat_values[key] = slow.repeat_values[key].map(n => key === "ttft_ms_p50" ? 3000 : n / 2);
+  }
+  const a = provisionalIndex(slow), b = provisionalIndex(fast);
+  assert.ok(a.spreadPct > b.spreadPct);
+  assert.equal(a.total, b.total);
+  assert.ok(provisionalIndex(slow, "0.5").total < provisionalIndex(fast, "0.5").total);
+  delete slow.evidence.grid;
+  assert.equal(provisionalIndex(slow), null);
+});
+
 test("v0.5 gives timing credit only for full passes and keeps hard, partial and ungraded denominators fixed", () => {
   const r = indexRun(1, 17);
-  assert.equal(provisionalIndex(r).timing, 7.5);
+  assert.equal(provisionalIndex(r, "0.5").timing, 7.5);
   r.evidence.no_think.points.splice(67, 3, 1, 0, -1);
   r.evidence.no_think.centiseconds[69] = 0;
   r.metrics.tool_eval_hard_score.no_think = 99;
-  const b = provisionalIndex(r);
+  const b = provisionalIndex(r, "0.5");
   const fraction = (40 * 67 / 69 + 35 * 39 / 40) / 75;
   assert.deepEqual([b.corePasses, b.hardPasses], [67, 39]);
   assert.equal(b.tools, 50 * fraction);
   assert.equal(b.timing, 7.5 * fraction);
   r.evidence.no_think.centiseconds[67] = 1;
-  assert.deepEqual(provisionalIndex(r), b);
+  assert.deepEqual(provisionalIndex(r, "0.5"), b);
   r.evidence.no_think.centiseconds[70] = 1701;
-  assert.ok(provisionalIndex(r).timing < b.timing);
-  assert.equal(provisionalIndex(r).tools, b.tools);
+  assert.ok(provisionalIndex(r, "0.5").timing < b.timing);
+  assert.equal(provisionalIndex(r, "0.5").tools, b.tools);
 });
 
 test("v0.4 uses the worst of all six speed grids, bounded wait and logarithmic throughput", () => {
-  assert.equal(provisionalIndex(indexRun(1, 2, 9)).stability, 5);
-  assert.ok(Math.abs(provisionalIndex(indexRun(2, 2, 19.5)).stability - 2.5) < 1e-9);
-  assert.equal(provisionalIndex(indexRun(3, 2, 33)).stability, 0);
+  for (const version of ["0.4", "0.5"]) {
+    assert.equal(provisionalIndex(indexRun(1, 2, 9), version).stability, 5);
+    assert.ok(Math.abs(provisionalIndex(indexRun(2, 2, 19.5), version).stability - 2.5) < 1e-9);
+    assert.equal(provisionalIndex(indexRun(3, 2, 33), version).stability, 0);
+  }
   const r = indexRun(4);
   Object.assign(r.metrics, { ttft_ms_p50: 3000, c1_draftable_toks: 10, c4_agg_toks: 100, c8_agg_toks: 999 });
   for (const key of Object.keys(r.repeat_values)) r.repeat_values[key].fill(r.metrics[key]);
@@ -729,13 +1023,13 @@ test("v0.5 changes only four capped throughput terms and retains previous scores
     r.repeat_values[key].fill(r.metrics[key]);
   }
   for (const key of loadKeys) r.evidence.grid[key].speed = r.evidence.grid[key].speed.map(x=>x/2);
-  const current = provisionalIndex(r), previous = provisionalIndex(r, "0.4");
+  const current = provisionalIndex(r, "0.5"), previous = provisionalIndex(r, "0.4");
   assert.ok(Math.abs(current.solo - (5+5*Math.SQRT1_2)) < 1e-12);
   assert.ok(Math.abs(current.shared - 10*Math.SQRT1_2) < 1e-12);
   for (const key of ["tools","timing","stability","hardPasses","corePasses","spreadPct"])
     assert.equal(current[key],previous[key]);
   assert.ok(previous.total > current.total);
-  for (const version of ["0.5","0.4"]) {
+  for (const version of INDEX_VERSIONS) {
     const view = {...defaults, indexVersion:version};
     const score = provisionalIndex(r,version).total;
     assert.equal(board([r],view).score(r), score);
@@ -745,35 +1039,162 @@ test("v0.5 changes only four capped throughput terms and retains previous scores
   }
 });
 
-test("Live Index visits use v0.5, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
+test("archived dual Spark receipts keep v0.4 and v0.5 scores while v0.6 rewards more correct tasks", () => {
+  const archive = Object.values(JSON.parse(readFileSync(new URL("../lib/archive-evidence.json", import.meta.url), "utf8")));
+  // Reconstruct the matching medians from the checked-in repeat grid. No network or live dataset needed.
+  function archived(pr, id, grade) {
+    const r = indexRun(pr);
+    r.run_id = id;
+    r.hardware = { hardware_class: "spark-2x" };
+    r.evidence = archive.find(row => row.id === id).data;
+    r.metrics.tool_eval_hard_score.no_think = grade;
+    const g = r.evidence.grid;
+    const aggregate = n => g["draftable_" + n].speed.map((v, i) => (v + g["adversarial_" + n].speed[i]) / 2);
+    r.repeat_values = {
+      c1_draftable_toks: g.draftable_1.speed, c1_adversarial_toks: g.adversarial_1.speed,
+      c4_agg_toks: aggregate(4), c8_agg_toks: aggregate(8), ttft_ms_p50: g.draftable_1.wait,
+    };
+    for (const [key, repeats] of Object.entries(r.repeat_values)) r.metrics[key] = median(repeats);
+    return r;
+  }
+  const glm = archived(11, "9c1dc13a-1b2a-4392-b653-34fd852b9cdf", 91);
+  const qwen = archived(12, "d0b3a6dd-930b-434e-a093-4de28cc5c802", 84);
+  const runs = [glm, qwen];
+  assert.deepEqual(runs.map(r => totals(r, defaults).met), [95, 86]);
+  for (const [indexVersion, scores, leader] of [
+    ["0.4", ["74.23", "73.05"], glm],
+    ["0.5", ["71.82", "73.05"], qwen],
+    ["0.6", ["76.75", "70.79"], glm],
+  ]) {
+    const view = { ...defaults, indexVersion };
+    const results = board(runs, view);
+    assert.deepEqual(runs.map(r => results.score(r).toFixed(2)), scores);
+    assert.equal(results.pick, leader);
+    assert.equal(highlights(runs.map(peer), view)(leader).place, 1);
+    assert.equal(board(runs, { ...view, ids: qwen.run_id }).rank(qwen), leader === qwen ? 1 : 2);
+  }
+});
+
+test("Live Index visits use v0.6, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
   const read = q => parseView(new URLSearchParams(q), []);
-  for(const q of ["","m=index","v=2&m=timed","v=2&m=index&indexVersion=0.5","m=index&indexVersion=bad"])
-    assert.equal(read(q).indexVersion,"0.5");
+  for (const invalid of ["0.3", "0.60", "0.7", 0.6, null, undefined, "constructor"])
+    assert.equal(isIndexVersion(invalid), false);
+  for (const q of ["", "m=index", "v=2&m=timed", "v=2&m=index&indexVersion=0.6", "m=index&indexVersion=bad"])
+    assert.equal(read(q).indexVersion, "0.6");
+  assert.equal(read("v=2&m=index&indexVersion=0.5").indexVersion, "0.5");
   const old = read("v=2&m=index&limit=5&set=all&hw=spark-2x&group=1");
   assert.equal(old.indexVersion,"0.4");
   assert.equal(methodHref(old),"/standard#ranking-v04");
   assert.equal(label(old),"ReceiptIndex v0.4 · Provisional");
   assert.deepEqual(read(query(old)),old);
-  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.5");
+  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.6");
   const path = publicReceiptPath(indexRun(1), {...old,m:"balanced",q:"private",pins:"hidden",mode:"think",set:"hard"});
   const params = new URLSearchParams(path.split("?")[1]);
   assert.deepEqual(Object.fromEntries(params), {indexVersion:"0.4",m:"balanced",limit:"5",set:"hard",mode:"think"});
 });
 
-test("v0.5 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {
+test("versioned receipts, exports, comparison and return links preserve both the score and method", () => {
+  const a = indexRun(1, 17, 19.5), b = indexRun(2);
+  const runs = [a, b];
+  const params = path => new URL(path, "https://receiptbench.dev").searchParams;
+  assert.equal(markdownReceipt(a), markdownReceipt(a, "0.6"));
+  assert.equal(postText(a), postText(a, "0.6"));
+  for (const [indexVersion, method] of [
+    ["0.6", "/standard#ranking"], ["0.5", "/standard#ranking-v05"], ["0.4", "/standard#ranking-v04"],
+  ]) {
+    assert.equal(isIndexVersion(indexVersion), true);
+    const view = { ...defaults, indexVersion };
+    const index = provisionalIndex(a, indexVersion);
+    assert.equal(methodHref(view), method);
+    const md = markdownReceipt(a, indexVersion);
+    assert.ok(md.includes("https://receiptbench.dev" + method + ")"));
+    for (const text of [md, postText(a, indexVersion)]) {
+      assert.ok(text.includes("ReceiptIndex v" + indexVersion));
+      assert.ok(text.includes(index.total.toFixed(2) + "/90"));
+      assert.ok(text.includes("/run/test-1?indexVersion=" + indexVersion));
+    }
+    const receipt = params(publicReceiptPath(a, view));
+    const compare = params(viewHref("/run/test-1", "/compare", receipt));
+    const back = params(viewHref("/compare", "/", compare));
+    for (const p of [receipt, compare, back, params(compareHref(runs, view))]) {
+      assert.equal(p.get("indexVersion"), indexVersion);
+      const restored = parseView(p, runs);
+      assert.equal(restored.indexVersion, indexVersion);
+      assert.equal(board(runs, restored).score(a), index.total);
+    }
+  }
+});
+
+test("shared server receipt links preserve the measured prompt set and exclude private filters", () => {
+  const r = indexRun(1);
+  for (const m of ["c4", "c8"]) {
+    for (const corpus of ["draftable", "adversarial", "both"]) {
+      const s = { ...defaults, m, corpus, q: "private", pins: "test-2", ids: r.run_id };
+      r.evidence.grid["draftable_" + m[1]].speed = [180, 180, 180];
+      r.evidence.grid["adversarial_" + m[1]].speed = [120, 120, 120];
+      const params = new URLSearchParams(publicReceiptPath(r, s).split("?")[1]);
+      for (const key of ["q", "ids", "pins", "sel"]) assert.equal(params.has(key), false);
+      const restored = parseView(params, [r]);
+      assert.equal(restored.corpus, corpus);
+      assert.equal(value(r, restored, [r]), value(r, s, [r]));
+    }
+  }
+});
+
+test("compare and receipt navigation retain formula, columns and their order, including direct links", () => {
+  const params = (path) => new URL(path, "https://receiptbench.dev").searchParams;
+  const [a, b, c] = [1, 2, 3].map((i) => indexRun(i));
+  const old = params(publicReceiptPath(b, { ...defaults, indexVersion: "0.4" }));
+  const compare = params(viewHref("/run/test-2", "/compare", old));
+  assert.equal(compare.get("indexVersion"), "0.4");
+  assert.equal(compare.get("a"), "test-2");
+  const direct = params("/compare?a=test-1&b=test-2&c=test-3&m=speed");
+  const back = params(viewHref("/compare", "/", direct));
+  assert.equal(back.get("pins"), "test-1,test-2,test-3");
+  assert.equal(back.get("m"), "speed");
+  const s = parseView(back, [a, b, c]);
+  assert.equal(receiptCompareHref(b.run_id, s), compareHref([a, b, c], s));
+  assert.equal(params(compareHref([b, a], s)).get("pins"), "test-2,test-1");
+  assert.equal(viewHref("/", "/submit", back), "/submit");
+  assert.equal(viewHref("/", "/compare", new URLSearchParams()), "/compare");
+  assert.equal(params(viewHref("/", "/compare", new URLSearchParams("hw=spark-1x"))).get("hw"), "spark-1x");
+  a.hardware.hardware_class = "spark-2x";
+  const resolved = parseView(new URLSearchParams("m=index&indexVersion=0.4"), [a]);
+  const header = params(viewHref("/", "/compare", new URLSearchParams(query(resolved))));
+  assert.equal(header.get("hw"), "spark-2x");
+  assert.equal(header.get("indexVersion"), "0.4");
+});
+
+test("removed picks never replace live comparisons, even outside the filter", () => {
+  const runs = [1, 2, 3, 4].map(i => indexRun(i));
+  const s = { ...defaults, pins: "test-gone,test-3,test-3,test-1,test-2,test-4", q: "missing" };
+  const pins = livePins(s.pins, runs.map(r => r.run_id));
+  assert.deepEqual(pins, ["test-3", "test-1", "test-2"]);
+  assert.deepEqual(board(runs, s).pins.map(r => r.run_id), pins);
+  s.pins = pins.join(",");
+  const href = viewHref("/run/test-1", "/compare", new URLSearchParams(query(s)));
+  assert.equal(href, compareHref(board(runs, s).pins, s));
+  assert.equal(parseView(new URLSearchParams("sort=overall"), runs).m, "balanced");
+  assert.equal(parseView(new URLSearchParams("sort=c1&tilt=speed"), runs).m, "c1");
+});
+
+test("all provisional versions leave insufficient evidence unranked and preserve exact ties and hardware fallback", () => {
   const a = indexRun(1), b = indexRun(2), c = indexRun(3, 4), missing = timedRun(4);
   missing.hardware.hardware_class = "spark-2x";
   const runs = [missing, c, a, b];
-  const read = () => parseView(new URLSearchParams(), runs);
-  assert.equal(read().hw, "all");
-  const ranked = board(runs, read());
-  assert.deepEqual(ranked.rows.map(ranked.rank), [null, null, null, null]); // mixed hardware
-  const sameRig = board([a, b, c], defaults);
-  assert.deepEqual(sameRig.rows.map(sameRig.rank), [1, 1, 3]);
-  assert.deepEqual(ranked.chartRows, [a, b, c]);
-  assert.equal(board([a, missing], defaults).rank(a), null);
+  const read = (indexVersion) => parseView(new URLSearchParams({ indexVersion }), runs);
+  for (const version of INDEX_VERSIONS) {
+    const view = read(version);
+    assert.equal(view.hw, "all");
+    const ranked = board(runs, view);
+    assert.deepEqual(ranked.rows.map(ranked.rank), [null, null, null, null]); // mixed hardware
+    const sameRig = board([a, b, c], view);
+    assert.deepEqual(sameRig.rows.map(sameRig.rank), [1, 1, 3]);
+    assert.deepEqual(ranked.chartRows, [a, b, c]);
+    assert.equal(board([a, missing], view).rank(a), null);
+  }
   a.hardware.hardware_class = "spark-2x";
-  assert.equal(read().hw, "spark-2x");
+  for (const version of INDEX_VERSIONS) assert.equal(read(version).hw, "spark-2x");
   for (const edit of [
     r => { delete r.evidence.no_think; }, r => { r.evidence.no_think.centiseconds[0] = 0; },
     r => { delete r.evidence.grid.adversarial_8; }, r => { r.repeat_values.c4_agg_toks[1] = 0; },
@@ -784,8 +1205,39 @@ test("v0.5 leaves insufficient evidence unranked and preserves exact ties and ha
   ]) {
     const invalid = structuredClone(a);
     edit(invalid);
-    assert.equal(provisionalIndex(invalid), null);
+    for (const version of INDEX_VERSIONS) assert.equal(provisionalIndex(invalid, version), null);
   }
+});
+
+test("custom GPU inventories distinguish mixed and unknown hardware across labels, ranks and medians", () => {
+  const custom = (id, gpus) => ({ ...indexRun(id), hardware: { hardware_class: "custom", gpus } });
+  const mixed = custom(1, ["NVIDIA RTX 5090", "NVIDIA RTX 4090"]);
+  const same = custom(2, [" NVIDIA RTX 4090 ", "nvidia rtx 5090"]);
+  const pair = custom(3, ["NVIDIA RTX 5090", "NVIDIA RTX 5090"]);
+  const unknown = custom(4, []);
+  assert.equal(hardwareLabel("custom", mixed.hardware.gpus), "RTX 5090 + RTX 4090");
+  assert.equal(hardwareLabel("custom", pair.hardware.gpus), "2x RTX 5090");
+  assert.equal(hardwareKey(mixed), hardwareKey(same));
+  assert.notEqual(hardwareKey(unknown), hardwareKey(custom(5)));
+  for (const marker of ["Unknown", "N/A", " Not   available ", ""]) {
+    const cards = ["RTX 5090", marker];
+    assert.notEqual(hardwareKey(custom(7, cards)), hardwareKey(custom(8, cards)));
+  }
+  const runs = [mixed, same, pair, unknown];
+  assert.equal(board(runs, defaults).rank(mixed), null);
+  assert.equal(board(runs, { ...defaults, ids: mixed.run_id }).rankCount, 2);
+  assert.equal(reference(mixed, runs, "c1_draftable_toks").value, null);
+  assert.equal(range(pair, runs, "c1_draftable_toks"), null);
+});
+
+test("custom hardware survives sharing without splitting Markdown rows", () => {
+  const r = indexRun(1);
+  r.hardware = { hardware_class: "custom", gpus: ["Prototype | Board", "NVIDIA RTX 4090"] };
+  assert.ok(postText(r).includes("Prototype | Board + RTX 4090"));
+  const md = markdownReceipt(r, "0.4");
+  assert.ok(md.includes("Prototype \\| Board + RTX 4090"));
+  assert.ok(md.includes("ReceiptIndex v0.4"));
+  assert.equal(markdownCell("One\r\nTwo | Three"), "One Two \\| Three");
 });
 
 test("Index filtering preserves rig rank and ties, and the chart, overview and exports share that pool", () => {
@@ -808,10 +1260,25 @@ test("Index filtering preserves rig rank and ties, and the chart, overview and e
   assert.equal(highlights(runs.map(peer), {...defaults,limit:0})(c).marks.met, undefined);
 });
 
+test("rig and per-model highlights skip tied places and omit unscored rows", () => {
+  const a = indexRun(1), b = indexRun(2), c = indexRun(3, 12), other = indexRun(4), missing = timedRun(5);
+  other.model_repo = "org/GLM-5.3-Flash";
+  const summary = highlights([c, missing, b, other, a].map(peer), defaults);
+  for (const [run, place, position, tied] of [
+    [a, 1, 1, true], [b, 1, 1, true], [c, 4, 3, false], [other, 1, null, true], [missing, null, null, false],
+  ]) {
+    const v = summary(run);
+    assert.deepEqual([v.place, v.position, v.tied, v.rigCount], [place, position, tied, 4]);
+  }
+});
+
 test("Board color thresholds count full passes, never partial credit or missing observations", () => {
   const a = indexRun(1), b = indexRun(2);
   const summarize = () => highlights([peer(a),peer(b)], defaults)(b);
   assert.equal(summarize().marks.rank, 0);
+  assert.deepEqual(summarize().summaryTags.map(t => t.key), ["rank", "correct", "solo"]);
+  assert.ok(summarize().summaryTags.every(t => t.label.includes("tie")));
+  assert.deepEqual(highlights([], defaults)(b).summaryTags, []);
   for (const n of [1,2,3]) {
     b.evidence.no_think.points.fill(1,109-n);
     const row = summarize();
@@ -821,9 +1288,22 @@ test("Board color thresholds count full passes, never partial credit or missing 
     assert.ok(row.tags.length <= 2);
   }
   delete b.evidence;
+  assert.ok(summarize().summaryTags.every(t => t.key === "solo"));
   assert.equal(summarize().marks.correct, undefined);
   assert.equal(summarize().metrics.hard, null);
   assert.equal(summarize().index, null);
+});
+
+test("sorting by chat speed includes measured runs without promoting them to ranked", () => {
+  const a = indexRun(1), b = indexRun(2, 12), fast = timedRun(3), missing = timedRun(4);
+  fast.metrics.c1_draftable_toks = 140;
+  delete missing.metrics.c1_draftable_toks;
+  const runs = [fast, missing, b, a];
+  const s = { ...defaults, sort: "solo" };
+  assert.deepEqual(board(runs, s).rows, [fast, a, b, missing]);
+  assert.deepEqual(board(runs, s).rows.map(board(runs, s).rank), [null, 1, 2, null]);
+  assert.deepEqual(board(runs, { ...s, reverse: true }).rows, [a, b, fast, missing]);
+  assert.deepEqual(board(runs, defaults).rows, [a, b, fast, missing]);
 });
 
 test("Overview sort links round trip, order waits low first and keep absent replay last", () => {
@@ -913,7 +1393,7 @@ test("By model is optional and keeps every setup, selection and pin in its model
   const missing = { ...timedRun(4), model_repo: "org/Qwen4-35B", evidence: undefined };
   const runs = [other, missing, best, top];
   const s = { ...defaults, m: "timed", group: true, sel: other.run_id, pins: other.run_id };
-  assert.equal(parseView(new URLSearchParams(), runs).group, true);
+  assert.equal(parseView(new URLSearchParams(), runs).group, false);
   assert.equal(parseView(new URLSearchParams("view=models"), runs).group, true);
   assert.equal(parseView(new URLSearchParams("view=models&group=0"), runs).group, false);
   assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);

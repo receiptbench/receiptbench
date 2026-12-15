@@ -1,9 +1,10 @@
 import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
-import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
+import { HARDWARE, engineLabel, hardwareKey, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
+import { validRunId } from "./rowcheck.ts";
 import { overallScore } from "./ranking.ts";
-import { CURRENT_INDEX, INDEX_MAX, indexMethod, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
+import { CURRENT_INDEX, INDEX_MAX, indexMethod, isIndexVersion, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
@@ -12,7 +13,7 @@ export const workloads = {
   solo: ["One user", "user", ["c1", "adv", "ttft"]],
   shared: ["Shared server", "server", ["c4", "c8"]],
   tools: ["Tool use", "tool", ["points", "passes"]],
-  long: ["Long prompts", "paper", ["replay", "cold", "strict"]],
+  long: ["Long prompts", "paper", ["replay", "cold", "prefill", "strict"]],
 } as const;
 export const labels = {
   timed: "Tasks completed on time",
@@ -25,8 +26,9 @@ export const labels = {
   passes: "Full passes",
   replay: "Replay wait",
   cold: "First request",
+  prefill: "Prefill speed",
   strict: "Exactly 32,768 tokens",
-  index: "Balanced · v0.5 provisional",
+  index: "ReceiptIndex v" + CURRENT_INDEX,
   balanced: "Balanced",
   speed: "Speed",
   quality: "Quality",
@@ -49,12 +51,13 @@ export type View = {
   q: string;
   cert: string;
   floor: number;
-  base: "points" | "passes";
+  base: "points" | "passes" | "grade";
   wait: number;
   ctx: number;
   clean: boolean;
   complete: boolean;
   group: boolean;
+  full: boolean;
   table: boolean;
   curve: boolean;
   tradeoffs: boolean;
@@ -87,6 +90,7 @@ export const defaults: View = {
   clean: false,
   complete: false,
   group: false,
+  full: false,
   table: true,
   curve: false,
   tradeoffs: false,
@@ -101,7 +105,7 @@ export const profile = (s: View) =>
     (workloads[k][2] as readonly string[]).includes(s.m),
   )!;
 export const mix = (s: View) => s.m === "c4" || s.m === "c8";
-export const low = (s: View) => s.m === "ttft" || profile(s) === "long";
+export const low = (s: View) => s.m === "ttft" || (profile(s) === "long" && s.m !== "prefill");
 export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
 export const scoreHeading = (s: View) =>
   s.m === "index" ? "ReceiptIndex" : s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
@@ -170,19 +174,22 @@ export function label(s: View) {
   return profile(s) === "custom" ? "ReceiptIndex v0.3 · " + labels[s.m] : labels[s.m];
 }
 
-export function parseView(p: URLSearchParams, runs: Run[]): View {
-  const s = { ...defaults };
+export function viewIndexVersion(p: Pick<URLSearchParams, "get">): IndexVersion {
   // v=2 describes the URL schema. Before indexVersion, saved Index views used v0.4.
   // Plain / and ?m=index are live entry points. Generated links always pin their formula.
   const version = p.get("indexVersion");
-  if (version === "0.4" || (version == null && p.get("m") === "index" && p.get("v") === "2"))
-    s.indexVersion = "0.4";
+  if (isIndexVersion(version)) return version;
+  return version == null && p.get("m") === "index" && p.get("v") === "2" ? "0.4" : CURRENT_INDEX;
+}
+
+export function parseView(p: URLSearchParams, runs: Run[]): View {
+  const s = { ...defaults, indexVersion: viewIndexVersion(p) };
   const old = p.get("sort");
   const alias: Record<string, string> = {
     overall: p.get("tilt") || "balanced",
     c1_adv: "adv",
     replay_32k: "replay",
-    prefill_32k: "cold",
+    prefill_32k: "prefill",
     quality: "points",
   };
   const metric = p.get("m") ?? (old && Object.hasOwn(alias, old) ? alias[old] : old) ?? p.get("tilt");
@@ -221,24 +228,29 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   const choice = <T extends string>(k: string, values: readonly T[]) =>
     values.find((v) => v === p.get(k)) ?? values[0];
   s.mode = choice("mode", ["no_think", "think"]);
-  s.base = choice("base", ["points", "passes"]);
+  s.base = s.floor && p.has("minq") && !p.has("floor") && !p.has("base")
+    ? "grade" : choice("base", ["points", "passes", "grade"]);
   s.corpus = choice("corpus", ["both", "draftable", "adversarial"]);
   s.set = choice("set", ["all", "core", "hard"]);
-  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
   s.cert = choice("cert", ["valid", "verified", "reference"]);
-  for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
+  for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "full", "reverse"] as const)
     s[k] = p.get(k) === "1";
   if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
+  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
   const hardware = p.get("hw") || p.get("rig") || p.get("family");
   const preferSpark = !hardware && !legacy && runs.some((r) =>
     r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r, s.indexVersion) : r.evidence?.no_think),
   );
   s.hw = (hardware || (preferSpark ? "spark-2x" : "all")).slice(0, 240);
   if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
-  if (!p.has("group") && (p.get("view") === "models" || p.size === 0)) s.group = true;
+  if (!p.has("group") && p.get("view") === "models") s.group = true;
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
+}
+
+export function livePins(pins: string, available: readonly string[]) {
+  return [...new Set(pins.split(","))].filter(id => id && available.includes(id)).slice(0, 3);
 }
 
 export function query(s: View) {
@@ -253,12 +265,41 @@ export function publicReceiptPath(r: Run, s: View) {
   const params = new URLSearchParams({
     indexVersion:s.indexVersion, m:s.m, limit:String(s.limit), set:s.set, mode:s.mode,
   });
+  if (mix(s) && s.corpus !== "both") params.set("corpus", s.corpus);
   return "/run/" + encodeURIComponent(r.run_id) + "?" + params;
 }
-export function compareHref(rs: Run[], s: View) {
-  const p = new URLSearchParams(query(s));
-  rs.slice(0, 3).forEach((r, i) => p.set(["a", "b", "c"][i], r.run_id));
+
+function comparisonPath(ids: string[], s: View) {
+  const selected = [...new Set(ids)].filter((id) => validRunId(id, true)).slice(0, 3);
+  const p = new URLSearchParams(query({ ...s, pins: selected.join(",") }));
+  selected.forEach((id, i) => p.set(["a", "b", "c"][i], id));
   return "/compare?" + p;
+}
+
+export function compareHref(rs: Run[], s: View) {
+  return comparisonPath(rs.map((r) => r.run_id), s);
+}
+
+export function receiptCompareHref(current: string, s: View) {
+  const pins = s.pins.split(",");
+  return comparisonPath(pins.includes(current) ? pins : [current, ...pins], s);
+}
+
+export function viewHref(path: string, href: string, params: URLSearchParams) {
+  if (href !== "/compare" && href !== "/") return href;
+  const current = path.startsWith("/run/") ? path.split("/")[2] : "";
+  const compare = path === "/compare";
+  if (!current && !compare && !(path === "/" && params.size) &&
+      !["v", "indexVersion", "m", "sort", "tilt"].some((key) => params.has(key))) return href;
+  if (compare && href === "/compare") return params.size ? "/compare?" + params : href;
+  const s = parseView(params, []);
+  if (href === "/compare") return receiptCompareHref(current, s);
+  if (compare) {
+    const ids = ["a", "b", "c"].map((key) => params.get(key) || "").filter((id) => validRunId(id, true));
+    if (ids.length) s.pins = [...new Set(ids)].join(",");
+  }
+  if (validRunId(current, true)) s.sel = current;
+  return params.size ? "/?" + query(s) : href;
 }
 export function outcomes(r: Run, s: View) {
   const t = r.evidence?.[s.mode];
@@ -353,6 +394,8 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
       return m.replay_32k_ttft_ms ?? null;
     case "cold":
       return m.cold_32k_ttft_ms ?? null;
+    case "prefill":
+      return m.prefill_32k_toks ?? null;
   }
 }
 export function display(n: number | null, s: View) {
@@ -382,12 +425,13 @@ export function reasons(r: Run, s: View) {
     out.push("Requires " + s.cert + " evidence");
   if (s.ctx && (r.context_window ?? 0) < s.ctx) out.push("Declared context below minimum or unknown");
   const t = totals(r, s);
-  if (s.floor && (!t || t[s.base] < s.floor))
+  const score = s.base === "grade" ? r.metrics.quality_score : t?.[s.base];
+  if (s.floor && (score == null || score < s.floor))
     out.push(
-      !t
-        ? "No exact score"
-        : (s.base === "passes" ? "Full passes " : "Tool points ") +
-            t[s.base].toFixed(3) +
+      score == null
+        ? s.base === "grade" ? "No reported grade" : "No exact score"
+        : ({ grade: "Reported grade ", passes: "Full passes ", points: "Tool points " }[s.base]) +
+            score.toFixed(3) +
             "% below " +
             s.floor +
             "%",
@@ -459,9 +503,9 @@ export function board(runs: Run[], s: View) {
     );
   const missing = pool.filter((r) => score(r) == null);
   // A filtered Index view should never promote the only visible run to first.
-  const classes = new Set(pool.map(r => r.hardware.hardware_class));
+  const classes = new Set(pool.map(hardwareKey));
   const peers = s.m === "index"
-    ? runs.filter(r => classes.size === 1 && classes.has(r.hardware.hardware_class))
+    ? runs.filter(r => classes.size === 1 && classes.has(hardwareKey(r)))
     : pool;
   const rankScores = peers === pool ? scores : new Map(peers.map(r => [r, scores.has(r) ? score(r) : provisionalIndex(r, s.indexVersion)?.total ?? null]));
   const ranked = peers === pool ? measured : peers.filter(r => rankScores.get(r) != null)
@@ -478,10 +522,8 @@ export function board(runs: Run[], s: View) {
   const ordered = all.slice();
   const selected = all.find((r) => r.run_id === s.sel);
   const pick = selected ?? all[0];
-  const pins = [...new Set(s.pins.split(","))]
-    .map((id) => runs.find((r) => r.run_id === id))
-    .filter((r): r is Run => !!r)
-    .slice(0, 3);
+  const pins = livePins(s.pins, runs.map(r => r.run_id))
+    .map(id => runs.find(r => r.run_id === id)!);
   const sortVal = (r: Run) => {
     switch (s.sort) {
       case "rank": return score(r);
@@ -492,7 +534,9 @@ export function board(runs: Run[], s: View) {
   };
   if (s.reverse || s.sort !== "rank")
     ordered.sort((a, b) => {
-      if ((score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
+      // An unscored Index row can still have the fastest measured chat.
+      // Workload charts continue to put runs missing their workload last.
+      if (s.m !== "index" && (score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
       const x = sortVal(a),
         y = sortVal(b);
       if (x == null || y == null) return Number(x == null) - Number(y == null);

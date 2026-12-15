@@ -5,6 +5,7 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
+from .pins import HARDWARE_CLASSES, UNKNOWN_GPU_NAMES
 from .redact import kernel_line, process_name, scrub_text
 from .util import sh
 
@@ -29,13 +30,23 @@ def system():
 
 def gpus():
     out = sh(["nvidia-smi", "--query-gpu=name,driver_version,power.limit,clocks.max.sm", "--format=csv,noheader,nounits"])
-    if out is None:
-        return []
     rows = []
-    for line in out.strip().splitlines():
+    for line in (out or "").strip().splitlines():
         parts = [x.strip() for x in line.split(",")]
         if len(parts) >= 4:
             rows.append({"name": parts[0], "driver": parts[1], "power_limit_w": _num(parts[2]), "max_sm_mhz": _num(parts[3])})
+    # A machine can have both vendors. Preserve unknown slots so an incomplete
+    # report cannot be mistaken for a smaller, fully identified rig.
+    products = sh(["rocm-smi", "--showproductname"]) or ""
+    cards = {}
+    for line in products.splitlines():
+        match = re.match(r"^\s*GPU\[(\d+)\]\s*:\s*(.*)$", line, re.I)
+        if match:
+            cards.setdefault(match[1], "Unknown")
+            series = re.fullmatch(r"Card series\s*:\s*(.+?)\s*", match[2], re.I)
+            if series and series[1].strip():
+                cards[match[1]] = series[1].strip()
+    rows.extend({"name": name, "driver": None, "power_limit_w": None, "max_sm_mhz": None} for name in cards.values())
     return rows
 
 
@@ -191,22 +202,33 @@ def container_digest(name):
 
 
 def _multi_tier(base, count):
-    if count >= 4:
-        return f"{base}-4x"
-    if count >= 2:
-        return f"{base}-2x"
-    return base
+    candidate = base if count == 1 else f"{base}-{count}x"
+    return candidate if candidate in HARDWARE_CLASSES else "custom"
 
 
-def detect_hardware_class(nodes):
-    gpu_list = gpus()
+def detect_hardware_class(nodes, gpu_list=None):
+    if gpu_list is None:
+        gpu_list = gpus()
     count = len(gpu_list)
-    names = " ".join(g["name"] for g in gpu_list)
-    upper = names.upper()
+    names = {g["name"].strip().upper() for g in gpu_list}
+    if len(names) > 1 or any(name.lower() in UNKNOWN_GPU_NAMES for name in names):
+        return "custom"
+    upper = next(iter(names), "")
+    if "7900 XTX" in upper:
+        return _multi_tier("amd-7900-xtx", count)
+    if "MI300X" in upper:
+        return _multi_tier("amd-mi300x", count)
+    if "8060S" in upper or "STRIX HALO" in upper:
+        return _multi_tier("amd-strix-halo", count)
     if "GB10" in upper:
-        return f"spark-{max(1, min(nodes, 4))}x"
+        return f"spark-{nodes}x" if nodes in (1, 2, 3, 4) else "custom"
     if "PRO" in upper and "BLACKWELL" in upper:
-        return "rtx-pro-blackwell-2x" if count >= 2 else "rtx-pro-blackwell"
+        return _multi_tier("rtx-pro-blackwell", count)
+    for key, base in [("5090", "rtx-5090"), ("4090", "rtx-4090"), ("3090", "rtx-3090")]:
+        if key in upper:
+            return _multi_tier(base, count)
+    if count > 1:
+        return "custom"
     if "6000 ADA" in upper:
         return "rtx-6000-ada"
     if "A6000" in upper:
@@ -215,9 +237,6 @@ def detect_hardware_class(nodes):
         return "h100"
     if "L40S" in upper:
         return "l40s"
-    for key, base in [("5090", "rtx-5090"), ("4090", "rtx-4090"), ("3090", "rtx-3090")]:
-        if key in upper:
-            return _multi_tier(base, count)
     if "5080" in upper:
         return "rtx-5080"
     if "5070 TI" in upper:
@@ -243,12 +262,16 @@ def detect_hardware_class(nodes):
     if "AI MAX+" in cpu_upper or "AI MAX 395" in cpu_upper or "STRIX HALO" in cpu_upper:
         return "amd-strix-halo"
 
+    # Compatibility for unindexed product reports. Never replace a known
+    # inventory with a substring count from the full report.
+    if gpu_list:
+        return "custom"
     amd_out = (sh(["rocm-smi", "--showproductname"]) or "").upper()
     if "MI300X" in amd_out:
         return "amd-mi300x"
     if "7900 XTX" in amd_out:
         xtx_count = amd_out.count("7900 XTX")
-        return "amd-7900-xtx-2x" if xtx_count >= 2 else "amd-7900-xtx"
+        return _multi_tier("amd-7900-xtx", xtx_count)
     if "8060S" in amd_out or "STRIX" in amd_out:
         return "amd-strix-halo"
 
@@ -301,14 +324,18 @@ def parse_qsfp_eeprom(text, speed_gbps=None):
     return " ".join(parts)
 
 
-def detect_docker_container(port=None):
+def detect_docker_container(port=None, host="localhost"):
     """Auto-match a running Docker container serving the target port or known inference engine."""
     out = sh(["docker", "ps", "--format", "{{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Command}}"], timeout=5)
     if not out:
         return None
     engine_re = re.compile(r"vllm|sglang|llama|ollama|exllama|tabby|tensorfold|mlx|serve", re.IGNORECASE)
     ignore_re = re.compile(r"sparkdash|dashboard|grafana|prometheus|caddy|nginx|traefik|postgres|redis", re.IGNORECASE)
-    fallback = None
+    candidates = []
+    published = []
+    bindings = {"localhost", "0.0.0.0", "127.0.0.1", "::", "::1"} if host == "localhost" else {
+        host, "::" if ":" in host else "0.0.0.0",
+    }
     for line in out.splitlines():
         parts = line.split("\t")
         if len(parts) < 2:
@@ -319,20 +346,29 @@ def detect_docker_container(port=None):
         cmd = parts[3].strip() if len(parts) > 3 else ""
         if not name:
             continue
-        if port and re.search(rf":{port}->", ports):
-            return name
+        if port and ports:
+            # Match the published TCP port, never the container-side port.
+            for mapping in ports.split(","):
+                match = re.fullmatch(rf"(.+):{port}->\d+/tcp", mapping.strip())
+                if match and match[1].strip("[]") in bindings:
+                    published.append(name)
+                    break
+            continue
         hay = f"{name} {image} {cmd}"
         if ignore_re.search(name + " " + image):
             continue
-        if engine_re.search(hay) and fallback is None:
-            fallback = name
-    return fallback
+        if engine_re.search(hay):
+            candidates.append(name)
+    if published:
+        return published[0] if len(published) == 1 else None
+    # Host-network containers have no published mappings.
+    return candidates[0] if len(candidates) == 1 else None
 
 
-def detect_cluster_info(port=None):
+def detect_cluster_info(port=None, host="localhost"):
     """Auto-detect multi-box cluster size (DGX Spark 2x-4x), interconnect speed, QSFP cable, and Docker container."""
     info = {"nodes": None, "interconnect": None, "cable": None, "container": None}
-    info["container"] = detect_docker_container(port=port)
+    info["container"] = detect_docker_container(port=port, host=host)
 
     # 1. Check Ray cluster status for active node count (common for multi-node vLLM / SGLang on DGX Spark).
     ray_out = sh(["ray", "status"], timeout=5)
@@ -436,6 +472,8 @@ _SKIP_PROBE_PORTS = frozenset({3000, 3306, 3493, 5353, 5432, 5555, 6379, 9173, 2
 
 def _infer_engine(item, server_header=""):
     """Infer engine enum from a /v1/models entry and HTTP Server header."""
+    if str(item.get("owned_by") or "").lower() == "tensorfold":
+        return "tensorfold"
     parts = [
         str(item.get("owned_by") or ""),
         str(item.get("id") or ""),
@@ -612,16 +650,7 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
     elif "mlx_lm" in exe or "mlx_lm" in joined:
         engine = "mlx"
 
-    hf_repo = None
-    hf_rev = None
-    for tok in args_list[1:]:
-        cand_repo, cand_rev = parse_hf_cache_path(tok)
-        if cand_repo:
-            hf_repo = cand_repo
-            hf_rev = cand_rev
-            break
-
-    if not engine and not (allow_generic_hf and hf_repo):
+    if not engine and not allow_generic_hf:
         return {}
 
     ports = []
@@ -645,8 +674,12 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
             m = re.search(r":(\d+)$", nxt)
             if m:
                 ports.append(int(m.group(1)))
-        elif flag in ("-m", "--model") and nxt:
+        elif flag in ("--model", "--model-path", "--model-dir", "serve") and nxt:
             model_path = nxt
+        elif flag == "-m" and nxt and not (i == 1 and exe.startswith("python")):
+            model_path = nxt
+        elif i == 1 and not a.startswith("-") and parse_hf_cache_path(a)[0]:
+            model_path = a
         elif flag in ("--quantization", "-q", "--dtype") and nxt:
             quant = infer_quant(nxt) or quant
         elif flag in ("-c", "--ctx-size", "--max-model-len", "--context-length", "--context") and nxt.isdigit():
@@ -668,8 +701,11 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
 
         i += step
 
+    # Draft weights, adapters and tokenizers may have their own cache paths.
+    # Only a primary model argument can identify the benchmarked snapshot.
+    hf_repo, hf_rev = parse_hf_cache_path(model_path)
     if not engine:
-        if not ports:
+        if not ports or not hf_repo:
             return {}
         engine = "other"
 
@@ -752,33 +788,13 @@ def inspect_local_processes(port=None):
         if parsed:
             parsed_list.append(parsed)
 
-    # When a target port is known, prefer exact port-matched server processes first.
+    # The unscoped call is for port discovery only. Never combine two servers' settings.
     if port is not None:
-        matched = [p for p in parsed_list if port in (p.get("ports") or ())]
-        if matched:
-            parsed_list = matched + [p for p in parsed_list if p not in matched]
-
-    merged = {
-        "ports": [],
-        "engine": None,
-        "model_repo": None,
-        "model_revision": None,
-        "quant": None,
-        "context_window": None,
-        "parallelism": None,
-        "spec_decoding": None,
-        "launch_args": [],
-    }
-    for parsed in parsed_list:
-        for p in parsed.get("ports", []):
-            if p not in merged["ports"]:
-                merged["ports"].append(p)
-        for k in ("engine", "model_repo", "model_revision", "quant", "context_window", "parallelism", "spec_decoding"):
-            if not merged[k] and parsed.get(k):
-                merged[k] = parsed[k]
-        if len(parsed.get("launch_args") or []) > len(merged["launch_args"]):
-            merged["launch_args"] = parsed["launch_args"]
-    return merged
+        matches = [p for p in parsed_list if port in p["ports"]]
+        return matches[0] if len(matches) == 1 else {}
+    if len(parsed_list) == 1:
+        return parsed_list[0]
+    return {"ports": list(dict.fromkeys(port for p in parsed_list for port in p["ports"]))}
 
 
 def _get_json(url, timeout=1.5):
@@ -800,7 +816,7 @@ def normalize_openai_base_url(base_url):
     return raw if raw.endswith("/v1") else raw + "/v1"
 
 
-def inspect_openai_endpoint(base_url, timeout=10):
+def inspect_openai_endpoint(base_url, timeout=10, *, served_model=None, model_repo=None, choose_model=None):
     """Fast preflight check + rich metadata extraction from /v1/models and engine-native status endpoints.
 
     Returns dict: {"url", "model_ids", "engine", "engine_version", "quant", "context_window", "parallelism", "spec_decoding"}.
@@ -825,14 +841,22 @@ def inspect_openai_endpoint(base_url, timeout=10):
     try:
         payload = json.loads(raw.decode("utf-8"))
         if isinstance(payload, dict) and isinstance(payload.get("data"), list):
-            items = [x for x in payload["data"] if isinstance(x, dict) and x.get("id")]
+            items = [x for x in payload["data"] if isinstance(x, dict)
+                     and isinstance(x.get("id"), str) and x["id"].strip()]
     except (ValueError, UnicodeDecodeError):
         pass
 
-    # Prefer models explicitly marked loaded (e.g. llama-swap / LM Studio).
-    items.sort(key=lambda x: 0 if isinstance(x.get("status"), dict) and x["status"].get("value") == "loaded" else 1)
-    model_ids = [str(x["id"]).strip() for x in items]
-    primary = items[0] if items else {}
+    # Match the requested ID before preferring loaded models (llama-swap / LM Studio).
+    requested = served_model or model_repo
+    items.sort(key=lambda x: (x["id"].strip() != requested,
+                              not (isinstance(x.get("status"), dict) and x["status"].get("value") == "loaded")))
+    if choose_model and not requested and len(items) > 1:
+        served_model = choose_model([x["id"].strip() for x in items])
+        items.sort(key=lambda x: x["id"].strip() != served_model)
+    model_ids = [x["id"].strip() for x in items]
+    primary = items[0] if items and (not served_model or served_model == model_ids[0]) else {}
+    # Server-wide defaults cannot identify a specific model on a multi-model endpoint.
+    single = len(items) <= 1 and (not items or bool(primary))
     engine = _infer_engine(primary, server_header) if primary or server_header else None
     ctx = _infer_context_window(primary) if primary else None
     quant = infer_quant(primary.get("id"), primary.get("root"), json.dumps(primary.get("meta") or "")) if primary else None
@@ -847,20 +871,24 @@ def inspect_openai_endpoint(base_url, timeout=10):
         engine = engine or "llamacpp"
         if isinstance(props.get("build_info"), str) and not engine_version:
             engine_version = props["build_info"][:80]
-        if isinstance(props.get("model_path"), str):
+        if single and isinstance(props.get("model_path"), str):
             if not quant:
                 quant = infer_quant(props["model_path"])
             if not model_repo:
                 model_repo, model_revision = parse_hf_cache_path(props["model_path"])
         dgs = props.get("default_generation_settings")
-        if isinstance(dgs, dict) and isinstance(dgs.get("n_ctx"), int) and not ctx:
+        if single and isinstance(dgs, dict) and isinstance(dgs.get("n_ctx"), int) and not ctx:
             ctx = dgs["n_ctx"]
 
     if engine in (None, "ollama") or origin.endswith(":11434"):
         ps = _get_json(origin + "/api/ps")
         if isinstance(ps, dict) and isinstance(ps.get("models"), list) and ps["models"]:
             engine = engine or "ollama"
-            m0 = ps["models"][0]
+            target = served_model or primary.get("id")
+            m0 = next((m for m in ps["models"] if isinstance(m, dict) and target
+                       and target in (m.get("name"), m.get("model"))), None)
+            if m0 is None and single and len(ps["models"]) == 1 and not target:
+                m0 = ps["models"][0]
             if isinstance(m0, dict):
                 det = m0.get("details") or {}
                 if isinstance(det, dict) and det.get("quantization_level") and not quant:
@@ -883,15 +911,16 @@ def inspect_openai_endpoint(base_url, timeout=10):
             engine = engine or "sglang"
             if isinstance(sg.get("version"), str) and not engine_version:
                 engine_version = sg["version"][:40]
-            if isinstance(sg.get("tp_size"), int) and sg["tp_size"] >= 1 and not parallelism:
+            if single and isinstance(sg.get("tp_size"), int) and sg["tp_size"] >= 1 and not parallelism:
                 parallelism = f"TP{sg['tp_size']}"
-            if sg.get("quantization") and not quant:
+            if single and sg.get("quantization") and not quant:
                 quant = infer_quant(sg["quantization"]) or str(sg["quantization"])
-            if isinstance(sg.get("context_length"), int) and not ctx:
+            if single and isinstance(sg.get("context_length"), int) and not ctx:
                 ctx = sg["context_length"]
 
     return {
         "url": models_url,
+        "single_model": single,
         "model_ids": model_ids,
         "model_repo": model_repo,
         "model_revision": model_revision,
@@ -911,7 +940,7 @@ def check_openai_endpoint(base_url, timeout=10):
 
 
 def check_chat_completion(base_url, model, api_key=None, timeout=30):
-    """Fast 1-token streaming /v1/chat/completions smoke check so 404s or bad model IDs fail in ~1s."""
+    """Check the streaming chat contract before starting the benchmark."""
     import urllib.error
 
     url = normalize_openai_base_url(base_url) + "/chat/completions"
@@ -931,9 +960,40 @@ def check_chat_completion(base_url, model, api_key=None, timeout=30):
             status = getattr(r, "status", 200)
             if status >= 400:
                 raise RuntimeError(f"Chat preflight failed: {url} returned HTTP {status}.")
-            chunk = r.read(4096)
-            if not chunk.strip():
-                raise RuntimeError(f"Chat preflight failed: {url} returned an empty response for model {model!r}.")
+            # A proxy can return HTML or an SSE error with HTTP 200. Check the
+            # whole short stream, including errors after the initial role event.
+            saw_text = False
+            remaining = 65536
+            while True:
+                line = r.readline(remaining + 1)
+                if not line:
+                    break
+                remaining -= len(line)
+                if remaining < 0:
+                    raise RuntimeError("Chat preflight failed: the short streaming response exceeded 64 KiB.")
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                try:
+                    event = json.loads(data)
+                except (ValueError, RecursionError) as exc:
+                    raise RuntimeError("Chat preflight failed: invalid streaming JSON. Check --base-url.") from exc
+                if not isinstance(event, dict) or event.get("error") is not None:
+                    raise RuntimeError("Chat preflight failed: streaming error. Check --served-model and the server log.")
+                choices = event.get("choices")
+                if not isinstance(choices, list):
+                    continue
+                for choice in choices:
+                    delta = choice.get("delta") if isinstance(choice, dict) else None
+                    if isinstance(delta, dict) and any(
+                        isinstance(delta.get(key), str) and delta[key].strip()
+                        for key in ("content", "reasoning_content", "reasoning")
+                    ):
+                        saw_text = True
+            if not saw_text:
+                raise RuntimeError("Chat preflight failed: no streamed text or reasoning. Check --served-model and streaming support.")
             return url
     except urllib.error.HTTPError as e:
         detail = ""
@@ -968,7 +1028,8 @@ def discover_local_server(urls=COMMON_LOCAL_URLS, timeout=1.5, extra_ports=(), p
     for base in ordered:
         try:
             _, ids = check_openai_endpoint(base, timeout=timeout)
-            return normalize_openai_base_url(base), ids
+            if ids:
+                return normalize_openai_base_url(base), ids
         except RuntimeError:
             continue
     if probe_listening:

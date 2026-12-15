@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
+import { livePins, outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
-import { ReceiptVersion } from "./RunProofTabs";
 import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
+import { isRanked } from "@/lib/levels";
+import { useActiveView, useViewFragment } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
-import { Breakdown, Tags, Limit } from "./RunSummary";
+import { Breakdown, Tags, Limit, ScoredTasks } from "./RunSummary";
 import { TaskEvidence } from "./TaskEvidence";
-import { Select, type Controls } from "./BoardControls";
+import { ScoringVersion, Select, type Controls } from "./BoardControls";
 
 type Props = {
   r: Run;
@@ -32,24 +33,19 @@ const states = {
   Failed: ["×", "failed"],
   Ungraded: ["–", "ungraded"],
 };
-function subscribe(notify: () => void) {
-  window.addEventListener("receiptchange", notify);
-  window.addEventListener("hashchange", notify);
-  window.addEventListener("popstate", notify);
-  return () => {
-    window.removeEventListener("receiptchange", notify);
-    window.removeEventListener("hashchange", notify);
-    window.removeEventListener("popstate", notify);
-  };
+function useReceiptFragment() {
+  const fragment = useViewFragment();
+  // Older unranked links pointed directly to the form inside the Setup section.
+  return fragment === "run-setup" ? "setup" : fragment;
 }
-const hash = () => location.hash.slice(1);
-const empty = () => "";
 
 export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }) {
   const params = useSearchParams(),
     router = useRouter();
   const s = parseView(new URLSearchParams(params), [r]);
-  const section = useSyncExternalStore(subscribe, hash, empty);
+  s.pins = livePins(s.pins, Object.keys(options)).join(",");
+  useActiveView(isRanked(r.cert_level) ? "/run/" + r.run_id : null, query(s));
+  const section = useReceiptFragment();
   const safeSection =
     /^(overview|evidence|setup|warnings|tasks(-(all|failed|passed|partial|late|ungraded|missed|warnings))?)$/.test(
       section,
@@ -60,7 +56,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
   return (
     <nav className="rb rb-row spread" aria-label="Receipt navigation">
       <span>
-        <Link className="rb-link" href={params.size ? "/?" + query({ ...s, sel: r.run_id }) : "/"}>
+        <Link className="rb-link" href={"/?" + query({ ...s, sel: r.run_id })}>
           ← Leaderboard
         </Link>{" "}
         / Receipt {ref(r)}
@@ -83,6 +79,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
 
 function TaskMap({ r, s, change }: { r: Run } & Controls) {
   const t = outcomes(r, { ...s, set: "all" });
+  const groups = t ? [t.items.slice(0, 69), t.items.slice(69)] : [];
   const taskLink = (s.set === "all" ? "" : "?" + query({ ...s, set: "all" })) + "#tasks-";
   return (
     <section className="run-panel task-panel">
@@ -98,30 +95,42 @@ function TaskMap({ r, s, change }: { r: Run } & Controls) {
             </strong>{" "}
             · {t.met + t.late} correct overall · Thinking {s.mode === "think" ? "on" : "off"}
           </p>
-          {[t.items.slice(0, 69), t.items.slice(69)].map((group, i) => (
-            <div key={i}>
-              <div className="rb-row spread">
-                <strong>{i ? "Hard" : "Core"} tasks</strong>
-                <b>
-                  {group.filter((x) => x.score === 2).length} / {group.length} passed
-                </b>
+          {groups.map((group, i) => {
+            const passed = group.filter(x => x.score === 2).length;
+            return (
+              <div className="task-total" key={i}>
+                <div className="rb-row spread">
+                  <strong>{i ? "Hard" : "Core"} tasks</strong>
+                  <b>{passed} / {group.length} passed</b>
+                </div>
+                <span className="result-bar" aria-hidden="true">
+                  <i style={{ width: 100 * passed / group.length + "%" }} />
+                </span>
               </div>
-              <div className="task-map" data-hard={!!i} aria-hidden="true">
-                {group.map((x) => {
-                  const [symbol, key] = states[x.status as keyof typeof states];
-                  return (
-                    <span
-                      key={x.id}
-                      data-state={key}
-                      title={x.id + " · " + x.status + " · " + (x.time / 100).toFixed(2) + " s"}
-                    >
-                      {symbol}
-                    </span>
-                  );
-                })}
+            );
+          })}
+          <details>
+            <summary>Task map · {t.total} results</summary>
+            {groups.map((group, i) => (
+              <div key={i}>
+                <small>{i ? "Hard" : "Core"} tasks</small>
+                <div className="task-map" data-hard={!!i} aria-hidden="true">
+                  {group.map((x) => {
+                    const [symbol, key] = states[x.status as keyof typeof states];
+                    return (
+                      <span
+                        key={x.id}
+                        data-state={key}
+                        title={x.id + " · " + x.status + " · " + (x.time / 100).toFixed(2) + " s"}
+                      >
+                        {symbol}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </details>
           <div className="task-legend">
             {Object.entries(states).map(([status, [icon, key]]) => {
               const n = t.items.filter((x) => x.status === status).length;
@@ -251,11 +260,11 @@ function Measurements({ r }: { r: Run }) {
 }
 function Strip({ s, data }: { s: View; data: Summary }) {
   const labels = [
-    ["rank", "Index", "/ " + INDEX_MAX],
-    ["correct", "Correct", "/ 109"],
+    ["rank", "Overall", "/ " + INDEX_MAX],
+    ["correct", "Accuracy", "/ 109"],
+    ["solo", "Chat speed", "tok/s"],
     ["hard", "Hard", "/ 40"],
     ["met", s.limit ? "≤ " + s.limit + " s" : "Any time", "/ 109"],
-    ["solo", "1 chat", "tok/s"],
   ] as const;
   return (
     <dl className="run-strip">
@@ -289,7 +298,7 @@ export function ReceiptView({
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
   const data = highlights(peers, s)(r);
-  const fragment = useSyncExternalStore(subscribe, hash, empty);
+  const fragment = useReceiptFragment();
   const filter = /^tasks-(all|failed|passed|partial|late|ungraded|missed|warnings)$/.test(fragment)
     ? fragment.slice(6)
     : "";
@@ -300,7 +309,8 @@ export function ReceiptView({
         ? "evidence"
         : "overview"));
   useEffect(() => {
-    if (!fragment || (view === "tasks" && document.activeElement?.getAttribute("aria-label") === "Show tasks"))
+    if ((view === "overview" && fragment !== "overview" && fragment !== "index-breakdown") ||
+        (view === "tasks" && document.activeElement?.getAttribute("aria-label") === "Show tasks"))
       return;
     const target = document.getElementById("receipt-sections");
     target?.focus({ preventScroll: true });
@@ -318,7 +328,12 @@ export function ReceiptView({
     <div className="receipt-view space-y-4">
       <div className="rb rb-stack">
         <div className="rb-row spread run-context">
-          <div className="rb-row"><span className="rb-small">ReceiptIndex v{s.indexVersion} · Tasks with thinking {s.mode === "think"?"on":"off"}</span><Tags data={data} /></div>
+          <div className="rb-row">
+            <span className="rb-small">ReceiptIndex v{s.indexVersion} · {s.mode === "think"
+              ? "Overall uses thinking off · Task counts use thinking on"
+              : "Thinking off"}</span>
+            <Tags data={data} />
+          </div>
           <div className="rb-row">
             {place != null && (
               <strong>
@@ -338,7 +353,12 @@ export function ReceiptView({
           {tabs.map((key) => (
             <a key={key} aria-current={view === key ? "location" : undefined} href={"#" + key}>
               {key[0].toUpperCase() + key.slice(1)}
-              {key === "warnings" && <b className="rb-warning"> {metrics.warnings ?? "?"}</b>}
+              {key === "warnings" && (
+                <b className={metrics.warnings == null ? "result-unknown" : metrics.warnings ? "rb-warning" : "result-best"}>
+                  {metrics.warnings == null ? <> ?<span className="sr-only"> Unknown</span></> :
+                    metrics.warnings ? " " + metrics.warnings : " ✓ 0"}
+                </b>
+              )}
             </a>
           ))}
         </nav>
@@ -363,6 +383,7 @@ export function ReceiptView({
                   )}
                 </strong>
               </div>
+              {s.mode === "think" && <ScoredTasks index={index} />}
               <Breakdown data={data} />
               <p className="rb-small">
                 {INDEX_PENDING} long-prompt points pending for everyone. The time filter changes the task count
@@ -370,9 +391,7 @@ export function ReceiptView({
               </p>
               <div className="rb-row spread">
                 <Link href={indexMethod(s.indexVersion)} className="rb-link">How scoring works →</Link>
-                <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
-                  {s.indexVersion==="0.4"?"Use v0.5":"View v0.4"}
-                </button>
+                <ScoringVersion version={s.indexVersion} onChange={indexVersion => change({ indexVersion })} />
               </div>
             </section>
             <TaskMap {...{ r, s, change }} />
@@ -384,9 +403,9 @@ export function ReceiptView({
       )}
       {view === "tasks" && <TaskEvidence r={r} bundleUrl={bundleUrl} initial={filter || "all"} />}
       {view === "warnings" && <TaskEvidence r={r} bundleUrl={bundleUrl} warnings />}
-      <div hidden={view !== "setup"}>{setup}</div>
+      <div id="setup" tabIndex={-1} hidden={view !== "setup"}>{setup}</div>
       <div hidden={view !== "evidence"} className="space-y-4">
-        <ReceiptVersion.Provider value={s.indexVersion}>{evidence}</ReceiptVersion.Provider>
+        {evidence}
       </div>
     </div>
   );

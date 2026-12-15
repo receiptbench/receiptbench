@@ -10,18 +10,23 @@ const MAX_LISTED = 20;
 function SubmissionItem({ submission, receipts }: { submission: Submission; receipts: Run[] | null }) {
   const { num, title, author, status, createdAt, url } = submission;
   const accepted = receipts?.filter((receipt) => receipt.pr === num) ?? [];
-  const label = accepted.some((receipt) => isRanked(receipt.cert_level)) ? "Listed on leaderboard"
-    : accepted.length ? "Accepted · unranked"
-    : receipts === null ? `PR ${status} · ranking status unavailable`
-    : status === "open" ? "Open · waiting for validation"
-    : status === "draft" ? "Draft · waiting for submission"
-    : "Closed · no public receipt";
+  const [label, icon, color] = accepted.some(receipt => isRanked(receipt.cert_level))
+    ? ["Listed on leaderboard", "✓", "var(--rb-pass)"]
+    : accepted.length ? ["Accepted · unranked", "✓", "var(--rb-accent)"]
+    : receipts === null ? [`PR ${status} · ranking status unavailable`, "?", "var(--rb-caution)"]
+    : status === "open" ? ["Open · waiting for validation", "◷", "var(--rb-caution)"]
+    : status === "draft" ? ["Draft · waiting for submission", "✎", "var(--muted)"]
+    : status === "merged" ? ["Merged · no public receipt yet", "◷", "var(--rb-caution)"]
+    : ["Closed · no public receipt", "–", "var(--muted)"];
 
   return (
     <li className="card space-y-2">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <h3 className="min-w-0 break-words text-sm font-semibold"><a href={url} className="prose-link">{`#${num} ${title}`}</a></h3>
-        <span className="w-fit shrink-0 rounded-md border border-line px-2 py-1 text-xs font-semibold text-ink">{label}</span>
+        <span className="w-fit max-w-full rounded-md px-2 py-1 text-xs font-semibold"
+          style={{ color, background: "color-mix(in srgb, currentColor 7%, var(--panel))" }}>
+          <span aria-hidden="true">{icon} </span>{label}
+        </span>
       </div>
       <p className="text-sm text-muted">
         {author}{createdAt && ` · ${day(createdAt)}`} · <a href={url} className="prose-link">Open PR and bot checks</a>

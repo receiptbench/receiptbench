@@ -88,6 +88,41 @@ try {
     const home = await get("/");
     assert.equal(home.status, 200);
     assert.ok(home.text.includes("Submit your run"));
+    const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([a-z]+)"/g), match => match[1]);
+    assert.deepEqual(metricKeys(home.text), ["rank", "correct", "solo"]);
+    for (const [url, version] of [["/", "0.6"], ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"]]) {
+      const page = url === "/" ? home : await get(url);
+      const html = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "");
+      assert.ok(html.includes("Guide · v" + version), "expected scoring method v" + version + " at " + url);
+      assert.equal(html.includes("80 accuracy + 10 task speed"), version === "0.6");
+    }
+    assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
+    for (const version of ["0.6", "0.5", "0.4"]) {
+      const page = await get("/?sel=" + A + "&indexVersion=" + version);
+      const expanded = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "")
+        .match(/<tr class="result-expanded">([\s\S]*?)<\/tr>/)?.[1];
+      assert.ok(expanded, "selected receipt must expand under v" + version);
+      assert.ok(expanded.includes("Scoring needs validated task times"), "missing evidence stays unscored");
+      const actions = [...expanded.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)]
+        .map(([, href, label]) => [new URL(href.replaceAll("&amp;", "&"), "https://receiptbench.dev"), label.replace(/<[^>]+>/g, "").trim()]);
+      for (const [label, hash] of [["Full receipt", ""], ["Run locally", "#setup"]]) {
+        const url = actions.find(([, text]) => text === label)?.[0];
+        assert.equal(url?.pathname, "/run/" + A);
+        assert.equal(url.searchParams.get("indexVersion"), version);
+        assert.equal(url.hash, hash);
+      }
+      assert.equal(expanded.includes("Doesn’t affect score"), version === "0.6");
+      if (version === "0.6") {
+        const measurements = expanded.match(/<dl>([\s\S]*?)<\/dl>/)?.[1];
+        assert.ok(measurements?.includes("First token"));
+        const values = [...measurements.matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map(([, value]) => value.replace(/<[^>]+>/g, "").trim());
+        assert.deepEqual(values, ["120 ms", "—", "—"], "missing throughput and deviation must not appear as zero");
+      }
+    }
+    const full = await get("/?full=1");
+    assert.equal(full.status, 200);
+    assert.deepEqual(metricKeys(full.text), ["rank", "correct", "solo", "hard", "met", "eight", "first", "replay", "warnings"]);
+    assert.ok(!full.text.includes("submitted-only") && !full.text.includes("hidden-one"));
     assert.ok(home.text.includes('href="https://huggingface.co/receiptbench"'));
     assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
     assert.ok(home.text.includes("model-8B"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
@@ -102,6 +137,15 @@ try {
     for (const bad of ["XSSNOTE", "COOLINGXSS", "DUPLICATE-HIJACK", "<img src=x onerror"]) assert.ok(!runA.text.includes(bad), "run page must not contain " + bad);
     const runB = await get("/run/" + B);
     assert.equal(runB.status, 200, "a Submitted run still has a page");
+    for (const run of [runA, runB]) {
+      const html = run.text.replace(/<script[\s\S]*?<\/script>/g, "");
+      assert.ok(html.includes('href="#setup"'), "Run locally uses the same link across receipt types");
+      assert.equal(html.match(/\bid="setup"/g)?.length, 1, "exactly one Setup destination");
+      assert.ok(html.includes('id="run-setup"'), "keep the original unranked form anchor");
+      for (const label of ["Copy setup", "Partial setup", "No upload", "Copy command", "Copy agent prompt"]) {
+        assert.ok(html.includes(label), "local setup must include " + label);
+      }
+    }
     assert.ok(!runB.text.includes('rel="canonical"'), "no canonical for unranked data");
     assert.match(runB.text, /noindex/, "a Submitted run page is noindex");
     assert.equal((await get("/run/" + C)).status, 404, "a hidden run has no page");

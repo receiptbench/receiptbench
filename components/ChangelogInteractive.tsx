@@ -40,7 +40,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogEntry[] }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter changelog by area">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter changelog by area">
           {FILTERS.map((f) => {
             const count =
               f.id === "all"
@@ -50,8 +50,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogEntry[] }) {
               <button
                 key={f.id}
                 type="button"
-                role="tab"
-                aria-selected={filter === f.id}
+                aria-pressed={filter === f.id}
                 data-active={filter === f.id}
                 onClick={() => setFilter(f.id)}
                 className="quickpick"
@@ -61,7 +60,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogEntry[] }) {
             );
           })}
         </div>
-        <p className="font-mono text-xs text-muted">
+        <p role="status" className="font-mono text-xs text-muted">
           {visible.length} {visible.length === 1 ? "release" : "releases"}
         </p>
       </div>

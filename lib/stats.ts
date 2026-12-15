@@ -1,4 +1,4 @@
-import { hardwareLabel } from "./hardware.ts";
+import { hardwareKey, hardwareLabel } from "./hardware.ts";
 import type { Run } from "./types";
 
 export type Better = "asc" | "desc";
@@ -20,8 +20,9 @@ const vals = (runs: Run[], f: Field) => runs.map((r) => r.metrics[f]).filter((v)
  * (3+ total runs on that rig). Never fakes cross-hardware deltas across different GPU/Mac tiers.
  */
 export function reference(run: Run, pool: Run[], f: Field) {
-  const hw = hardwareLabel(run.hardware.hardware_class);
-  const others = pool.filter((r) => r.run_id !== run.run_id && r.hardware.hardware_class === run.hardware.hardware_class);
+  const hw = hardwareLabel(run.hardware.hardware_class, run.hardware.gpus);
+  const key = hardwareKey(run);
+  const others = pool.filter((r) => r.run_id !== run.run_id && hardwareKey(r) === key);
   const rigVals = vals(others, f);
   if (rigVals.length >= 2) return { value: median(rigVals), label: "vs " + hw + " median" };
   if (rigVals.length === 1) return { value: null, label: "2 runs on " + hw + " (median at 3+)" };
@@ -42,7 +43,8 @@ export function delta(v: number | null | undefined, ref: number | null | undefin
 
 /** Min/max range scoped strictly to the same hardware class so dots compare apples-to-apples. */
 export function range(run: Run, pool: Run[], f: Field) {
-  const sameRig = pool.filter((r) => r.run_id !== run.run_id && r.hardware.hardware_class === run.hardware.hardware_class);
+  const key = hardwareKey(run);
+  const sameRig = pool.filter((r) => r.run_id !== run.run_id && hardwareKey(r) === key);
   const all = vals([...sameRig, run], f);
   if (all.length < 2) return null;
   return { min: Math.min(...all), max: Math.max(...all) };

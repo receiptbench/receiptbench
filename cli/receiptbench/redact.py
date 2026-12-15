@@ -49,7 +49,7 @@ ALLOWED_FLAGS = {
     "--port", "--attention-backend", "--speculative-num-steps", "--num-speculative-tokens",
     "--speculative-eagle-topk", "--context-length", "--chunked-prefill-size", "--tp", "--pp",
     "--n-gpu-layers", "-ngl", "--ctx-size", "-c", "--batch-size", "-b", "--ubatch-size", "-ub",
-    "--parallel", "-np", "--flash-attn", "-fa", "--threads", "-t", "--cache-type-k", "--cache-type-v",
+    "--parallel", "-np", "--flash-attn", "-fa", "--threads", "-t", "--cache-type-k", "--cache-type-v", "-ctk", "-ctv",
     "--swap-space", "--block-size", "--scheduling-policy", "--enable-expert-parallel",
 }
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")

@@ -60,6 +60,9 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.submitted_at !== "string" || !ISO.test(x.submitted_at) || Number.isNaN(Date.parse(x.submitted_at))) return false;
   if (typeof x.model_repo !== "string" || !REPO_RE.test(x.model_repo)) return false;
   if (typeof x.model_revision !== "string" || !SHA40_RE.test(x.model_revision)) return false;
+  if (x.draft_model_repo != null && (typeof x.draft_model_repo !== "string" || !REPO_RE.test(x.draft_model_repo))) return false;
+  if (x.draft_model_revision != null && (typeof x.draft_model_revision !== "string" || !SHA40_RE.test(x.draft_model_revision))) return false;
+  if (!isAscii(x.signer_key_id, 32)) return false;
   if (typeof x.quant !== "string" || !QUANT_RE.test(x.quant)) return false;
   if (x.fidelity_tier !== undefined && x.fidelity_tier !== null) {
     if (typeof x.fidelity_tier !== "string" || !FIDELITY_TIERS.includes(x.fidelity_tier)) return false;
@@ -180,6 +183,7 @@ export function checkRow(x: unknown): boolean {
       if (!isObj(v) || typeof v.verifier !== "string" || !SUBMITTER.test(v.verifier)) return false;
       if (typeof v.at !== "string" || !ISO.test(v.at)) return false;
       if (v.result !== "pass" && v.result !== "fail") return false;
+      if (!isAscii(v.signer_key_id, 32)) return false;
       if (!isAscii(v.note, 300)) return false;
     }
   }
@@ -196,6 +200,19 @@ export function portableCommandValue(value: string): string | null {
   if (!/^[A-Za-z0-9 .,_+:/@?&=#%()[\]'-]+$/.test(value) || /[\r\n]/.test(value)) return null;
   // Double quotes are safe for this allowlist and preserve a literal apostrophe in both shells.
   return value.includes("'") ? '"' + value + '"' : shellQuote(value);
+}
+
+/** An engine may live behind a path prefix. The CLI appends its own API paths. */
+export function validEngineUrl(value: string): boolean {
+  if (!/^https?:\/\/[^/]/i.test(value) || /[\s\\?#]/.test(value)) return false;
+  const authority = value.split("/")[2];
+  if (authority.includes("@") || authority.endsWith(":")) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && url.port !== "0";
+  } catch {
+    return false;
+  }
 }
 
 /** True when every value is safe to put in a shell command (strict formats, A1). */

@@ -2,21 +2,17 @@
 import { useRef, useState, type ReactNode } from "react";
 import {
   corpusName,
-  defaults,
-  engineId,
   labels,
   mix,
   modeName,
   modelOptions,
   profile,
   setName,
-  waitScope,
   workloads,
   type View,
 } from "@/lib/board";
-import { resolveFidelity } from "@/lib/fidelity";
-import { CERT_FILTERS } from "@/lib/levels";
-import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { independentChecks } from "@/lib/levels";
+import { CURRENT_INDEX, INDEX_MAX, INDEX_PENDING, INDEX_VERSIONS, isIndexVersion, type IndexVersion } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
 const paths = {
@@ -108,6 +104,24 @@ export function Select({
     </select>
   );
 }
+export function ScoringVersion({ version, onChange, inForm = false }: {
+  version: IndexVersion;
+  onChange: (version: IndexVersion) => void;
+  inForm?: boolean;
+}) {
+  return (
+    <select aria-label="Scoring version" name="indexVersion" className={inForm ? "rb-input" : "rb-btn"}
+      value={version} onChange={event => {
+        const next = event.target.value;
+        if (isIndexVersion(next)) onChange(next);
+      }}>
+      {INDEX_VERSIONS.map(v => (
+        <option key={v} value={v}>v{v}{v === CURRENT_INDEX ? " · Current" : ""}</option>
+      ))}
+    </select>
+  );
+}
+
 export function Toggle({
   title,
   options,
@@ -133,11 +147,17 @@ export function Pop({
   title,
   button,
   style = "rb-btn",
+  panel,
+  heading = title,
+  subtitle,
   children,
 }: {
   title: string;
   button: ReactNode;
   style?: string;
+  panel?: string;
+  heading?: string;
+  subtitle?: string;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -158,17 +178,20 @@ export function Pop({
         {button}
       </button>
       <dialog
-        className="rb-dialog"
+        className={panel ? "rb-dialog " + panel : "rb-dialog"}
         ref={dialog}
-        aria-label={title}
-        onClose={() => setShown(false)}
+        aria-label={heading}
+        onClose={(event) => {
+          // Closing a nested manual-copy dialog also dispatches a React close event here.
+          if (event.target === event.currentTarget) setShown(false);
+        }}
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current.close();
         }}
       >
         <div className="rb-pad rb-stack">
           <div className="rb-row spread">
-            <h2>{title}</h2>
+            <h2>{heading}{subtitle && <small>{subtitle}</small>}</h2>
             <button
               type="button"
               className="rb-btn"
@@ -199,11 +222,7 @@ export function RunSource({ runs, dataset, total }: { runs: Run[]; dataset: stri
   const contributors = submissions.size;
   const majority = [...submissions].find(([, n]) => n > real.length / 2);
   const reruns = real.reduce(
-    (n, r) =>
-      n +
-      (r.verifications ?? []).filter(
-        (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== r.submitter.trim().toLowerCase(),
-      ).length,
+    (n, r) => n + independentChecks(r).filter((v) => v.result === "pass").length,
     0,
   );
   const published = total != null && real.length < total
@@ -404,10 +423,14 @@ export function Workload({ s, change }: Controls) {
                   ? "What percentage of the 109 tasks did the AI get completely right? There’s no time limit."
                   : "How well did the AI use tools? Correct tasks earn two points and partial answers earn one."
                 : kind === "long"
-                  ? "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
+                  ? s.m === "prefill"
+                    ? "Compare the prompt tokens processed per second on the first request. Higher is faster."
+                    : "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
                   : s.m === "index" ? (
                     <>
-                      <strong>Correct tool use and timing earn up to 65 of {INDEX_MAX} points.</strong>{" "}
+                      <strong>{s.indexVersion === "0.6"
+                        ? "Up to 80 points for accuracy and 10 for speed on correct tasks."
+                        : `Correct tool use and timing earn up to 65 of ${INDEX_MAX} points.`}</strong>{" "}
                       The {INDEX_PENDING} points for long prompts are pending for every run.
                     </>
                   ) : "Previous scoring · v0.3 combines tool grades, fidelity, speed and wait time out of 100."}
@@ -421,14 +444,15 @@ export function Workload({ s, change }: Controls) {
             <Select
               title="Rank by"
               options={kind === "custom" ? {
-                index: labels.index, previous: "Balanced · v0.4 provisional",
+                ...Object.fromEntries(INDEX_VERSIONS.map(v => [v, "ReceiptIndex v" + v])),
                 balanced: "Balanced · v0.3", speed: "Speed · v0.3", quality: "Quality · v0.3",
               } : Object.fromEntries(workloads[kind][2].map(m=>[m, labels[m]]))}
-              value={s.m === "index" && s.indexVersion === "0.4" ? "previous" : s.m}
+              value={s.m === "index" ? s.indexVersion : s.m}
               onChange={(choice) => {
-                const m = choice === "previous" ? "index" : choice as View["m"];
+                const m = isIndexVersion(choice) ? "index" : choice as View["m"];
                 change({m, sel: "", wait: 0, sort:"rank", reverse:false,
-                  ...(kind==="custom" ? {table:m!=="index", indexVersion:choice==="previous"?"0.4":"0.5"} : {})});
+                  ...(kind === "custom" ? { table: m !== "index" } : {}),
+                  ...(isIndexVersion(choice) ? { indexVersion: choice } : {})});
               }}
             />
             {mix(s) && (
@@ -451,7 +475,7 @@ export function Workload({ s, change }: Controls) {
               <Select
                 title="Minimum score basis"
                 value={s.base}
-                options={{ points: "Min. tool points", passes: "Min. full passes" }}
+                options={{ points: "Min. tool points", passes: "Min. full passes", grade: "Min. reported grade (thinking off)" }}
                 onChange={(base) => change({ base: base as View["base"] })}
               />
               <Toggle
@@ -472,41 +496,6 @@ export function Workload({ s, change }: Controls) {
   );
 }
 
-const filters = [
-  "model",
-  "engine",
-  "quant",
-  "spec",
-  "fidelity",
-  "submitter",
-  "q",
-  "cert",
-  "floor",
-  "ctx",
-  "wait",
-  "clean",
-  "complete",
-  "ids",
-] as const;
-export const resetFilters = Object.fromEntries(filters.map((k) => [k, defaults[k]]));
-export function chips(s: View) {
-  const labels: Partial<Record<(typeof filters)[number], string>> = {
-    model: "Model · " + s.model,
-    q: "Search · " + s.q,
-    floor: (s.base === "points" ? "Tool points" : "Full passes") + " ≥ " + s.floor + "%",
-    ctx: "Context ≥ " + s.ctx,
-    wait: waitScope(s) + " · each p50 ≤ " + s.wait + " ms",
-    clean: "Zero warnings",
-    complete: "109 graded",
-    ids: "Shared selection",
-    cert: s.cert + " or higher",
-    spec: "Decoding · " + s.spec,
-    submitter: "@" + s.submitter,
-  };
-  return filters
-    .filter((k) => s[k] !== defaults[k] && (k !== "wait" || mix(s) || profile(s) === "solo"))
-    .map((k) => ({ k, label: labels[k] ?? String(s[k]) }));
-}
 export function ModelFilter({ runs, value, onChange }: {
   runs: Run[];
   value: string;
@@ -523,124 +512,5 @@ export function ModelFilter({ runs, value, onChange }: {
       <option value="">All models</option>
       {families.map((family) => <option key={family}>{family}</option>)}
     </select>
-  );
-}
-export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
-  const options = [
-    ["engine", "Engine", engineId],
-    ["quant", "Quantization", (r: Run) => r.quant],
-    ["spec", "Speculative decoding", (r: Run) => r.software.spec_decoding || "none"],
-    ["fidelity", "Fidelity", (r: Run) => resolveFidelity(r).tier],
-    ["submitter", "Contributor", (r: Run) => r.submitter],
-  ] as const;
-  const perf = mix(s) || profile(s) === "solo";
-  return (
-    <form
-      className="rb-stack"
-      method="dialog"
-      onSubmit={(e) => {
-        const d = new FormData(e.currentTarget);
-        const v = (k: string) => String(d.get(k) ?? "");
-        change({
-          ...Object.fromEntries(options.map(([k]) => [k, v(k)])),
-          model: v("model"),
-          sel: v("model") === s.model ? s.sel : "",
-          cert: v("cert"),
-          ctx: +v("ctx"),
-          floor: +v("floor"),
-          base: v("base") as View["base"],
-          wait: perf ? +v("wait") : 0,
-          clean: d.has("clean"),
-          complete: d.has("complete"),
-        });
-      }}
-    >
-      <label>
-        Model family
-        <ModelFilter runs={runs} value={s.model} />
-      </label>
-      <div className="rb-pair">
-        {options.map(([k, n, get]) => (
-          <label key={k}>
-            {n}
-            <select name={k} defaultValue={s[k]} className="rb-input">
-              <option value="">Any</option>
-              {[...new Set([...runs.map(get), s[k]].filter(Boolean))].sort().map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <label>
-          Evidence
-          <select className="rb-input" name="cert" defaultValue={s.cert}>
-            {CERT_FILTERS.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Minimum based on
-          <select name="base" className="rb-input" defaultValue={s.base}>
-            <option value="points">Tool points</option>
-            <option value="passes">Full passes</option>
-          </select>
-        </label>
-        <label>
-          Minimum % · all 109
-          <input
-            className="rb-input"
-            name="floor"
-            type="number"
-            min="0"
-            max="100"
-            step=".01"
-            defaultValue={s.floor || ""}
-          />
-        </label>
-        <label>
-          Min. context in tokens
-          <input
-            className="rb-input"
-            name="ctx"
-            type="number"
-            min="0"
-            max="100000000"
-            defaultValue={s.ctx || ""}
-          />
-        </label>
-        {perf && (
-          <label>
-            Max. repeat p50 in ms
-            <input
-              className="rb-input"
-              name="wait"
-              type="number"
-              min="0"
-              max="1000000000"
-              step=".01"
-              defaultValue={s.wait || ""}
-            />
-          </label>
-        )}
-      </div>
-      <p className="rb-small">
-        Leave limits blank for any result. Scores and warnings use the full suite with{" "}
-        {modeName(s).toLowerCase()}.{" "}
-        {perf &&
-          "The wait limit applies to every repeat median for " +
-            waitScope(s) +
-            ". Changing workloads or stream count clears it."}
-      </p>
-      <label>
-        <input type="checkbox" name="clean" defaultChecked={s.clean} /> No reported Tool-Eval warnings
-      </label>
-      <label>
-        <input type="checkbox" name="complete" defaultChecked={s.complete} /> All 109 tasks graded
-      </label>
-      <button className="rb-btn primary">Apply filters</button>
-    </form>
   );
 }

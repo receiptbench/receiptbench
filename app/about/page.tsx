@@ -94,8 +94,9 @@ export default function About() {
         <ol className="divide-y divide-line">
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Choose your hardware</h3>
-            <p>Runs open grouped by model. Pick a model family to narrow the list or choose Overall rank
-              to see every matching run in order. Rig rank compares scored setups on the same hardware.
+            <p>Summary starts with the highest overall score beside accuracy and chat speed.
+              Choose All metrics for the full table. Filters shows how many runs match before you apply your choices.
+              View options contains Group by model and the scoring version. Rig rank compares scored setups on the same hardware.
               Filtering to one model keeps its original place. Mixed hardware has no overall Index rank.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
@@ -104,13 +105,14 @@ export default function About() {
               <p>For chat, check single-chat speed and the wait for the first token. For a shared server,
                 look at total output across eight chats. For tool use, compare correct answers and hard tasks.
                 Set a time limit to count how many tasks finished correctly within your budget.</p>
-              <p>A check marks the best value, including ties. Yellow shows a gap of one or two tasks.
+              <p>A check marks the best value, including ties. In All metrics, yellow shows a gap of one or two tasks.
                 Select a warning count to review flagged cases. A dash indicates an unavailable result.</p>
             </div>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Check the receipt</h3>
             <p>Expand a recipe for its score breakdown and, when available, its same-model place.
+              Copy setup saves the reported settings to your clipboard. Run locally prepares a command or agent prompt for a compatible server.
               Select the score for the task map, sampler settings, output speeds and cold 32K prefill.
               The latter measures how quickly the server processes a long input. Check the actual token count.
               Open Setup for rerun instructions and Evidence for signed files and validation history.</p>
@@ -123,19 +125,20 @@ export default function About() {
           </li>
         </ol>
         <div className="rb-card rb-pad rb-stack">
-          <h2>What ReceiptIndex v0.5 measures</h2>
-          <p>Of 90 points, 50 reward correct tool use, 15 reward faster correct answers, 10 measure one chat,
-            10 measure shared output and 5 reward consistent speed across repeats. Thinking is set to off.
-            The time limit you choose changes the displayed count only.</p>
-          <p>In v0.5 a setup running at half the target speed gets about 71% of the available points for
-            that speed test. This gives more weight to real speed differences below the target.
-            The overall category weights are unchanged.</p>
+          <h2>What ReceiptIndex v0.6 measures</h2>
+          <p><strong>80 points for accuracy</strong> and <strong>10 for task speed</strong> make up the
+            provisional score out of 90. All 109 tool tasks count equally with thinking off.
+            Only fully correct answers earn points.</p>
+          <p>A correct answer in 17 seconds earns full accuracy credit and half its speed credit.
+            The deadline you choose changes the on-time count only. Chat speed and shared throughput
+            appear separately so you can compare them for your workload.</p>
           <p>We keep 10 long-prompt points pending for everyone until we can grade understanding.
             Each tool task runs once per mode. Close results can change on a rerun. This score alone cannot
             predict which model will complete a complex project.</p>
           <div className="rb-row">
             <Link className="rb-btn primary" href="/">Open leaderboard</Link>
-            <Link className="rb-link" href="/standard#ranking">Try the speed example</Link>
+            <Link className="rb-link" href="/standard#ranking">How v0.6 works</Link>
+            <Link className="rb-link" href="/standard#ranking-v05">v0.5 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v04">v0.4 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v03">v0.3 presets</Link>
           </div>

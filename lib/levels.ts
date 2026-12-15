@@ -1,4 +1,4 @@
-import type { Level } from "./types";
+import type { Level, Run } from "./types";
 
 export const LEVELS: Record<Level, { label: string; icon: string; tier: number; meaning: string; you: string }> = {
   submitted: { label: "Submitted", icon: "○", tier: 0, meaning: "A historical receipt accepted under the previous checks. It is public and unranked.", you: "See the pull request for its validation history." },
@@ -15,9 +15,18 @@ export const CERT_FILTERS = [
   { value: "reference", label: "Reference only" },
 ] as const;
 
-export function effectiveLevel(run: { cert_level: Level; submitter: string; verifications?: { verifier: string; result: string }[] }): Level {
+type VerificationHistory = Pick<Run, "submitter" | "signer_key_id" | "verifications">;
+
+/** Mirror check_dataset_rows. Earlier listings may omit signing identifiers. */
+export function independentChecks(run: VerificationHistory) {
   const sub = run.submitter.trim().toLowerCase();
-  const independent = (run.verifications ?? []).some((v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== sub);
+  return (run.verifications ?? []).filter((v) =>
+    v.verifier.trim().toLowerCase() !== sub && (!v.signer_key_id || v.signer_key_id !== run.signer_key_id),
+  );
+}
+
+export function effectiveLevel(run: VerificationHistory & { cert_level: Level }): Level {
+  const independent = independentChecks(run).some((v) => v.result === "pass");
   if ((run.cert_level === "verified" || run.cert_level === "reference") && !independent) return "valid";
   return LEVELS[run.cert_level] ? run.cert_level : "submitted";
 }
