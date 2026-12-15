@@ -626,7 +626,7 @@ export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
         )}
       </div>
       <p className="rb-small">
-        Leave limits blank for any result. Scores and warnings use the full suite with{" "}
+        Leave limits blank for any result. The reported grade always uses thinking off. Tool points, full passes and warnings use the full suite with{" "}
         {modeName(s).toLowerCase()}.{" "}
         {perf &&
           "The wait limit applies to every repeat median for " +

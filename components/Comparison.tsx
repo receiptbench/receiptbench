@@ -43,9 +43,13 @@ import { detail } from "./BoardCharts";
 import { Share } from "./BoardShare";
 import { CaseList } from "./TaskEvidence";
 
+const inventory = (r: Run) => {
+  const key = hardwareKey(r);
+  return key.startsWith("unknown:") ? null : key;
+};
 const fields: [string, (r: Run) => string | null | undefined][] = [
   ["Model", name],
-  ["Hardware", rig],
+  ["Hardware", inventory],
   ["Topology", (r) => [r.hardware.parallelism, r.hardware.interconnect].filter(Boolean).join(" ")],
   ["Cable", (r) => r.hardware.cable],
   ["Driver / CUDA", (r) => r.hardware.driver_cuda],
@@ -244,7 +248,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   };
   const identify = (r: Run) => column(rs.indexOf(r)) + " · " + name(r);
   const outside = rs.filter((r) => reasons(r, s).length);
-  const parity = fields.filter(([, get]) => rs.some(get));
+  const parity = fields.filter(([, get]) => get === inventory || rs.some(get));
   const unknown = parity.filter(([, get]) => rs.some((r) => !get(r))).map(([k]) => k.toLowerCase());
   const differences = parity
     .filter(([, get]) => new Set(rs.map(get).filter(Boolean)).size > 1)
@@ -258,12 +262,15 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     .join(". ");
   const setupRows: Row[] = [...parity, ...provenance].map(([title, get]) => {
     const values = rs.map((r) => get(r) || null);
-    return { title, values, text: values.map((x) => x ?? "Not reported") };
+    const text = get === inventory
+      ? rs.map((r, i) => values[i] ? rig(r) : "Custom rig · GPUs unknown")
+      : values.map((x) => x ?? "Not reported");
+    return { title, values, text };
   });
   const selected = rs.map((r) => outcomes(r, s));
   const all = rs.map((r) => totals(r, s));
   const matches = sharedPasses(selected);
-  const mixed = new Set(rs.map(hardwareKey)).size > 1;
+  const hardware = compareReadings(rs.map(inventory));
   const indexes = rs.map(r => provisionalIndex(r, s.indexVersion));
   const indexTotal = numberRow(
     label({ ...s, m: "index" }),
@@ -755,13 +762,13 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 {s.m === "timed" ? "How the pilot works" : "How it works"}
               </Link>
             </div>
-            {(mixed || outside.length > 0) && (
+            {(!hardware.same || outside.length > 0) && (
               <p className="rb-context">
                 <Mark k="info" size={16} />
                 <span>
-                  {mixed && (
+                  {!hardware.same && (
                     <>
-                      <strong>Different hardware.</strong> Results reflect the whole setup.{" "}
+                      <strong>{hardware.different ? "Different hardware." : "GPU inventory incomplete."}</strong> Results reflect the whole setup.{" "}
                     </>
                   )}
                   {outside.length > 0 && (
