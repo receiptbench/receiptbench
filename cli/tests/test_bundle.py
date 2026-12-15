@@ -310,6 +310,23 @@ class BundleTests(unittest.TestCase):
         b["hardware"].pop("gpus")
         self.assertEqual(compare(a, b).level, "rejected")
 
+    def test_custom_amd_verification_with_signed_gpu_names(self):
+        from unittest.mock import patch
+        from receiptbench import capture
+        products = "\n".join(f"GPU[{i}] : Card series: Radeon RX 7900 XTX" for i in range(3))
+        with patch.object(capture, "sh", side_effect=[None, products]):
+            cards = capture.gpus()
+        hw = {"hardware_class": capture.detect_hardware_class(1, cards),
+              "gpus": [g["name"] for g in cards], "cooling": "air"}
+        self.assertEqual(hw["hardware_class"], "custom")
+        paths = [self.tmp / "first.rbz", self.tmp / "second.rbz"]
+        for path, author in zip(paths, ("alice", "bob")):
+            make_bundle(path, Ed25519PrivateKey.generate(), submitter=author, hardware=hw)
+        with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ctx:
+            cli.main(["verify", *map(str, paths), "--json"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(json.loads(out.getvalue())["level"], "valid")
+
     def test_dataset_rules(self):
         rows = [
             {"run_id": "1", "submitter": "alice", "cert_level": "verified", "verifications": [{"verifier": "alice", "result": "pass"}]},

@@ -30,13 +30,21 @@ def system():
 
 def gpus():
     out = sh(["nvidia-smi", "--query-gpu=name,driver_version,power.limit,clocks.max.sm", "--format=csv,noheader,nounits"])
-    if out is None:
-        return []
     rows = []
-    for line in out.strip().splitlines():
+    for line in (out or "").strip().splitlines():
         parts = [x.strip() for x in line.split(",")]
         if len(parts) >= 4:
             rows.append({"name": parts[0], "driver": parts[1], "power_limit_w": _num(parts[2]), "max_sm_mhz": _num(parts[3])})
+    if not rows:
+        # Use indexed product names only. Avoid copying other device details
+        # from the report into the public inventory.
+        products = sh(["rocm-smi", "--showproductname"]) or ""
+        cards = {}
+        for line in products.splitlines():
+            match = re.match(r"^\s*GPU\[(\d+)\]\s*:\s*Card series\s*:\s*(.+?)\s*$", line, re.I)
+            if match and match[2].lower() not in ("n/a", "unknown", "not available"):
+                cards[match[1]] = match[2]
+        rows = [{"name": name, "driver": None, "power_limit_w": None, "max_sm_mhz": None} for name in cards.values()]
     return rows
 
 
@@ -204,6 +212,12 @@ def detect_hardware_class(nodes, gpu_list=None):
     if len(names) > 1:
         return "custom"
     upper = next(iter(names), "")
+    if "7900 XTX" in upper:
+        return _multi_tier("amd-7900-xtx", count)
+    if "MI300X" in upper:
+        return _multi_tier("amd-mi300x", count)
+    if "8060S" in upper or "STRIX HALO" in upper:
+        return _multi_tier("amd-strix-halo", count)
     if "GB10" in upper:
         return f"spark-{nodes}x" if nodes in (1, 2, 3, 4) else "custom"
     if "PRO" in upper and "BLACKWELL" in upper:
@@ -246,6 +260,10 @@ def detect_hardware_class(nodes, gpu_list=None):
     if "AI MAX+" in cpu_upper or "AI MAX 395" in cpu_upper or "STRIX HALO" in cpu_upper:
         return "amd-strix-halo"
 
+    # Compatibility for unindexed product reports. Never replace a known
+    # inventory with a substring count from the full report.
+    if gpu_list:
+        return "custom"
     amd_out = (sh(["rocm-smi", "--showproductname"]) or "").upper()
     if "MI300X" in amd_out:
         return "amd-mi300x"

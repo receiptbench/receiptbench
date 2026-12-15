@@ -193,6 +193,7 @@ class SelfHealingRetokTests(unittest.TestCase):
 
 
 @patch.object(capture, "active_external_clients", new=lambda port: 0)
+@patch.object(capture, "gpus", new=lambda: [])
 class FailFastAndWarmupTests(unittest.TestCase):
     def test_submit_fails_fast_when_retok_mismatches_before_sparklab(self):
         mismatch = {

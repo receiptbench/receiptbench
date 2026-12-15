@@ -231,6 +231,16 @@ class PreflightAndZeroFormTests(unittest.TestCase):
              patch.object(capture, "sh", return_value=None):
             self.assertEqual(capture.detect_hardware_class(1), "custom")
 
+    def test_custom_rocm_inventory_keeps_card_names_and_counts(self):
+        products = "\n".join(f"GPU[{i}] : Card series: Radeon RX 7900 XTX" for i in range(3))
+        products += "\nGPU[1] : Card series: Radeon RX 7900 XTX\nGPU[1] : Card model: duplicate"
+        with patch.object(capture, "sh", side_effect=[None, products]):
+            cards = capture.gpus()
+        self.assertEqual([g["name"] for g in cards], ["Radeon RX 7900 XTX"] * 3)
+        self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+        self.assertEqual(capture.detect_hardware_class(1, cards[:2]), "amd-7900-xtx-2x")
+        self.assertEqual(capture.detect_hardware_class(1, cards[:1]), "amd-7900-xtx")
+
     def test_listening_ports_falls_back_to_windows_netstat(self):
         sample = "  TCP    0.0.0.0:8000           0.0.0.0:0              LISTENING       1234\n  TCP    127.0.0.1:11434        0.0.0.0:0              LISTENING       5678\n"
         def fake_sh(cmd):
@@ -672,6 +682,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 cli.submit_bundle(p, check_only=True)
 
     @patch.object(cli.sys, "stdin", io.StringIO())
+    @patch.object(capture, "gpus", new=lambda: [])
     def test_run_rejects_invalid_quant_and_recipe_url_at_second_1(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
              patch.object(capture, "inspect_local_processes", return_value={}), \
@@ -754,6 +765,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 self.assertIn("failed Certified rank checks", str(ctx.exception))
 
     @patch.object(cli.sys, "stdin", io.StringIO())
+    @patch.object(capture, "gpus", new=lambda: [])
     def test_run_fails_fast_when_weight_hashes_unavailable_on_hf(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
              patch.object(capture, "inspect_local_processes", return_value={}), \
@@ -783,6 +795,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         fetch.assert_not_called()
 
     @patch.object(cli.sys, "stdin", io.StringIO())
+    @patch.object(capture, "gpus", new=lambda: [])
     def test_run_fails_fast_when_linux_kernel_log_unreadable(self):
         with patch.object(cli.hub, "current_token", return_value=None), \
              patch.object(capture, "inspect_local_processes", return_value={}), \
