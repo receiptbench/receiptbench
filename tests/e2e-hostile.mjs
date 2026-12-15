@@ -99,14 +99,28 @@ try {
     assert.ok(home.text.includes("Submit your run"));
     const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([a-z]+)"/g), match => match[1]);
     assert.deepEqual(metricKeys(home.text), ["rank", "correct", "solo"]);
-    for (const [url, version] of [["/", "0.6"], ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"]]) {
+    for (const [url, version] of [
+      ["/", "0.7"], ["/?indexVersion=0.7", "0.7"], ["/?indexVersion=0.6", "0.6"],
+      ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"],
+    ]) {
       const page = url === "/" ? home : await get(url);
       const html = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "");
       assert.ok(html.includes("Guide · v" + version), "expected scoring method v" + version + " at " + url);
+      const scale = html.match(/<span class="result-scale">([^<]+)<\/span>/)?.[1];
+      assert.ok(scale?.includes("ReceiptIndex v" + version));
+      assert.equal(scale.includes("Provisional"), version !== "0.7");
+      assert.ok(html.includes(version === "0.7" ? "out of 100" : "out of 90"));
+      if (version === "0.7") assert.doesNotMatch(html, /long-prompt points (?:are )?pending|out of 90/i);
+      assert.equal(html.includes("90 accuracy + 10 task speed"), version === "0.7");
       assert.equal(html.includes("80 accuracy + 10 task speed"), version === "0.6");
     }
     assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
-    for (const version of ["0.6", "0.5", "0.4"]) {
+    const preview = await get("/scoring-preview");
+    assert.equal(preview.status, 200);
+    assert.ok(preview.text.includes('href="/?m=index&amp;indexVersion=0.7&amp;hw=all"'));
+    assert.match(preview.text, /No published runs currently have the evidence/);
+    assert.doesNotMatch(preview.text, /XSSNOTE|hidden-one|DUPLICATE-HIJACK|COOLINGXSS/);
+    for (const version of ["0.7", "0.6", "0.5", "0.4"]) {
       const page = await get("/?sel=" + A + "&indexVersion=" + version);
       const expanded = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "")
         .match(/<tr class="result-expanded">([\s\S]*?)<\/tr>/)?.[1];
@@ -120,8 +134,9 @@ try {
         assert.equal(url.searchParams.get("indexVersion"), version);
         assert.equal(url.hash, hash);
       }
-      assert.equal(expanded.includes("Doesn’t affect score"), version === "0.6");
-      if (version === "0.6") {
+      const taskOnly = version === "0.7" || version === "0.6";
+      assert.equal(expanded.includes("Doesn’t affect score"), taskOnly);
+      if (taskOnly) {
         const measurements = expanded.match(/<dl>([\s\S]*?)<\/dl>/)?.[1];
         assert.ok(measurements?.includes("First token"));
         const values = [...measurements.matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map(([, value]) => value.replace(/<[^>]+>/g, "").trim());

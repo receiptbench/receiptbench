@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { livePins, outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
-import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { indexMax, indexMethod, indexPending, maxDeviationPct } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 import { isRanked } from "@/lib/levels";
 import { useActiveView, useViewFragment } from "./ViewNavigation";
@@ -260,7 +260,7 @@ function Measurements({ r }: { r: Run }) {
 }
 function Strip({ s, data }: { s: View; data: Summary }) {
   const labels = [
-    ["rank", "Overall", "/ " + INDEX_MAX],
+    ["rank", "Overall", "/ " + indexMax(s.indexVersion)],
     ["correct", "Accuracy", "/ 109"],
     ["solo", "Chat speed", "tok/s"],
     ["hard", "Hard", "/ 40"],
@@ -324,6 +324,7 @@ export function ReceiptView({
     window.dispatchEvent(new Event("receiptchange"));
   };
   const { index, metrics, marks, place, tied, rigCount: count } = data;
+  const pending = indexPending(s.indexVersion);
   return (
     <div className="receipt-view space-y-4">
       <div className="rb rb-stack">
@@ -370,13 +371,13 @@ export function ReceiptView({
               <div className="rb-row spread">
                 <div>
                   <h2>ReceiptIndex</h2>
-                  <small>v{s.indexVersion} · Provisional</small>
+                  <small>v{s.indexVersion}{pending > 0 && " · Provisional"}</small>
                 </div>
                 <strong>
                   {index ? (
                     <>
                       {index.total.toFixed(2)}
-                      <small> /{INDEX_MAX}</small>
+                      <small> /{indexMax(s.indexVersion)}</small>
                     </>
                   ) : (
                     "Unscored"
@@ -386,8 +387,8 @@ export function ReceiptView({
               {s.mode === "think" && <ScoredTasks index={index} />}
               <Breakdown data={data} />
               <p className="rb-small">
-                {INDEX_PENDING} long-prompt points pending for everyone. The time filter changes the task count
-                only. Scores use unrounded values.
+                {pending > 0 && `${pending} long-prompt points pending for everyone. `}
+                The time filter changes the task count only. Scores use unrounded values.
               </p>
               <div className="rb-row spread">
                 <Link href={indexMethod(s.indexVersion)} className="rb-link">How scoring works →</Link>

@@ -19,7 +19,7 @@ import {
   waits,
   type View,
 } from "@/lib/board";
-import { INDEX_MAX, indexParts, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
+import { indexMax, indexParts, indexPending, isTaskIndex, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { Mark, Pop } from "./BoardControls";
@@ -50,16 +50,18 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
   const blocked = locked && (!runs.length || view.ids.length > 4000);
   const method = "https://receiptbench.dev" + methodHref(s);
   const index = profile(s) === "custom";
+  const maximum = indexMax(s.indexVersion);
+  const pending = indexPending(s.indexVersion);
   const receiptIndex = s.m === "index"
     ? {
         version: s.indexVersion,
-        ...(s.indexVersion === "0.6"
+        ...(isTaskIndex(s.indexVersion)
           ? { tasks: 109, taskWeights: "equal", timing: { fullPassesOnly: true, graceSeconds: 2, halfCreditSeconds: 17 } }
           : { throughputCurve: s.indexVersion === "0.4" ? "log1p" : "square-root" }),
-        provisional: true,
+        provisional: pending > 0,
         mode: "no_think",
-        maxPoints: INDEX_MAX,
-        pending: { longPrompts: INDEX_PENDING },
+        maxPoints: maximum,
+        pending: { longPrompts: pending },
         parts: indexParts(s.indexVersion),
       }
     : index
@@ -73,7 +75,8 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       : profile(s) === "shared"
         ? waitScope(s)
         : "",
-    s.m === "index" ? `Out of ${INDEX_MAX} · ${INDEX_PENDING} long-prompt points pending` : "",
+    s.m === "index" ? `Out of ${maximum}` : "",
+    s.m === "index" && pending > 0 ? `${pending} long-prompt points pending` : "",
     mixedModes ? "Thinking off for the score · Thinking on for tasks" : index ? "Thinking off" : modeName(s),
   ]
     .filter(Boolean)

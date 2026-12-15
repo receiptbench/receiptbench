@@ -12,12 +12,13 @@ import { datasetUrl } from "@/lib/site";
 export const metadata: Metadata = { title: "The standard" };
 
 const SECTION_JUMPS = [
-  { href: "#ranking", label: "ReceiptIndex v0.6" },
+  { href: "#ranking", label: "ReceiptIndex v0.7" },
   { href: "#on-time", label: "On-time pilot" },
   { href: "#attribution", label: "Who built what" },
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
+  { href: "#ranking-v06", label: "v0.6 scoring" },
   { href: "#ranking-v05", label: "v0.5 scoring" },
   { href: "#ranking-v04", label: "v0.4 scoring" },
   { href: "#ranking-v03", label: "v0.3 presets" },
@@ -184,7 +185,7 @@ export default function Standard() {
             How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            ReceiptIndex v0.6 rewards correct tool tasks and how quickly the setup completes them.
+            The ReceiptIndex v0.7 preview gives accuracy 90 points and speed on correct tasks 10 points.
             The benchmark still follows Spec v0.1. Signed measurements and validation status stay the same.
           </p>
 
@@ -217,8 +218,8 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default view" v="ReceiptIndex v0.6" />
-              <ReceiptRow k="Provisional" v="90 points · 10 pending" />
+              <ReceiptRow k="Preview" v="ReceiptIndex v0.7" />
+              <ReceiptRow k="Overall" v="100 points" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
               <ReceiptRow k="Tool-Eval band" v="<= 1.5 pts" />
@@ -370,13 +371,13 @@ export default function Standard() {
             <Link href="/?m=speed" className="prose-link">Speed</Link> and{" "}
             <Link href="/?m=quality" className="prose-link">Quality</Link> still use the original 100-point scale.
             These presets use the published thinking-off grade, fixed targets and the full reference pool even when you filter.
-            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.6 works</a>.
+            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.7 works</a>.
           </p>
         </div>
 
         <p className="text-sm text-muted">
           <strong>Why two percentages can differ.</strong> Certification, v0.4 and v0.5 measure the largest distance
-          from the average within each workload. In v0.6 this spread earns no points. The v0.3 presets use that recorded summary when available.
+          from the average within each workload. In v0.6 and v0.7 this spread earns no points. The v0.3 presets use that recorded summary when available.
           Without it, they use the widest range (fastest minus slowest, divided by the mean) across the
           available single-chat and combined throughput series. A range above 10% can still pass the
           certification check. For example, <Link href="/run/d0b3a6dd-930b-434e-a093-4de28cc5c802" className="prose-link">receipt #12</Link>{" "}

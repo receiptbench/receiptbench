@@ -10,6 +10,17 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "receiptindex-v07-preview",
+    version: "ReceiptIndex v0.7 · Preview",
+    date: "2026-12-15",
+    title: "Accuracy now carries 90 of 100 points in the preview",
+    scopes: ["site", "standard"],
+    items: [
+      { scope: "standard", text: "The proposed score awards up to 90 points for fully correct tasks and 10 for their completion speed. The same 109 tasks and timing rules apply. Long-prompt measurements remain separate." },
+      { scope: "site", text: "Compare v0.6, its equivalent on a 100-point scale and the proposed v0.7 formula. View options still offers v0.6, v0.5 and v0.4 on their original 90-point scales. The preview uses existing receipts without a rerun." },
+    ],
+  },
+  {
     id: "cli-v0-3-2",
     version: "cli-v0.3.2",
     date: "2026-12-15",
@@ -420,6 +431,9 @@ export default function Changelog() {
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link href="/scoring-preview" className="btn-secondary">
+              Compare scoring options
+            </Link>
             <Link href="/submit" className="btn-primary">
               <Icon name="upload" size={16} />
               Submit a run

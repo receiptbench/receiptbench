@@ -3,7 +3,7 @@ import { engineLabel, hardwareLabel } from "./hardware.ts";
 import { FIDELITY_META, resolveFidelity } from "./fidelity.ts";
 import { modelName, num, shortSha } from "./format.ts";
 import { LEVELS } from "./levels.ts";
-import { CURRENT_INDEX, indexMethod, type IndexVersion, INDEX_MAX, INDEX_PENDING, provisionalIndex } from "./receipt-index.ts";
+import { CURRENT_INDEX, indexMax, indexMethod, indexPending, type IndexVersion, provisionalIndex } from "./receipt-index.ts";
 import type { Run } from "./types";
 
 export function runUrl(run: Run) {
@@ -21,9 +21,12 @@ function v(n: number | null | undefined, digits = 0, unit = "") {
 
 function indexLine(run: Run, version: IndexVersion) {
   const score = provisionalIndex(run, version);
-  return score
-    ? `ReceiptIndex v${version} provisional · ${score.total.toFixed(2)}/${INDEX_MAX} · ${INDEX_PENDING} long-prompt points pending`
-    : "";
+  if (!score) return "";
+  const pending = indexPending(version);
+  const points = `${score.total.toFixed(2)}/${indexMax(version)}`;
+  return pending
+    ? `ReceiptIndex v${version} provisional · ${points} · ${pending} long-prompt points pending`
+    : `ReceiptIndex v${version} · ${points}`;
 }
 
 export function postText(run: Run, version: IndexVersion = CURRENT_INDEX) {

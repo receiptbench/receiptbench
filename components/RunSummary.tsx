@@ -1,5 +1,5 @@
 import type { Summary } from "@/lib/highlights";
-import { scoredParts } from "@/lib/receipt-index";
+import { isTaskIndex, scoredParts } from "@/lib/receipt-index";
 import { Pop, Select, type Controls } from "./BoardControls";
 
 export function Limit({ s, change }: Controls) {
@@ -62,7 +62,7 @@ export function Breakdown({ data }: { data: Summary }) {
       {scoredParts(index).map(({ key, label, max, value }) => (
         <div key={key} data-key={key}>
           <dt>
-            {index.version === "0.6" ? label :
+            {isTaskIndex(index.version) ? label :
               { tools: label, timing: "Timing", solo: "Single chat", shared: "Shared speed", stability: label }[key]}
           </dt>
           <dd>

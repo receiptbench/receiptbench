@@ -27,7 +27,7 @@ import {
 import { day } from "@/lib/format";
 import { engineLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
-import { INDEX_MAX, INDEX_PENDING, provisionalIndex, scoredParts } from "@/lib/receipt-index";
+import { indexMax, indexPending, provisionalIndex, scoredParts } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
 import { ScoredTasks } from "./RunSummary";
@@ -76,7 +76,7 @@ function RankedBars({ s, c, change }: Chart) {
   const timed = s.m === "timed";
   const tools = profile(s) === "tools";
   const fixed = tools || profile(s) === "custom";
-  const max = s.m === "index" ? INDEX_MAX : fixed ? 100 : Math.max(1, ...c.measured.map((r) => c.score(r)!));
+  const max = s.m === "index" ? indexMax(s.indexVersion) : fixed ? 100 : Math.max(1, ...c.measured.map((r) => c.score(r)!));
   const second = tools ? "Draftable speed" : "Tool points";
   return (
     <div className="rb-bars" data-timed={timed}>
@@ -558,6 +558,7 @@ export function Ticket({ s, c, change }: Chart) {
     all = totals(r, s);
   const warning = all?.warnings;
   const index = s.m === "index" ? provisionalIndex(r, s.indexVersion) : null;
+  const pending = indexPending(s.indexVersion);
   const bySubmitter = s.submitter === r.submitter;
   const pinned = c.pins.includes(r),
     full = c.pins.length === 3 && !pinned;
@@ -636,10 +637,12 @@ export function Ticket({ s, c, change }: Chart) {
                 <dd>{value.toFixed(2)} / {max}</dd>
               </div>
             ))}
-            <div className="rb-row spread">
-              <dt>Long prompts</dt>
-              <dd>{INDEX_PENDING} pending</dd>
-            </div>
+            {pending > 0 && (
+              <div className="rb-row spread">
+                <dt>Long prompts</dt>
+                <dd>{pending} pending</dd>
+              </div>
+            )}
           </dl>
         </details>
       )}
