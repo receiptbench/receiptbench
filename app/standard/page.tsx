@@ -96,7 +96,7 @@ const PIPELINE_TIERS: {
     title: "Dev smoke checks (--quick)",
     ranked: false,
     icon: "terminal",
-    summary: "Fast ~2-minute local check while tuning your engine.",
+    summary: "A 2–3 minute local check for tuning your engine.",
     details: "Runs C1 + C4 for 1 repeat (15s window) and prints a local Markdown receipt. Never submitted or ranked on the leaderboard.",
   },
 ];

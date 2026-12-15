@@ -16,6 +16,7 @@ import {
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
+import { CLI_VERSION, GIT_SOURCE, UVX } from "../lib/site.ts";
 import { localFields, localRun, setupText } from "../lib/local-run.ts";
 import { buildRunCommand, editField } from "../lib/run-command.ts";
 import { boardChange, chips, filterCounts, filterPatch, resetFilters } from "../lib/filters.ts";
@@ -81,6 +82,15 @@ test("copy setup describes the original public rig, never local edits or hidden 
   assert.doesNotMatch(setupText(r), /Partial setup/);
 });
 
+test("copyable documentation and agent instructions use the site installer", () => {
+  for (const name of ["README.md", "AGENTS.md", "docs/receiptbench-prototype.html", "docs/receiptbench-prototype-v2.html"]) {
+    const doc = readFileSync(new URL("../" + name, import.meta.url), "utf8");
+    const installs = [...doc.matchAll(/uvx --from "receiptbench\[hub\]==[^"]+"/g)].map(m => m[0]);
+    assert.deepEqual([...new Set(installs)], [UVX], name);
+    if (name === "README.md") assert.ok(doc.includes(GIT_SOURCE));
+  }
+});
+
 test("full and quick local commands agree with their agent prompts and stay separate from submission", () => {
   const r = good();
   r.software = { engine: "other", engine_version: "TensorFold 2026", launch_args: ["UNTRUSTED_ARG"] };
@@ -94,6 +104,8 @@ test("full and quick local commands agree with their agent prompts and stay sepa
   fields.cooling = "other machine";
   for (const quick of [true, false]) {
     const { command, prompt } = localRun(r, fields, quick);
+    assert.ok(command.startsWith(`${UVX} receiptbench run `));
+    assert.ok(prompt.includes(`uvx --from "receiptbench[hub]==${CLI_VERSION}" receiptbench versions --json`));
     assert.equal(command.includes("--quick"), quick);
     assert.match(command, /--base-url 'http:\/\/localhost:1234\/v1'/);
     assert.ok(command.includes("--revision '" + fields.revision + "'"));

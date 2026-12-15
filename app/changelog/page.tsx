@@ -10,6 +10,18 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "cli-v0-3-1",
+    version: "cli-v0.3.1",
+    date: "2026-12-15",
+    title: "Check your benchmark version and select the right model",
+    scopes: ["cli", "site"],
+    items: [
+      { scope: "cli", text: "Run receiptbench versions to see the installed CLI, benchmark commits and bundle format. Add --json for scripts. The benchmark commits and bundle format are unchanged." },
+      { scope: "cli", text: "On servers with several models, the CLI checks metadata for the selected model. Use --served-model with the exact ID from /v1/models. Preflight and receipt checks give clearer guidance when something is missing." },
+      { scope: "site", text: "Local runs, submissions and agent prompts use CLI 0.3.1. Existing receipts keep their original CLI version and remain eligible for ReceiptIndex v0.6 scoring." },
+    ],
+  },
+  {
     id: "receiptindex-v06",
     version: "ReceiptIndex v0.6",
     date: "2026-12-15",

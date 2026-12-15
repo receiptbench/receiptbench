@@ -8,7 +8,7 @@ receiptbench run --submit
 
 Certified runs require Python 3.11 or later. Use `receiptbench run --quick` for a short local test. Run without `--quick` or `--submit` to save a Certified bundle locally. Upload requires a passing bundle, a matching Hugging Face username and approval. Inspect the entire archive before approving because the preview may truncate large files.
 
-With no flags, `receiptbench run --submit` auto-probes common local OpenAI-compatible ports (`8000`, `8080`, `11434`, `1234`, `30000`), detects the served model ID and Hugging Face HEAD commit, and prompts only for missing fields.
+With no flags, `receiptbench run --submit` auto-probes common local OpenAI-compatible ports (`8000`, `8080`, `11434`, `1234`, `30000`) and looks for the served model ID. Without `--revision`, a Certified run uses a matching local snapshot when detected, otherwise Hugging Face HEAD.
 
 Use `receiptbench --version` for the installed package version. Use `receiptbench versions` or `receiptbench versions --json` offline to check the CLI, spec, harness version, archive format and exact benchmark commits. The website’s ReceiptIndex scoring version is selected separately and can change without a new benchmark run.
 

@@ -67,7 +67,7 @@ export function LocalRun({ run }: { run: Run }) {
       <div id="local-fields" hidden={!editing} ref={inputs}>
         <div className="rb-stack">
           <p className="rb-small">
-            On multi-model servers, pin the revision and check context length. CLI {CLI_VERSION} can read context from the first model.
+            On multi-model servers, check the revision and context length for the selected model.
             Match the engine build, cache precision, template and draft model separately.
             {" "}Interconnect · {run.hardware.interconnect || "Unknown"}. Original CLI · {run.cli_version || "Unknown"}.
             {" "}Command uses CLI {CLI_VERSION}.
