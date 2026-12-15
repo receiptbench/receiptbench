@@ -88,6 +88,24 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 self.assertEqual(args.context_window, 65536)
                 inspect.assert_not_called()
 
+    def test_snapshot_repo_takes_priority_over_slash_alias_unless_overridden(self):
+        sha = "b" * 40
+        payload = {"data": [{"id": "vendor/alias", "root": "/fake/models--org--real-BF16/snapshots/" + sha}]}
+        for override in (False, True):
+            with self.subTest(override=override), patch.object(cli, "cmd_run") as run, \
+                 patch("urllib.request.urlopen", return_value=_FakeResp(payload)), \
+                 patch.object(capture, "_get_json", return_value=None), \
+                 patch.object(capture, "resolve_hf_revision", return_value="a" * 40) as resolve:
+                extra = ["--model-repo", "manual/repo"] if override else []
+                cli.main(["run", "--base-url", "http://mock.invalid", "--engine", "vllm",
+                          "--cooling", "air", "--quant", "BF16", *extra])
+                args = run.call_args.args[0]
+                cli._fill_run_args(args, interactive=False)
+                self.assertEqual(args.served_model, "vendor/alias")
+                self.assertEqual(args.model_repo, "manual/repo" if override else "org/real-BF16")
+                self.assertEqual(args.revision, "a" * 40 if override else sha)
+                self.assertEqual(resolve.call_count, int(override))
+
     def test_interactive_choice_selects_metadata_before_suggesting_repo(self):
         target = "org/second-Q4_K_M"
         payload = {"data": [
@@ -355,6 +373,18 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "Chat preflight failed"):
                     capture.check_chat_completion("http://mock.invalid", "example")
 
+    def test_stream_requires_text_and_allows_reasoning_and_usage_events(self):
+        for delta in ({}, {"role": "assistant"}, {"content": True}, {"content": "  "},
+                      {"reasoning_content": []}, {"reasoning": "ok"}, {"reasoning_content": "ok"}):
+            data = json.dumps({"choices": [{"delta": delta}]}).encode()
+            stream = b'data: ' + data + b'\n\ndata: {"choices":[]}\n\ndata: [DONE]\n'
+            with self.subTest(delta=delta), patch("urllib.request.urlopen", return_value=io.BytesIO(stream)):
+                if "ok" in delta.values():
+                    capture.check_chat_completion("http://mock.invalid", "example")
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "no streamed text"):
+                        capture.check_chat_completion("http://mock.invalid", "example")
+
     def test_invalid_run_options_exit_before_auth_or_discovery(self):
         with patch.object(cli.hub, "sign_in") as auth, patch.object(cli, "_fill_run_args") as discover:
             for url in ("bad url", "http://a:0", "http://a:", "https://a:65536", "file:///tmp",
@@ -434,6 +464,17 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         docker_out = "my-vllm\tvllm/vllm-openai:latest\t0.0.0.0:8000->8000/tcp\npostgres\tpostgres:16\t5432/tcp\n"
         with patch.object(capture, "sh", return_value=docker_out):
             self.assertEqual(capture.detect_docker_container(port=8000), "my-vllm")
+
+    def test_container_selection_requires_the_host_tcp_port_or_one_unmapped_engine(self):
+        mapped = "box\tvllm\t0.0.0.0:1234->8000/tcp, :::1234->8000/tcp\n"
+        with patch.object(capture, "sh", return_value=mapped):
+            self.assertIsNone(capture.detect_docker_container(port=8000))
+            self.assertEqual(capture.detect_docker_container(port=1234), "box")
+        with patch.object(capture, "sh", return_value=mapped + "a\tvllm\t\n" + "b\tsglang\t\n"):
+            self.assertIsNone(capture.detect_docker_container(port=8000))
+        self.assertEqual(cli._server_port("https://localhost/v1"), 443)
+        self.assertEqual(cli._server_port("http://localhost/v1"), 80)
+        self.assertEqual(cli._server_port("http://[::1]:1234"), 1234)
 
     def test_low_parallel_warning_helper(self):
         self.assertEqual(cli._low_parallel_warning(["-c", "65536", "-np", "2"]), 2)
@@ -721,6 +762,18 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("A-Za-z0-9._+-", str(ctx.exception))
         fetch.assert_not_called()
 
+    def test_reject_oversize_launch_args_before_streaming_or_harness_fetch(self):
+        with patch.object(cli, "_preflight_saved_submitter"), patch.object(capture, "gpus", return_value=[]), \
+             patch.object(capture, "inspect_openai_endpoint", return_value={"model_ids": ["org/model"]}), \
+             patch.object(capture, "check_chat_completion") as chat, patch.object(cli.harness, "fetch") as fetch:
+            with self.assertRaisesRegex(SystemExit, "launch_args.*64"):
+                cli.main(["run", "--base-url", "https://mock.invalid", "--hardware-class", "custom",
+                          "--model-repo", "org/model", "--revision", "a" * 40, "--quant", "FP8",
+                          "--engine", "vllm", "--cooling", "air", "--launch-args", "--",
+                          *(["--parallel", "8"] * 33)])
+            chat.assert_not_called()
+            fetch.assert_not_called()
+
     def test_validate_run_metadata_catches_bot_schema_errors_and_accepts_valid(self):
         from receiptbench import rows as row_schema
         base = dict(
@@ -741,6 +794,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             spec_decoding="draft",
         )
         row_schema.validate_run_metadata(**base)  # must not raise
+        row_schema.validate_run_metadata(**base, launch_args=["x" * 300] * 64)
 
         for bad_field, bad_val in (
             ("quant", "EXL3 4bpw"),
@@ -748,6 +802,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             ("recipe_url", "http://example.com/not-https"),
             ("engine_version", "x" * 101),
             ("model_repo", "no-slash-repo"),
+            ("launch_args", ["x" * 301]),
         ):
             bad = dict(base)
             bad[bad_field] = bad_val

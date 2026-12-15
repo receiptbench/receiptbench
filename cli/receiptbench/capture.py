@@ -329,7 +329,7 @@ def detect_docker_container(port=None):
         return None
     engine_re = re.compile(r"vllm|sglang|llama|ollama|exllama|tabby|tensorfold|mlx|serve", re.IGNORECASE)
     ignore_re = re.compile(r"sparkdash|dashboard|grafana|prometheus|caddy|nginx|traefik|postgres|redis", re.IGNORECASE)
-    fallback = None
+    candidates = []
     for line in out.splitlines():
         parts = line.split("\t")
         if len(parts) < 2:
@@ -340,14 +340,18 @@ def detect_docker_container(port=None):
         cmd = parts[3].strip() if len(parts) > 3 else ""
         if not name:
             continue
-        if port and re.search(rf":{port}->", ports):
-            return name
+        if port and ports:
+            # Match the published TCP port, never the container-side port.
+            if re.search(rf":{port}->\d+/tcp\b", ports):
+                return name
+            continue
         hay = f"{name} {image} {cmd}"
         if ignore_re.search(name + " " + image):
             continue
-        if engine_re.search(hay) and fallback is None:
-            fallback = name
-    return fallback
+        if engine_re.search(hay):
+            candidates.append(name)
+    # Host-network containers have no published mappings.
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def detect_cluster_info(port=None):
@@ -949,7 +953,7 @@ def check_chat_completion(base_url, model, api_key=None, timeout=30):
                 raise RuntimeError(f"Chat preflight failed: {url} returned HTTP {status}.")
             # A proxy can return HTML or an SSE error with HTTP 200. Check the
             # whole short stream, including errors after the initial role event.
-            saw_choice = False
+            saw_text = False
             remaining = 65536
             while True:
                 line = r.readline(remaining + 1)
@@ -970,12 +974,17 @@ def check_chat_completion(base_url, model, api_key=None, timeout=30):
                 if not isinstance(event, dict) or event.get("error") is not None:
                     raise RuntimeError("Chat preflight failed: streaming error. Check --served-model and the server log.")
                 choices = event.get("choices")
-                if isinstance(choices, list) and any(
-                    isinstance(choice, dict) and isinstance(choice.get("delta"), dict) for choice in choices
-                ):
-                    saw_choice = True
-            if not saw_choice:
-                raise RuntimeError("Chat preflight failed: no streaming chat choices. Check --base-url and streaming support.")
+                if not isinstance(choices, list):
+                    continue
+                for choice in choices:
+                    delta = choice.get("delta") if isinstance(choice, dict) else None
+                    if isinstance(delta, dict) and any(
+                        isinstance(delta.get(key), str) and delta[key].strip()
+                        for key in ("content", "reasoning_content", "reasoning")
+                    ):
+                        saw_text = True
+            if not saw_text:
+                raise RuntimeError("Chat preflight failed: no streamed text or reasoning. Check --served-model and streaming support.")
             return url
     except urllib.error.HTTPError as e:
         detail = ""

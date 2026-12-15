@@ -75,6 +75,11 @@ def _is_loopback(url):
     return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
+def _server_port(value):
+    url = urlparse(value)
+    return url.port or (443 if url.scheme == "https" else 80)
+
+
 def _check_base_url(value):
     try:
         url = urlparse(value)
@@ -170,13 +175,12 @@ def _fill_run_args(args, ask=input, interactive=None):
             sys.exit(str(e))
 
         if _is_loopback(args.base_url) and info.get("single_model", True):
-            resolved_port = urlparse(args.base_url).port
-            if resolved_port is None:
-                resolved_port = 443 if urlparse(args.base_url).scheme == "https" else 80
+            resolved_port = _server_port(args.base_url)
             if proc.get("ports") != [resolved_port] or "engine" not in proc:
                 proc = capture.inspect_local_processes(port=resolved_port)
             detected_model_repo = detected_model_repo or proc.get("model_repo")
-            detected_revision = detected_revision or proc.get("model_revision")
+            if proc.get("model_repo") == detected_model_repo:
+                detected_revision = detected_revision or proc.get("model_revision")
             detected_engine = detected_engine or proc.get("engine")
             detected_quant = detected_quant or proc.get("quant")
             detected_ctx = detected_ctx or proc.get("context_window")
@@ -205,7 +209,8 @@ def _fill_run_args(args, ask=input, interactive=None):
 
     selected = args.served_model or (detected_models[0] if detected_models else "")
     served_repo = selected if "/" in selected else ""
-    default_repo = served_repo or detected_model_repo or ""
+    # A served ID may look like org/model even when it aliases a different snapshot.
+    default_repo = detected_model_repo or served_repo
     if not args.model_repo:
         if is_quick:
             args.model_repo = default_repo or selected or "local-model"
@@ -225,7 +230,7 @@ def _fill_run_args(args, ask=input, interactive=None):
                 args.model_repo = picked
         elif default_repo:
             args.model_repo = default_repo
-            src_label = "/v1/models" if served_repo else "local HF cache path"
+            src_label = "HF cache path" if detected_model_repo else "/v1/models"
             print(f"Auto-selected --model-repo {default_repo} from {src_label}", file=sys.stderr)
         else:
             sys.exit("Missing --model-repo (e.g. Qwen/Qwen3-32B).")
@@ -421,7 +426,7 @@ def cmd_run(args):
     else:
         _preflight_saved_submitter(args, is_quick, is_tty)
     _fill_run_args(args)
-    port = urlparse(args.base_url).port
+    port = _server_port(args.base_url)
     if not args.dry_run and _is_loopback(args.base_url):
         cluster = capture.detect_cluster_info(port=port)
         if args.nodes is None and cluster.get("nodes"):
@@ -471,6 +476,7 @@ def cmd_run(args):
                 interconnect=getattr(args, "interconnect", None),
                 cable=getattr(args, "cable", None),
                 engine_version=getattr(args, "engine_version", None),
+                launch_args=args.launch_args,
                 spec_decoding=getattr(args, "spec_decoding", "none"),
                 clock_cap_mhz=getattr(args, "clock_cap_mhz", None),
                 ambient_c=getattr(args, "ambient_c", None),
