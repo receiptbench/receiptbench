@@ -26,13 +26,15 @@ Local equivalent: `receiptbench admin manage <action> --run-id ... --dataset res
 
 ## Scheduled bot and inactivity
 
-The bot is scheduled at :07 and :37 UTC each hour to avoid the top-of-hour load. Each run summarizes the queue and warns when a submission is still open after an hour. Review the `Check submissions` history if new jobs stop appearing. Use **Run workflow** for immediate processing, or **dry run** to inspect decisions without writing. GitHub can delay or drop scheduled runs and disables public schedules after 60 days without repository activity. Re-enable the workflow on the Actions tab if needed.
+The bot is scheduled at minutes 20 and 50 of each UTC hour to avoid the top-of-hour load. Each run summarizes the queue and warns when a submission is still open after an hour. Review the `Check submissions` history if new jobs stop appearing. Use **Run workflow** for immediate processing, or **dry run** to inspect decisions without writing. GitHub can delay or drop scheduled runs and disables public schedules after 60 days without repository activity. Re-enable the workflow on the Actions tab if needed.
 
 ## Releasing the CLI to PyPI
 
 `.github/workflows/release.yml` runs only when a tag `cli-v*` is pushed. The build job fails if the tag version does not match `cli/pyproject.toml`. The publish job uses PyPI trusted publishing (OIDC), with no API token.
 
-Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with beastllama as a required reviewer (it allows `cli-v*` tags only, not the `main` branch), and PyPI must have a trusted publisher for this repository, workflow `release.yml`, environment `pypi`. Pushing `cli-v0.1.0` starts a publish that waits for beastllama's approval. The name `receiptbench` on PyPI already exists as a 0.0.1 placeholder.
+Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with beastllama as a required reviewer (it allows `cli-v*` tags only, not the `main` branch), and PyPI must have a trusted publisher for this repository, workflow `release.yml`, environment `pypi`. The publish job waits for the required reviewer after the wheel smoke tests pass.
+
+Keep the package version in `cli/pyproject.toml` and `cli/receiptbench/__init__.py` aligned. Keep `lib/site.ts` and the install fallback in `cli/receiptbench/hub.py` on a published release. Verify the wheel before updating pinned commands. The site’s private package version, benchmark spec, harness version, bundle format and ReceiptIndex formulas have separate version histories.
 
 ## Actions allowed by the organization
 

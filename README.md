@@ -34,7 +34,7 @@ ReceiptBench fixes the things that make a number comparable:
 - **Pinned harnesses.** [sparklab](https://github.com/harshilmathur/sparklab) and [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) run unmodified at fixed commits (`b0b2f3c` and `6ba05b8`).
 - **Signed bundles & tamper-proof gates.** Each run is written on your machine as one `.rbz` archive signed with your ed25519 key. Submitter tokens are PR-only (even maintainers get HTTP 403 on direct `main` commits), only the hash-pinned `Check submissions` bot writes `runs.jsonl`, signing keys pin on first use (`keys.json`), and every promotion/hide/delete logs a public reason to `audit.jsonl`.
 - **Raw data.** The bundle carries the raw harness CSVs and tool-eval JSON, so anyone can recompute the metrics and run `receiptbench validate` locally.
-- **Rig provenance.** GPU (34 named classes across RTX, Apple Silicon, AMD/ROCm, DGX Spark, workstation + `custom`), driver, clocks, CPU, OS, engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `ollama`, `mlx`, `other`), quant, redacted flags, and model file hashes are recorded with the run.
+- **Rig provenance.** GPU (34 named classes across RTX, Apple Silicon, AMD/ROCm, DGX Spark, workstation + `custom`), driver, clocks, CPU, OS, engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`), quant, redacted flags, and model file hashes are recorded with the run.
 
 ## Quickstart
 
@@ -44,7 +44,7 @@ You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-comp
 # 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time; bundles tokenizers)
 uvx --from "receiptbench[hub]==0.3.0" receiptbench --version
 
-# 2. Optional 3-minute local smoke test (Tier 1, unranked, zero prompts, never uploads)
+# 2. Optional 2–3 minute local smoke test (Tier 1, unranked, never uploads)
 uvx --from "receiptbench[hub]==0.3.0" receiptbench run --quick
 
 # 3. Run a full Certified benchmark (~20-35 min on fast GPUs; longer at ~30 tok/s) and open a submission PR
@@ -62,16 +62,16 @@ uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit \
 
 The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.0#subdirectory=cli"`.
 
-**Certified window & preflight.** Before fetching harnesses, the CLI checks Hugging Face auth, `/v1/models`, a 1-token streaming `/v1/chat/completions` probe (fails in ~1s on 404/auth errors), and tokenizer availability (with automatic `cardData.base_model` fallback for GGUF repos). Certified `sparklab` runs use `10s` warmup + `45s` measurement windows across 3 repeats of C1/C4/C8 (enforced as `window_s >= 45s` by the validator), plus `tool-eval-bench` Hard Mode (thinking on and off). Throughput repeat noise must stay under 10%.
+**Certified window and preflight.** With `--submit`, the CLI checks Hugging Face sign-in before benchmarking. It checks `/v1/models`, makes a short streaming request to `/v1/chat/completions`, and checks the tokenizer. Use `--served-model` for the exact server ID when multiple models are available. The Certified SparkLab run uses a 10-second warmup and a 45-second measurement window for three repeats at C1, C4 and C8. Tool-Eval runs Hard Mode with thinking on and off. Throughput repeat noise must stay at or below 10%.
 
-**Signing in to submit.** `--submit` signs in to Hugging Face with a browser device-code flow.
+**Signing in to submit.** The CLI reuses an existing Hugging Face sign-in when available. For browser sign-in, follow these steps.
 
 1. The CLI prints a code and a link. The code expires in 5 minutes.
 2. ReceiptBench asks only for `openid`, `profile` and `write-discussions` (open a pull request on the results dataset).
 3. On the Hugging Face screen, pick **"Do not grant access to any of your organizations"**, then click **Authorize**. Authorize does nothing until that option is picked.
-4. The sign-in is kept in memory only, so each submit asks for a fresh approval.
+4. Browser sign-in lasts for this CLI process. A later process may require fresh approval.
 
-Before uploading, the CLI prints every file in the bundle and the full text of `result.json` and the provenance files, then asks you to confirm. Using an agent? Point it at [receiptbench.dev/agents.md](https://receiptbench.dev/agents.md).
+Before uploading, review the original archive, including reports, logs and local identifiers. The CLI lists the files and previews up to 40 lines per CSV and 64 KiB per displayed non-CSV file. Upload only a passing bundle you want to make public. Agents can follow the [submission guide](https://receiptbench.dev/agents.md).
 
 ## Certification levels
 

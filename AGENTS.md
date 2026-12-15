@@ -31,7 +31,7 @@ uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit \
   --cooling "describe your cooling"
 ```
 
-This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a 1-token streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min), plus automatic Fidelity Tier classification, an optional non-blocking teacher-forced NLL probe (when `/v1/completions` prompt logprobs are supported), and a ~15s 32K prefix-cache replay TTFT probe (when context >= 34K), captures provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
+This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a short streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min), plus automatic Fidelity Tier classification, an optional non-blocking teacher-forced NLL probe (when `/v1/completions` prompt logprobs are supported), and a ~15s 32K prefix-cache replay TTFT probe (when context >= 34K), captures provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
 
 For a fast ~2-minute local smoke test before committing to a Certified run (Tier 1, unranked, never uploaded):
 

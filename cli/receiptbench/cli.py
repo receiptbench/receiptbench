@@ -806,7 +806,7 @@ PREVIEW_JSON_BYTES = 64 * 1024
 
 
 def describe_upload(members):
-    """Every file in the bundle with its size, then the full text of result.json and every provenance file."""
+    """List every file and size, then show bounded previews of results, provenance and raw evidence."""
     lines = ["Files in the bundle:"]
     for name in sorted(members):
         lines.append(f"  {name}  ({len(members[name])} bytes)")
