@@ -32,7 +32,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import bundle, evidence, hub, metrics, rows
+from . import bundle, evidence, hub, lineage, metrics, rows
 from .fixture import is_fixture
 from .util import sha256_bytes
 from .validate import validate_members
@@ -184,10 +184,9 @@ def main_sha(api, dataset):
 
 
 def hub_model_exists(api, repo, revision):
-    """True if repo@revision exists on the Hub, False if the Hub says it does not. Other errors propagate."""
+    """Return the pinned model info, or False for an inaccessible model. Other errors propagate."""
     try:
-        api.model_info(repo, revision=revision)
-        return True
+        return api.model_info(repo, revision=revision)
     except Exception as e:
         status = getattr(getattr(e, "response", None), "status_code", None)
         if status in (401, 403, 404) or type(e).__name__ in ("RepositoryNotFoundError", "RevisionNotFoundError", "EntryNotFoundError", "GatedRepoError"):
@@ -332,10 +331,13 @@ def _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree,
             elif first:
                 new_keys.setdefault(author.lower(), []).append(result["signer_key_id"])
         if outcome is None and not (is_fixture(result) and test_ds):
-            exists = model_exists(api, row["model_repo"], row["model_revision"])
+            info = model_exists(api, row["model_repo"], row["model_revision"])
+            exists = bool(info)
             report.add("rank", "Declared model repo and revision exist on the Hub", exists)
             if not exists:
                 outcome = "not accepted, the declared model repo and revision do not exist on the Hub"
+            else:
+                lineage.corroborate(row, info)
         if outcome:
             ok = False
             comments.append(((blob, head), comment(report, name, outcome, blob, head, "rejected")))

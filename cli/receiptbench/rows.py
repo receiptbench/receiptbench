@@ -8,6 +8,7 @@ import math
 import re
 from datetime import datetime
 
+from . import lineage
 from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, START_STATES
 
 MAX_RESULT_BYTES = 64 * 1024
@@ -252,6 +253,11 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
         "model_revision": _str(r.get("model_revision"), "model_revision", 40, SHA40),
         "quant": _str(r.get("quant"), "quant", 32, QUANT),
     }
+    if "model_lineage" in r:
+        try:
+            row["model_lineage"] = lineage.checked(r)
+        except ValueError as e:
+            _bad("model_lineage", str(e))
     if r.get("signer_key_id") is not None:
         row["signer_key_id"] = _str(r.get("signer_key_id"), "signer_key_id", 32, KEY_ID)
     if r.get("cli_version") is not None:

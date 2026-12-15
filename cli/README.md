@@ -1,7 +1,7 @@
 # receiptbench CLI
 
 ```
-python -m pip install --upgrade "receiptbench[hub]==0.3.1"
+python -m pip install --upgrade "receiptbench[hub]==0.3.2"
 receiptbench versions
 receiptbench run --submit
 ```
@@ -17,6 +17,22 @@ If the server uses an alias or serves several models, pass `--served-model` with
 Interactive Certified runs offer numbered selection if the server lists several models and you omit both `--model-repo` and `--served-model`. Keep credentials out of the engine URL. Supply the full flag names shown in `receiptbench run --help`.
 
 To record server flags, put them last after `--launch-args --`. This records redacted launch metadata and leaves the running server unchanged. For example, `receiptbench run --quick --launch-args -- --parallel 8 --ctx-size 32768`.
+
+## Model lineage
+
+The CLI looks for the upstream checkpoint behind a quantized model. It checks the selected local model’s configuration or GGUF header when available and reads the pinned model card during the Certified weight check. A model ID can identify a parent even when the release date is unknown.
+
+| Receipt label | Meaning |
+| --- | --- |
+| **Verified** | The pinned card identifies one parent and agrees with the selected snapshot or local metadata. The submission bot checks that card independently. An exact revision documented in a pinned recipe also qualifies. |
+| **Detected** | A repository name, local metadata, model card or user selection identifies a likely release or parent. |
+| **Unknown** | Evidence is missing or conflicts. The run can still rank. |
+
+If sources disagree on the parent, an interactive Certified run offers a numbered choice. Press Enter to leave it unknown. A selection stays **Detected**. An explicit snapshot mismatch stays **Unknown**. Quick checks skip the Hub weight lookup and never prompt for lineage.
+
+The signed bundle can include upstream repository IDs, release codes, evidence sources and your selection. Inspect these before approving publication. Lineage detection does not add local file paths, model files or full configuration contents. These labels describe the declared checkpoint. They do not prove which weights were loaded in memory or change scoring or certification.
+
+## Run and submit
 
 These commands show explicit settings, local validation and a separate upload.
 
