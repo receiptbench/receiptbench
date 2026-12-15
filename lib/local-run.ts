@@ -2,7 +2,7 @@ import { engineId, ref, rig } from "./board.ts";
 import { resolveFidelity } from "./fidelity.ts";
 import { engineFullLabel, hardwareLabel } from "./hardware.ts";
 import { buildRunCommand, runFieldStatus, type RunFields } from "./run-command.ts";
-import { SITE } from "./site.ts";
+import { CHECK_VERSIONS, SITE } from "./site.ts";
 import type { Run } from "./types";
 
 export function localFields(r: Run): RunFields {
@@ -54,6 +54,8 @@ export function localRun(r: Run, fields: RunFields, quick: boolean) {
   const prompt = command && !missing.length ? [
     "Help me run a " + (quick ? "quick unranked test" : "full local benchmark") + " with ReceiptBench.",
     "Keep the result local. Do not submit, publish or upload anything. Never request, read or print credentials.",
+    "Check the CLI and benchmark versions first.",
+    CHECK_VERSIONS,
     "Confirm the endpoint, served model, revision, engine, quantization and hardware with me before starting.",
     "Check cache precision, draft model and template separately. For aliases or multiple models, verify the exact /v1/models ID and use --served-model.",
     "On multi-model servers confirm the revision and context length with me. Stop if metadata belongs to another model.",

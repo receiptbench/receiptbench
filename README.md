@@ -41,32 +41,35 @@ ReceiptBench fixes the things that make a number comparable:
 You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-compatible API.
 
 ```sh
-# 1. Check the CLI (uvx downloads it from PyPI, nothing to install ahead of time; bundles tokenizers)
-uvx --from "receiptbench[hub]==0.3.0" receiptbench --version
+# 1. Check the CLI and pinned benchmark commits. Add --json for machine-readable output.
+uvx --from "receiptbench[hub]==0.3.1" receiptbench versions
 
 # 2. Optional 2–3 minute local smoke test (Tier 1, unranked, never uploads)
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.3.1" receiptbench run --quick
 
 # 3. Run a full Certified benchmark (~20-35 min on fast GPUs; longer at ~30 tok/s) and open a submission PR
 # Auto-detects local OpenAI-compatible ports (common ports + active listening TCP ports), served model ID,
-# engine, quant, context window, spec decoding, Docker container, multi-node cluster/cable, and HF HEAD commit.
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit
+# engine, quant, context window, spec decoding, Docker container, multi-node cluster/cable and revision.
+uvx --from "receiptbench[hub]==0.3.1" receiptbench run --submit
 
-# Or pass explicit flags (revision is optional and auto-resolves from HF HEAD; --tokenizer-repo is optional for GGUF repos without base_model metadata):
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit \
+# Or pass explicit flags. Use --tokenizer-repo for GGUF repos without base_model metadata.
+# Without --revision, Certified uses a matching local snapshot when detected, otherwise Hugging Face HEAD.
+uvx --from "receiptbench[hub]==0.3.1" receiptbench run --submit \
   --base-url http://localhost:8000/v1 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-The same CLI pinned by tag: `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.0#subdirectory=cli"`.
+`uvx` downloads the pinned release from PyPI. For an existing pip installation, run `python -m pip install --upgrade "receiptbench[hub]==0.3.1"` in its environment. Use `receiptbench --version` to check the installed CLI. ReceiptIndex scoring is versioned separately on the website.
 
-**Certified window and preflight.** With `--submit`, the CLI checks Hugging Face sign-in before benchmarking. It checks `/v1/models`, makes a short streaming request to `/v1/chat/completions`, and checks the tokenizer. Use `--served-model` for the exact server ID when multiple models are available. The Certified SparkLab run uses a 10-second warmup and a 45-second measurement window for three repeats at C1, C4 and C8. Tool-Eval runs Hard Mode with thinking on and off. Throughput repeat noise must stay at or below 10%.
+You can also check the same CLI from the Git tag with `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.1#subdirectory=cli" receiptbench versions`.
+
+**Certified window and preflight.** With `--submit`, the CLI checks Hugging Face sign-in before benchmarking. It checks `/v1/models`, makes a short streaming request to `/v1/chat/completions`, and checks the tokenizer. For aliases or multiple models, pass the exact ID from `/v1/models` with `--served-model`. Check the revision and context length for that model. The Certified SparkLab run uses a 10-second warmup and a 45-second measurement window for three repeats at C1, C4 and C8. Tool-Eval runs Hard Mode with thinking on and off. Throughput repeat noise must stay at or below 10%.
 
 **Signing in to submit.** The CLI reuses an existing Hugging Face sign-in when available. For browser sign-in, follow these steps.
 
-1. The CLI prints a code and a link. The code expires in 5 minutes.
+1. The CLI prints a code, a link and the time left to sign in.
 2. ReceiptBench asks only for `openid`, `profile` and `write-discussions` (open a pull request on the results dataset).
 3. On the Hugging Face screen, pick **"Do not grant access to any of your organizations"**, then click **Authorize**. Authorize does nothing until that option is picked.
 4. Browser sign-in lasts for this CLI process. A later process may require fresh approval.

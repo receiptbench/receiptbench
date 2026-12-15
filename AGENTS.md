@@ -7,8 +7,10 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 Nothing to install ahead of time. `uvx` downloads the released CLI from PyPI:
 
 ```
-uvx --from "receiptbench[hub]==0.3.0" receiptbench --version
+uvx --from "receiptbench[hub]==0.3.1" receiptbench versions --json
 ```
+
+Check `cli_version` against the pinned version above. This command reports the benchmark commits without contacting the model server. Use `--version` for the package version alone.
 
 ## 2. Collect the inputs
 
@@ -16,30 +18,30 @@ Check which local OpenAI-compatible server is running (the CLI auto-probes ports
 
 - the server URL (optional if running on a standard local port)
 - the exact ID from `/v1/models` for aliases or multi-model servers (pass it with `--served-model`)
-- the Hugging Face model repo and revision (a single-model server can omit `--revision` to auto-resolve HEAD)
+- the Hugging Face model repo and revision (without `--revision`, Certified uses a matching local snapshot when detected, otherwise Hugging Face HEAD)
 - the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`) and the quant (optional `--fidelity-tier lossless|calibrated|lossy` if you want to override auto-inference)
 - their cooling, and on multi-box rigs their cable
 
-On multi-model servers, pin `--revision` and verify `--context-window` for the selected model because CLI 0.3.0 can read metadata from the first model.
+On multi-model servers, pin `--revision` and check `--context-window` against the selected model. If the CLI offers a numbered list, ask the person to confirm the model before choosing. Stop if the ID or metadata does not match.
 
 Never ask for, read or print tokens or keys.
 
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.3.1" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a short streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min), plus automatic Fidelity Tier classification, an optional non-blocking teacher-forced NLL probe (when `/v1/completions` prompt logprobs are supported), and a ~15s 32K prefix-cache replay TTFT probe (when context >= 34K), captures provenance, writes one signed bundle, prints a Markdown receipt summary, then submits it.
+This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a short streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min), plus automatic Fidelity Tier classification, an optional non-blocking teacher-forced NLL probe (when `/v1/completions` prompt logprobs are supported), and a ~15s 32K prefix-cache replay TTFT probe (when context >= 34K), captures provenance, writes one signed bundle, prints a Markdown receipt summary and asks for approval before uploading.
 
-For a fast ~2-minute local smoke test before committing to a Certified run (Tier 1, unranked, never uploaded):
+Use `--quick` for a 2–3 minute local test before a Certified run. Quick tests are unranked and never uploaded.
 
 ```
-uvx --from "receiptbench[hub]==0.3.0" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.3.1" receiptbench run --quick
 ```
 
 ## 4. Verify the hardware
@@ -48,16 +50,19 @@ The CLI detects the hardware class automatically (including multi-GPU RTX 3090/4
 
 ## 5. Submit
 
-`--submit` reuses an existing `hf` CLI login if present, or signs in to Hugging Face with its browser device-code flow. When the code appears, stop and let the person approve it in their browser. Tell them: On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). The code expires in 5 minutes. The sign-in is kept in memory only, so each submit asks for a fresh approval. The bundle is then uploaded as a pull request to the dataset receiptbench/results, and the link is printed.
+`--submit` reuses an existing `hf` CLI login if available. If a browser sign-in code appears, pause and let the person approve it before the displayed time limit. Ask them to choose "Do not grant access to any of your organizations" on the Hugging Face screen, then click Authorize. Browser sign-in lasts for this process and may require fresh approval next time.
+
+Before publishing, let the person inspect the entire signed archive and approve the upload in their terminal. The CLI opens a pull request on the `receiptbench/results` dataset and prints the link.
 
 If the checklist shows a failed check, report it with its fix. Do not submit a bundle that failed integrity checks. Dry runs (`--dry-run`) are never submitted.
 
 Track the pull request number at [Submission status](https://receiptbench.dev/submit#status). Once the bundle passes the scheduled checks, the bot publishes the receipt as Harness-valid and posts its link on the pull request before closing it.
 
-To submit a bundle made earlier:
+For a saved bundle, the first command checks it without uploading. It may contact Hugging Face to verify a saved login. Only run the second command if checks pass and the person wants to submit.
 
 ```
-uvx --from "receiptbench[hub]==0.3.0" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub]==0.3.1" receiptbench submit receiptbench-XXXX.rbz --check
+uvx --from "receiptbench[hub]==0.3.1" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent

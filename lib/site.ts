@@ -20,8 +20,9 @@ export function datasetUrl(id: string = datasetId()): string {
 
 // Promote a CLI here only after its wheel is available and verified on PyPI.
 // The installed package derives its own Hub fallback tag from its package version.
-export const CLI_VERSION = "0.3.0";
+export const CLI_VERSION = "0.3.1";
 export const CLI_REF = "cli-v" + CLI_VERSION;
 export const GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli";
 export const UVX = `uvx --from "receiptbench[hub]==${CLI_VERSION}"`;
+export const CHECK_VERSIONS = UVX + " receiptbench versions --json";
 export const RUN_SUBMIT = UVX + " receiptbench run --submit";

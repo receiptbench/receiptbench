@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
+import { CLI_VERSION } from "../lib/site.ts";
 
 const PORT_HF = 18765;
 const PORT_SITE = 18766;
@@ -127,6 +128,14 @@ try {
     assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
     assert.ok(home.text.includes("model-8B"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
     for (const bad of ["submitted-only", "hidden-one", "wrong-type", "rm -rf", "bad-verif", "DUPLICATE-HIJACK", "XSSNOTE", "COOLINGXSS"]) assert.ok(!home.text.includes(bad), "home must not contain " + bad);
+    const checkInstaller = (text) => {
+      const pins = [...text.matchAll(/receiptbench\[hub\]==([0-9.]+)/g)].map(m => m[1]);
+      assert.deepEqual([...new Set(pins)], [CLI_VERSION], "all commands must use the published CLI pin");
+    };
+    const agents = await get("/agents.md");
+    assert.equal(agents.status, 200);
+    checkInstaller(agents.text);
+    assert.ok(agents.text.includes("receiptbench versions --json"));
     const runA = await get("/run/" + A);
     assert.equal(runA.status, 200);
     const receipt = "https://receiptbench.dev/run/" + A;
@@ -139,6 +148,7 @@ try {
     assert.equal(runB.status, 200, "a Submitted run still has a page");
     for (const run of [runA, runB]) {
       const html = run.text.replace(/<script[\s\S]*?<\/script>/g, "");
+      checkInstaller(html);
       assert.ok(html.includes('href="#setup"'), "Run locally uses the same link across receipt types");
       assert.equal(html.match(/\bid="setup"/g)?.length, 1, "exactly one Setup destination");
       assert.ok(html.includes('id="run-setup"'), "keep the original unranked form anchor");
@@ -151,6 +161,7 @@ try {
     assert.equal((await get("/run/" + C)).status, 404, "a hidden run has no page");
     const status = await get("/submit");
     assert.equal(status.status, 200);
+    checkInstaller(status.text.replace(/<script[\s\S]*?<\/script>/g, ""));
     for (const label of ["Listed on leaderboard", "Accepted · unranked", "Open · waiting for validation", "Closed · no public receipt"]) assert.ok(status.text.includes(label), label);
     assert.ok(status.text.includes(`/run/${A}`) && status.text.includes(`/run/${B}`));
     assert.ok(!status.text.includes(`/run/${C}`), "hidden receipts stay hidden in submission status");

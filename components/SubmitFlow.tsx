@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { UVX } from "@/lib/site";
+import { CHECK_VERSIONS, UVX } from "@/lib/site";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
@@ -39,7 +39,8 @@ function buildAgentPrompt(values: RunFields, dsFlag: string, hasCustom: boolean)
     : "1. Check which local OpenAI-compatible server is running (ports 8000, 8080, 11434, 1234, 30000) and confirm my model repo, engine, quant, and cooling (plus cable if multi-box).";
 
   return `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
-Follow https://receiptbench.dev/agents.md exactly.
+Follow https://receiptbench.dev/agents.md and verify the CLI and benchmark versions first.
+${CHECK_VERSIONS}
 ${step1}
 Confirm the exact served model ID from /v1/models. For aliases or multiple models, use --served-model with that ID. Pin the revision and confirm the context length matches the intended model.
 2. Run this command in an interactive terminal.
