@@ -44,7 +44,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
   const safeSection =
     /^(overview|evidence|setup|warnings|tasks(-(all|failed|passed|partial|late|ungraded|missed|warnings))?)$/.test(
       section,
-    )
+    ) || (section === "run-setup" && !isRanked(r.cert_level))
       ? "#" + section
       : "";
 

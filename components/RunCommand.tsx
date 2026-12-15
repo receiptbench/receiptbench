@@ -71,7 +71,7 @@ export function RunInputs({ value: values, onChange, submit = false, quick = fal
               </div>
             ) : null}
             {f.key === "revision" && !err ? (
-              <p className="mt-1 text-xs text-muted">{quick ? "An empty revision stays unverified." : "Leave blank to use the detected or latest Hugging Face revision."}</p>
+              <p className="mt-1 text-xs text-muted">{quick ? "An empty revision stays unverified." : "Enter a commit to pin the weights. Otherwise the CLI resolves the revision."}</p>
             ) : null}
             {err ? (
               <p id={errId} role="alert" className="mt-1 text-xs text-red">{err}</p>

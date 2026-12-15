@@ -56,6 +56,7 @@ export function localRun(r: Run, fields: RunFields, quick: boolean) {
     "Keep the result local. Do not submit, publish or upload anything. Never request, read or print credentials.",
     "Confirm the endpoint, served model, revision, engine, quantization and hardware with me before starting.",
     "Check cache precision, draft model and template separately. For aliases or multiple models, verify the exact /v1/models ID and use --served-model.",
+    "On multi-model servers confirm the revision and context length with me. Stop if metadata belongs to another model.",
     !r.example && "Original hardware class · " + hardwareLabel(r.hardware.hardware_class),
     !r.recipe_url && "The contributor did not provide server startup instructions.",
     "Use an already running compatible server. Stop if it is missing, ambiguous or mismatched. Do not start or reconfigure services.",

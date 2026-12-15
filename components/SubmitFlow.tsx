@@ -41,7 +41,7 @@ function buildAgentPrompt(values: RunFields, dsFlag: string, hasCustom: boolean)
   return `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
 Follow https://receiptbench.dev/agents.md exactly.
 ${step1}
-Confirm the exact served model ID from /v1/models. For aliases or multiple models, use --served-model with that ID.
+Confirm the exact served model ID from /v1/models. For aliases or multiple models, use --served-model with that ID. Pin the revision and confirm the context length matches the intended model.
 2. Run this command in an interactive terminal.
 ${cmd}
 3. If a Hugging Face sign-in code appears during preflight, stop and let me approve it. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize. Never ask for, read or print tokens or keys.
@@ -164,7 +164,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               {showFlags ? (
                 <div ref={builder} className="mt-4 space-y-3 rounded-xl border border-line bg-panel2/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm text-muted">Use the exact served ID for aliases or multiple models. A blank revision uses the detected or latest revision. Upload still requires confirmation.</p>
+                    <p className="text-sm text-muted">Use the exact served ID for aliases or multiple models. Pin the revision and check the context length on multi-model servers. Upload still requires confirmation.</p>
                     <div className="flex items-center gap-2">
                       {hasAny ? (
                         <button type="button" onClick={() => setValues(EMPTY_FIELDS)} className="quant-chip">
