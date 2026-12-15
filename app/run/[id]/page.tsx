@@ -17,7 +17,6 @@ import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
 import ReceiptLoading from "@/components/ReceiptLoading";
 import { Receipt } from "@/components/Receipt";
-import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
 import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
@@ -27,7 +26,6 @@ import { engineFullLabel, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
-import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
 import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
 import type { Run } from "@/lib/types";
 
@@ -181,16 +179,6 @@ async function RunDetails({run}: {run: Run}) {
   const independent = independentChecks(run);
   const independentPasses = independent.filter(v => v.result === "pass").length;
 
-  // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
-  const commandOk = run.example || commandValuesOk({ modelRepo: run.model_repo, revision: run.model_revision, engine: reproduceEngine, quant: run.quant, hardwareClass: hw.hardware_class });
-  const reproduce = [
-    UVX + " receiptbench run",
-    "  --model-repo " + (run.example ? "'<model-repo>'" : shellQuote(run.model_repo)),
-    "  --revision " + (run.example ? "'<40-char-revision>'" : shellQuote(run.model_revision)),
-    "  --engine " + shellQuote(reproduceEngine),
-    "  --quant " + shellQuote(run.quant),
-  ].join(" ");
-
   const receiptJson = JSON.stringify(
     {
       run_id: run.run_id,
@@ -303,7 +291,6 @@ async function RunDetails({run}: {run: Run}) {
 
   const setup = (
       <section id="run-setup" tabIndex={-1} className="card w-full">
-        {commandOk && <CopyButton text={reproduce} label="Copy command" />}
         <h2 className="text-xl font-semibold">Run {ref(run)} locally</h2>
         <p className="mt-2">
           {run.recipe_url ? (
@@ -312,7 +299,7 @@ async function RunDetails({run}: {run: Run}) {
             <>The contributor didn’t share server instructions. Start a compatible model server before running this benchmark.</>
           )}
         </p>
-        <p className="mb-3 mt-2 text-sm text-muted">The command below tests your server locally. Leave Engine URL blank to detect it automatically. Check the engine build, cache precision, draft model and template separately.</p>
+        <p className="mb-3 mt-2 text-sm text-muted">This run stays local. Leave Engine URL blank for auto-detection. The CLI can prompt for cooling details. Check the engine build, cache precision, draft model and template separately.</p>
         <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
         <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
         <SetupCheck />

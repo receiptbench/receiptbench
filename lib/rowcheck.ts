@@ -202,6 +202,19 @@ export function portableCommandValue(value: string): string | null {
   return value.includes("'") ? '"' + value + '"' : shellQuote(value);
 }
 
+/** An engine may live behind a path prefix. The CLI appends its own API paths. */
+export function validEngineUrl(value: string): boolean {
+  if (!/^https?:\/\/[^/]/i.test(value) || /[\s\\?#]/.test(value)) return false;
+  const authority = value.split("/")[2];
+  if (authority.includes("@") || authority.endsWith(":")) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && url.port !== "0";
+  } catch {
+    return false;
+  }
+}
+
 /** True when every value is safe to put in a shell command (strict formats, A1). */
 export function commandValuesOk(v: { modelRepo?: string; revision?: string; engine?: string; quant?: string; hardwareClass?: string }): boolean {
   if (v.modelRepo !== undefined && v.modelRepo !== "" && !REPO_RE.test(v.modelRepo)) return false;

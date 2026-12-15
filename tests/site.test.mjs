@@ -13,7 +13,17 @@ import { HARNESSES } from "../lib/harnesses.ts";
 import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
-import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
+import { checkRow, commandValuesOk, shellQuote, validRunId, validEngineUrl } from "../lib/rowcheck.ts";
+
+test("engine URLs allow local servers and proxy paths without credentials or ambiguous suffixes", () => {
+  for (const url of ["http://localhost:8000", "https://engine.example/proxy/v1/", "http://[::1]:1234"]) {
+    assert.equal(validEngineUrl(url), true, url);
+  }
+  for (const url of ["bad url", "file:///tmp", "http://", "http:///proxy", "http://a:", "http://a:0",
+    "http://a:65536", "http://user@example.com", "http://host?q=1", "http://a/#", "http://a b"]) {
+    assert.equal(validEngineUrl(url), false, url);
+  }
+});
 import { computeDeltaNll, dedupBestPerModel, inferFidelityTier, modelBaseFamily, modelFamilyKey, modelFamilyTitle, resolveFidelity } from "../lib/fidelity.ts";
 import {
   effectiveSpeed,

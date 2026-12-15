@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { UVX } from "@/lib/site";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
-import { RunCommand, buildRunCommand, type RunFields } from "./RunCommand";
+import { RunCommand, buildRunCommand, runFieldStatus, type RunFields } from "./RunCommand";
 
 const EMPTY_FIELDS: RunFields = {
   baseUrl: "",
@@ -38,10 +38,10 @@ function buildAgentPrompt(values: RunFields, dsFlag: string, hasCustom: boolean)
   return `Submit my local AI benchmark run to ReceiptBench (receiptbench.dev).
 Follow https://receiptbench.dev/agents.md exactly.
 ${step1}
-2. Run:
+2. Run this command in an interactive terminal.
 ${cmd}
-3. Show me the validation checklist and the Markdown receipt table. If anything fails, tell me how to fix it and do not submit.
-4. If the Hugging Face browser sign-in code appears, stop and let me approve it. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize (Authorize does nothing until that option is picked). Never ask for or print tokens.
+3. If a Hugging Face sign-in code appears during preflight, stop and let me approve it. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize. Never ask for, read or print tokens or keys.
+4. Show me the validation checklist and the Markdown receipt table. If anything fails, tell me how to fix it and do not submit.
 5. Pause for my review of the full archive and let me approve publication in the terminal. Never pass --yes. Send me the pull request link if approved.`;
 }
 
@@ -53,7 +53,8 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
 
   const hasAny = Object.values(values).some((v) => v.trim().length > 0);
   const oneLineCmd = `${UVX} receiptbench run --submit${dsFlag}`;
-  const agentPrompt = useMemo(() => buildAgentPrompt(values, dsFlag, hasAny), [values, dsFlag, hasAny]);
+  const { ok, missing } = runFieldStatus(values, true);
+  const agentPrompt = hasAny && (!ok || missing.length) ? null : buildAgentPrompt(values, dsFlag, hasAny);
   const extra = dsFlag ? [dsFlag.trim()] : [];
 
   return (
@@ -64,9 +65,9 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
           <button aria-pressed={!quick} onClick={()=>setQuick(false)}>Certified run</button>
         </div>
         <div role="status">{quick?"About 2–3 minutes. This check stays local and cannot be submitted.":"Allow 20–35 minutes or longer. A signed bundle becomes public if you approve the upload."}</div>
-        <details><summary>Preview public fields</summary>
+        {!quick && <details><summary>Preview public fields</summary>
           <p>A public bundle includes your contributor name, model revision, hardware, software settings, metadata, benchmark outputs and logs. Review the original files before you approve. The terminal preview can shorten large files.</p>
-        </details>
+        </details>}
         {quick&&<>
           <p>Start the local model server, then run this command. Check the detected hardware and endpoint before starting a full run.</p>
           <Command text={UVX+" receiptbench run --quick"} label="Copy local command" />
@@ -111,19 +112,19 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               </p>
             </div>
 
-            <Command
+            {!showFlags && !hasAny && <Command
               text={oneLineCmd}
               label="Copy Certified command"
               missing={[]}
-              primaryWhenReady={!showFlags}
-              readyNote="Certified ranked run (~20-35 min on fast GPUs) · Linux, macOS, and Windows"
-            />
+              primaryWhenReady
+              readyNote="Detect local settings and confirm missing details"
+            />}
 
             <p className="text-sm text-muted">If prompted by Hugging Face, choose “Do not grant access to any of your organizations” before authorizing. Review warnings separately. Only approve a passing bundle that you want public. Keep your pull request number.</p>
             <ol className="grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-3">
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
-                <span className="font-mono text-xs font-semibold text-gold">01 · PREFLIGHT (3s)</span>
-                <p className="mt-1 text-ink">Checks Hugging Face sign-in, pings <code className="font-mono text-xs">/v1/models</code>, and runs a 1-token chat check.</p>
+                <span className="font-mono text-xs font-semibold text-gold">01 · PREFLIGHT</span>
+                <p className="mt-1 text-ink">Checks Hugging Face sign-in, the model list and a short streaming chat.</p>
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
                 <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK (~20–35m+)</span>
@@ -131,7 +132,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
                 <span className="font-mono text-xs font-semibold text-gold">03 · RECEIPT &amp; PR</span>
-                <p className="mt-1 text-ink">Signs one <code className="font-mono text-xs">.rbz</code>, prints a Reddit-ready Markdown table, and opens your HF PR.</p>
+                <p className="mt-1 text-ink">Signs one <code className="font-mono text-xs">.rbz</code> and shows your results. Approve the upload in the terminal to open a pull request.</p>
               </li>
             </ol>
 
@@ -143,7 +144,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
                 className="btn-ghost whitespace-normal px-0 text-left text-sm"
               >
                 <Icon name={showFlags ? "chevron-down" : "chevron-right"} size={16} />
-                {showFlags ? "Hide explicit flags builder" : "Need explicit flags for a script or headless rig?"}
+                {showFlags ? "Hide explicit flags builder" : hasAny ? "Show your custom command" : "Need explicit flags for a script or headless rig?"}
               </button>
 
               {showFlags ? (
@@ -176,18 +177,26 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               ) : null}
             </div>
           </div>
+        ) : !agentPrompt ? (
+          <div className="space-y-3">
+            <p role="status">{!ok ? "Correct the highlighted flags before copying an agent prompt." : "Complete the remaining fields for your agent prompt. Missing " + missing.join(", ") + "."}</p>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary" onClick={() => { setShowFlags(true); setMode("terminal"); }}>Edit flags</button>
+              <button className="btn-secondary" onClick={() => setValues(EMPTY_FIELDS)}>Clear flags and use auto-detection</button>
+            </div>
+          </div>
         ) : (
           <div className="space-y-4">
             <div className="space-y-1">
               <h2 className="text-xl font-semibold text-ink">Paste into Claude Code, Codex, or Hermes</h2>
               <p className="max-w-prose text-sm text-muted">
-                Agents follow <a href="https://receiptbench.dev/agents.md" className="prose-link">AGENTS.md</a> and get no special path: the validator still checks the signed bundle.
+                Agents follow <a href="https://receiptbench.dev/agents.md" className="prose-link">AGENTS.md</a>. The validator checks every signed bundle.
               </p>
             </div>
             <div className="overflow-hidden rounded-[10px] border border-line bg-bg">
               <div className="flex items-center justify-between border-b border-line bg-panel2 px-3 py-1.5 text-xs">
                 <span className="font-mono text-muted">agent-prompt.txt</span>
-                <span className="font-medium text-good">{hasAny ? "Synced with explicit flags" : "Zero-form auto-detect flow"}</span>
+                <span className="font-medium text-good">{hasAny ? "Uses your flags" : "Auto-detect settings"}</span>
               </div>
               <pre className="agent-preview rounded-none border-0" tabIndex={0} role="region" aria-label="Agent prompt preview">
                 <code>{agentPrompt}</code>
