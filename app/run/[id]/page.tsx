@@ -24,7 +24,7 @@ import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
 import { engineFullLabel, hardwareLabel } from "@/lib/hardware";
-import { LEVELS, isRanked } from "@/lib/levels";
+import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
 import { commandValuesOk, shellQuote } from "@/lib/rowcheck";
@@ -178,9 +178,7 @@ async function RunDetails({run}: {run: Run}) {
   };
 
   const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
-  const independent = (run.verifications ?? []).filter(
-    (v) => v.verifier.trim().toLowerCase() !== run.submitter.trim().toLowerCase(),
-  );
+  const independent = independentChecks(run);
   const independentPasses = independent.filter(v => v.result === "pass").length;
 
   // A1: every value is single-quoted, and the command is not rendered if a value fails validation.
@@ -244,7 +242,7 @@ async function RunDetails({run}: {run: Run}) {
   ];
 
   const history: { who: string; when: string; what: string; icon: IconName; tone: string }[] = [
-    ...(run.verifications ?? []).map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: "user-check" as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
+    ...independent.map((v) => ({ who: v.verifier, when: v.at, what: v.note ?? (v.result === "pass" ? "Re-ran it and matched within tolerance." : "Re-ran it and did not match."), icon: "user-check" as IconName, tone: v.result === "pass" ? "text-gold" : "text-red" })),
     ...(ranked
       ? [{ who: "ReceiptBench bot", when: run.accepted_at ?? run.submitted_at, what: "Automated validation accepted this receipt.", icon: "bot" as IconName, tone: "text-muted" }]
       : run.accepted_at

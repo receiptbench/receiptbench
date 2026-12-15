@@ -60,6 +60,9 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.submitted_at !== "string" || !ISO.test(x.submitted_at) || Number.isNaN(Date.parse(x.submitted_at))) return false;
   if (typeof x.model_repo !== "string" || !REPO_RE.test(x.model_repo)) return false;
   if (typeof x.model_revision !== "string" || !SHA40_RE.test(x.model_revision)) return false;
+  if (x.draft_model_repo != null && (typeof x.draft_model_repo !== "string" || !REPO_RE.test(x.draft_model_repo))) return false;
+  if (x.draft_model_revision != null && (typeof x.draft_model_revision !== "string" || !SHA40_RE.test(x.draft_model_revision))) return false;
+  if (!isAscii(x.signer_key_id, 32)) return false;
   if (typeof x.quant !== "string" || !QUANT_RE.test(x.quant)) return false;
   if (x.fidelity_tier !== undefined && x.fidelity_tier !== null) {
     if (typeof x.fidelity_tier !== "string" || !FIDELITY_TIERS.includes(x.fidelity_tier)) return false;
@@ -180,6 +183,7 @@ export function checkRow(x: unknown): boolean {
       if (!isObj(v) || typeof v.verifier !== "string" || !SUBMITTER.test(v.verifier)) return false;
       if (typeof v.at !== "string" || !ISO.test(v.at)) return false;
       if (v.result !== "pass" && v.result !== "fail") return false;
+      if (!isAscii(v.signer_key_id, 32)) return false;
       if (!isAscii(v.note, 300)) return false;
     }
   }

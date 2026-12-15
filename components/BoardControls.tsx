@@ -15,7 +15,7 @@ import {
   type View,
 } from "@/lib/board";
 import { resolveFidelity } from "@/lib/fidelity";
-import { CERT_FILTERS } from "@/lib/levels";
+import { CERT_FILTERS, independentChecks } from "@/lib/levels";
 import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
@@ -199,11 +199,7 @@ export function RunSource({ runs, dataset, total }: { runs: Run[]; dataset: stri
   const contributors = submissions.size;
   const majority = [...submissions].find(([, n]) => n > real.length / 2);
   const reruns = real.reduce(
-    (n, r) =>
-      n +
-      (r.verifications ?? []).filter(
-        (v) => v.result === "pass" && v.verifier.trim().toLowerCase() !== r.submitter.trim().toLowerCase(),
-      ).length,
+    (n, r) => n + independentChecks(r).filter((v) => v.result === "pass").length,
     0,
   );
   const published = total != null && real.length < total

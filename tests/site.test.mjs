@@ -9,6 +9,7 @@ import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalInde
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
+import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
 import { checkRow, commandValuesOk, shellQuote, validRunId } from "../lib/rowcheck.ts";
@@ -39,6 +40,35 @@ const good = () => ({
 });
 
 test("a well-formed row passes", () => assert.equal(checkRow(good()), true));
+
+test("optional draft and signer fields cannot break the receipt page", () => {
+  for (const [field, valid] of Object.entries({
+    draft_model_repo: "owner/draft", draft_model_revision: "d".repeat(40), signer_key_id: "ed25519:" + "a".repeat(16),
+  })) {
+    for (const v of [undefined, null, valid]) assert.ok(checkRow({ ...good(), [field]: v }));
+    for (const v of [42, {}, "x".repeat(256)]) assert.ok(!checkRow({ ...good(), [field]: v }));
+  }
+});
+
+test("only independent passes support Verified or Reference, preserving older account-only records", () => {
+  for (const cert_level of ["verified", "reference"]) {
+    const v = { verifier: "bob", result: "pass", at: "2026-12-09T10:00:00Z" };
+    const row = { ...good(), cert_level, signer_key_id: "same", verifications: [v] };
+    assert.equal(effectiveLevel(row), cert_level);
+    v.signer_key_id = "same";
+    assert.deepEqual(independentChecks(row), []);
+    assert.equal(effectiveLevel(row), "valid");
+    v.signer_key_id = "distinct";
+    assert.equal(effectiveLevel(row), cert_level);
+    v.verifier = "Alice";
+    assert.equal(effectiveLevel(row), "valid");
+    v.verifier = "bob";
+    v.result = "fail";
+    assert.equal(effectiveLevel(row), "valid");
+    v.signer_key_id = 42;
+    assert.equal(checkRow(row), false);
+  }
+});
 
 test("N1: wrong types are rejected", () => {
   const cases = [
