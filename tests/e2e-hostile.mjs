@@ -88,6 +88,13 @@ try {
     const home = await get("/");
     assert.equal(home.status, 200);
     assert.ok(home.text.includes("Submit your run"));
+    const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([a-z]+)"/g), match => match[1]);
+    assert.deepEqual(metricKeys(home.text), ["rank", "correct", "solo"]);
+    assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
+    const full = await get("/?full=1");
+    assert.equal(full.status, 200);
+    assert.deepEqual(metricKeys(full.text), ["rank", "correct", "solo", "hard", "met", "eight", "first", "replay", "warnings"]);
+    assert.ok(!full.text.includes("submitted-only") && !full.text.includes("hidden-one"));
     assert.ok(home.text.includes('href="https://huggingface.co/receiptbench"'));
     assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
     assert.ok(home.text.includes("model-8B"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
