@@ -905,7 +905,7 @@ def check_openai_endpoint(base_url, timeout=10):
 
 
 def check_chat_completion(base_url, model, api_key=None, timeout=30):
-    """Fast 1-token streaming /v1/chat/completions smoke check so 404s or bad model IDs fail in ~1s."""
+    """Check the streaming chat contract before starting the benchmark."""
     import urllib.error
 
     url = normalize_openai_base_url(base_url) + "/chat/completions"
@@ -925,9 +925,35 @@ def check_chat_completion(base_url, model, api_key=None, timeout=30):
             status = getattr(r, "status", 200)
             if status >= 400:
                 raise RuntimeError(f"Chat preflight failed: {url} returned HTTP {status}.")
-            chunk = r.read(4096)
-            if not chunk.strip():
-                raise RuntimeError(f"Chat preflight failed: {url} returned an empty response for model {model!r}.")
+            # A proxy can return HTML or an SSE error with HTTP 200. Check the
+            # whole short stream, including errors after the initial role event.
+            saw_choice = False
+            remaining = 65536
+            while True:
+                line = r.readline(remaining + 1)
+                if not line:
+                    break
+                remaining -= len(line)
+                if remaining < 0:
+                    raise RuntimeError("Chat preflight failed: the short streaming response exceeded 64 KiB.")
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                try:
+                    event = json.loads(data)
+                except (ValueError, RecursionError) as exc:
+                    raise RuntimeError("Chat preflight failed: invalid streaming JSON. Check --base-url.") from exc
+                if not isinstance(event, dict) or event.get("error") is not None:
+                    raise RuntimeError("Chat preflight failed: streaming error. Check --served-model and the server log.")
+                choices = event.get("choices")
+                if isinstance(choices, list) and any(
+                    isinstance(choice, dict) and isinstance(choice.get("delta"), dict) for choice in choices
+                ):
+                    saw_choice = True
+            if not saw_choice:
+                raise RuntimeError("Chat preflight failed: no streaming chat choices. Check --base-url and streaming support.")
             return url
     except urllib.error.HTTPError as e:
         detail = ""

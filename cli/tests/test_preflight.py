@@ -304,8 +304,10 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *a): return False
 
-        with patch("urllib.request.urlopen", return_value=_SseResp(b'data: {"choices":[]}\n\n')) as m:
+        stream = b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[]}\n\ndata: [DONE]\n\n'
+        with patch("urllib.request.urlopen", return_value=_SseResp(stream)) as m:
             url = capture.check_chat_completion("http://127.0.0.1:8091", "qwen4")
+        self.assertEqual(json.loads(m.call_args[0][0].data)["max_tokens"], 4)
         self.assertEqual(url, "http://127.0.0.1:8091/v1/chat/completions")
         self.assertEqual(m.call_args[0][0].full_url, "http://127.0.0.1:8091/v1/chat/completions")
 
@@ -315,6 +317,28 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 capture.check_chat_completion("http://127.0.0.1:8091", "bad-model")
         self.assertIn("HTTP 404", str(ctx.exception))
         self.assertIn("model not found", str(ctx.exception))
+
+    def test_chat_preflight_rejects_non_chat_and_in_band_errors(self):
+        for response in (b"", b"<html>Login</html>", b"data: [DONE]\n", b"data: {bad}\n",
+                         b'data: {"choices":[]}\n', b'data: {"error":{"message":"no model"}}\n',
+                         b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"error":{}}\n',
+                         b":" * 65537):
+            with self.subTest(size=len(response)), patch("urllib.request.urlopen", return_value=io.BytesIO(response)):
+                with self.assertRaisesRegex(RuntimeError, "Chat preflight failed"):
+                    capture.check_chat_completion("http://mock.invalid", "example")
+
+    def test_invalid_run_options_exit_before_auth_or_discovery(self):
+        with patch.object(cli.hub, "sign_in") as auth, patch.object(cli, "_fill_run_args") as discover:
+            for url in ("bad url", "http://a:0", "http://a:", "https://a:65536", "file:///tmp",
+                        "http://user@example.com", "http://a/#", "https://proxy?q=1", "http://[::"):
+                with self.subTest(url=url), self.assertRaisesRegex(SystemExit, "--base-url"):
+                    cli.main(["run", "--submit", "--base-url", url])
+            with self.assertRaisesRegex(SystemExit, "--dry-run"):
+                cli.main(["run", "--dry-run", "--submit"])
+            auth.assert_not_called()
+            discover.assert_not_called()
+        for url in ("https://proxy.example/path/v1", "http://localhost:8000", "http://[::1]:8080"):
+            cli._check_base_url(url)
 
     def test_quick_cannot_be_combined_with_submit(self):
         with self.assertRaises(SystemExit) as ctx:

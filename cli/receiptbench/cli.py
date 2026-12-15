@@ -55,6 +55,18 @@ def _is_loopback(url):
     return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
+def _check_base_url(value):
+    try:
+        url = urlparse(value)
+        if (url.scheme in ("http", "https") and url.hostname and url.port != 0
+                and "@" not in url.netloc and not url.netloc.endswith(":")
+                and not re.search(r"[\s\\?#]", value)):
+            return
+    except ValueError:
+        pass
+    sys.exit("Invalid --base-url. Use an HTTP or HTTPS server URL without credentials, query parameters or a fragment.")
+
+
 def _sanitize_run_args(args):
     """Strip stray whitespace and CR/LF from CLI string flags so CRLF pipes never fail bot row checks."""
     for attr in (
@@ -101,6 +113,7 @@ def _fill_run_args(args, ask=input, interactive=None):
                 args.base_url = _prompt_value("Engine URL", default="http://localhost:8000/v1", ask=ask)
             else:
                 sys.exit("Missing --base-url and no local OpenAI-compatible server was found on common ports (8000, 8080, 11434, 1234, 30000).")
+    _check_base_url(args.base_url)
     args.base_url = capture.normalize_openai_base_url(args.base_url)
 
     if not args.dry_run:
@@ -243,10 +256,7 @@ def _format_retok_failure(retokenized, model_repo):
     if not retokenized.get("available"):
         reason = retokenized.get("reason") or "tokenizer recount unavailable"
         hint = "" if "--tokenizer-repo" in reason else " Pass --tokenizer-repo ORG/BASE-MODEL if needed."
-        return (
-            f"Tokenizer recount preflight failed: {reason}.{hint} "
-            "Stopping before benchmark so you do not waste ~40 min on a bundle the bot would reject."
-        )
+        return f"Tokenizer recount preflight failed: {reason}.{hint}"
     src = retokenized.get("tokenizer_source") or model_repo
     samples = retokenized.get("samples") or []
     bad = [
@@ -257,8 +267,7 @@ def _format_retok_failure(retokenized, model_repo):
     detail = "; ".join(bad) or retokenized.get("reason") or "reported token counts did not match tokenizer"
     return (
         f"Tokenizer recount preflight failed ({src}): {detail}. "
-        "Check that your server's usage.completion_tokens matches the model tokenizer, or pass --tokenizer-repo ORG/BASE-MODEL. "
-        "Stopping before benchmark so you do not waste ~40 min on a bundle the bot would reject."
+        "Check that your server's usage.completion_tokens matches the model tokenizer, or pass --tokenizer-repo ORG/BASE-MODEL."
     )
 
 
@@ -356,6 +365,10 @@ def cmd_run(args):
         sys.exit("--quick is a local Tier 1 check (~2 min, unranked) and cannot be submitted to the leaderboard. Drop --quick for a Certified ranked run (~20-35 min).")
     if is_quick and args.dry_run:
         sys.exit("Pass either --quick or --dry-run, not both.")
+    if args.dry_run and args.submit:
+        sys.exit("--dry-run skips the benchmark and cannot be combined with --submit.")
+    if getattr(args, "base_url", ""):
+        _check_base_url(args.base_url.strip())
     if not (is_quick or args.dry_run) and sys.version_info < (3, 11):
         sys.exit("Certified runs require Python 3.11 or newer for Tool-Eval. Try uvx --python 3.11.")
     out_path = _resolve_out_path(getattr(args, "out", None), run_id)
@@ -480,8 +493,8 @@ def cmd_run(args):
         else:
             msg = _format_retok_failure(retokenized, args.model_repo)
             if args.submit:
-                sys.exit(msg)
-            print(f"Warning: {msg}", file=sys.stderr, flush=True)
+                sys.exit(msg + " Stopping before the benchmark because the submission would fail validation.")
+            print(f"Warning: {msg} Continuing locally. This bundle may fail validation.", file=sys.stderr, flush=True)
         sys_os = str((capture.system().get("os") or "")).lower()
         is_nvidia_class = str(hw_class or "").startswith(("spark-", "rtx-", "h100", "l40s"))
         if is_nvidia_class:
@@ -796,7 +809,7 @@ def describe_upload(members):
 
 
 def confirm_upload(members, dataset, yes=False, ask=input, interactive=None):
-    print("This is exactly what will be uploaded, publicly, under CC-BY-4.0:")
+    print("Public upload preview (CC-BY-4.0). Large files may be truncated here. Review the full archive before approving.")
     print(describe_upload(members))
     interactive = sys.stdin.isatty() if interactive is None else interactive
     if not interactive:
