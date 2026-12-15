@@ -106,6 +106,42 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 self.assertEqual(args.revision, "a" * 40 if override else sha)
                 self.assertEqual(resolve.call_count, int(override))
 
+    def test_snapshot_repo_matching_another_served_id_never_switches_the_request(self):
+        sha = "c" * 40
+        payload = {"data": [
+            {"id": "vendor/alias", "root": "/hf/models--org--real-BF16/snapshots/" + sha,
+             "context_window": 4096, "status": {"value": "loaded"}},
+            {"id": "org/real-BF16", "context_window": 32768},
+        ]}
+        for quick in (False, True):
+            with self.subTest(quick=quick), patch.object(cli, "cmd_run") as run, \
+                 patch("urllib.request.urlopen", return_value=_FakeResp(payload)), \
+                 patch.object(capture, "_get_json", return_value=None), \
+                 patch.object(capture, "resolve_hf_revision") as resolve:
+                cli.main(["run", "--base-url", "http://mock.invalid", "--engine", "vllm",
+                          "--cooling", "air", *(["--quick"] if quick else [])])
+                args = run.call_args.args[0]
+                cli._fill_run_args(args, interactive=False)
+                self.assertEqual((args.served_model, args.model_repo), ("vendor/alias", "org/real-BF16"))
+                self.assertEqual((args.quant, args.context_window), ("BF16", 4096))
+                if not quick:
+                    self.assertEqual(args.revision, sha)
+                resolve.assert_not_called()
+
+    def test_auxiliary_paths_never_supply_the_primary_model_snapshot(self):
+        secondary = "/fake/models--org--draft-FP8/snapshots/" + "d" * 40
+        main = "/fake/models--org--main-BF16/snapshots/" + "a" * 40
+        for cmd in (["vllm", "serve", "org/primary", "--tokenizer", secondary],
+                    ["llama-server", "--model", "/fake/main.gguf", "--model-draft", secondary],
+                    ["python", "-m", "sglang.launch_server", "--tokenizer-path=" + secondary]):
+            info = capture._parse_engine_cmdline(cmd)
+            self.assertIsNone(info["model_repo"])
+            self.assertIsNone(info["model_revision"])
+            self.assertIsNone(info["quant"])
+        info = capture._parse_engine_cmdline(["python", "-m", "sglang.launch_server",
+                                              "--tokenizer-path", secondary, "--model-path=" + main])
+        self.assertEqual((info["model_repo"], info["model_revision"]), ("org/main-BF16", "a" * 40))
+
     def test_interactive_choice_selects_metadata_before_suggesting_repo(self):
         target = "org/second-Q4_K_M"
         payload = {"data": [

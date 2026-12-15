@@ -638,16 +638,7 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
     elif "mlx_lm" in exe or "mlx_lm" in joined:
         engine = "mlx"
 
-    hf_repo = None
-    hf_rev = None
-    for tok in args_list[1:]:
-        cand_repo, cand_rev = parse_hf_cache_path(tok)
-        if cand_repo:
-            hf_repo = cand_repo
-            hf_rev = cand_rev
-            break
-
-    if not engine and not (allow_generic_hf and hf_repo):
+    if not engine and not allow_generic_hf:
         return {}
 
     ports = []
@@ -671,8 +662,12 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
             m = re.search(r":(\d+)$", nxt)
             if m:
                 ports.append(int(m.group(1)))
-        elif flag in ("-m", "--model") and nxt:
+        elif flag in ("--model", "--model-path", "--model-dir", "serve") and nxt:
             model_path = nxt
+        elif flag == "-m" and nxt and not (i == 1 and exe.startswith("python")):
+            model_path = nxt
+        elif i == 1 and not a.startswith("-") and parse_hf_cache_path(a)[0]:
+            model_path = a
         elif flag in ("--quantization", "-q", "--dtype") and nxt:
             quant = infer_quant(nxt) or quant
         elif flag in ("-c", "--ctx-size", "--max-model-len", "--context-length", "--context") and nxt.isdigit():
@@ -694,8 +689,11 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
 
         i += step
 
+    # Draft weights, adapters and tokenizers may have their own cache paths.
+    # Only a primary model argument can identify the benchmarked snapshot.
+    hf_repo, hf_rev = parse_hf_cache_path(model_path)
     if not engine:
-        if not ports:
+        if not ports or not hf_repo:
             return {}
         engine = "other"
 

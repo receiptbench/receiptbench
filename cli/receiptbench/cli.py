@@ -235,8 +235,8 @@ def _fill_run_args(args, ask=input, interactive=None):
         else:
             sys.exit("Missing --model-repo (e.g. Qwen/Qwen3-32B).")
 
-    if not args.served_model and detected_models and args.model_repo not in detected_models:
-        args.served_model = detected_models[0]
+    if not args.served_model and selected and selected != args.model_repo:
+        args.served_model = selected
         print(f"Auto-detected --served-model {args.served_model} from /v1/models", file=sys.stderr)
 
     if not args.engine:
