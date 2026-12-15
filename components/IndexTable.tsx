@@ -254,7 +254,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           </span>
                           {k === "rank" ? (
                             <Link
-                              aria-label={label + " · Full details · " + (n?.toFixed(d) ?? "Unscored")}
+                              aria-label={(n?.toFixed(d) ?? "Inspect unscored run") + " · Full details · " + label}
                               href={url}
                             >
                               {n == null ? "Inspect" : number}
