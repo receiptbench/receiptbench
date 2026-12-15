@@ -572,6 +572,7 @@
   .result-grid .result-line td:first-child {
     grid-row: 1;
     grid-column: 1;
+    z-index: 1;
     align-self: center;
   }
   .result-grid .result-line td:nth-child(2) {
@@ -670,7 +671,6 @@
     grid-column: 3;
     justify-self: end;
     width: 40px;
-    z-index: 1;
   }
   .result-grid .result-line td:nth-child(2) {
     grid-row: 1;

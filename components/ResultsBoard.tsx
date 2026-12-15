@@ -339,7 +339,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
       {(s.group || filters.length > 0) && (
         <div className={"rb-row rb-chips" + (overview && !filters.length ? " result-mobile-group" : "")}>
           {s.group && (
-            <button className={"rb-chip" + (overview ? " result-mobile-group" : "")} aria-label="Remove grouping by model" onClick={() => change({ group: false })}>
+            <button className={"rb-chip" + (overview ? " result-mobile-group" : "")} aria-label="Grouped by model · Remove grouping" onClick={() => change({ group: false })}>
               Grouped by model <Mark k="close" size={14} />
             </button>
           )}

@@ -171,6 +171,8 @@ export function IndexTable({ s, c, change, runs }: Props) {
                 expanded = s.sel === r.run_id;
               const label = name(r) + " · " + r.quant + " · " + ref(r);
               const warnings = data.metrics.warnings;
+              const warningLabel = warnings == null ? "Warnings unknown" : warnings === 0 ? "No warnings"
+                : warnings + (warnings === 1 ? " warning" : " warnings");
               return (
                 <Fragment key={r.run_id}>
                   <tr data-run={r.run_id} data-open={expanded} className="result-line">
@@ -220,11 +222,10 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           <Tags data={data} summary />
                           <Link
                             className={warnings ? "rb-warning" : warnings == null ? "result-unknown" : "result-best"}
-                            aria-label={label + " · " + (warnings ?? "Unknown") + " warnings"}
+                            aria-label={warningLabel + " · " + label}
                             href={url + "#warnings"}
                           >
-                            {warnings == null ? "Warnings unknown" : warnings === 0 ? "✓ No warnings"
-                              : "⚠ " + warnings + (warnings === 1 ? " warning" : " warnings")}
+                            {warnings == null ? "" : warnings === 0 ? "✓ " : "⚠ "}{warningLabel}
                           </Link>
                         </div>
                       )}

@@ -127,7 +127,7 @@ export function RunCommand({
                 {f.hint ? <span className="font-normal text-muted"> ({f.hint})</span> : null}
               </label>
               {f.key === "engine" ? (
-                <select id={inputId} required value={values.engine} onChange={(e) => set("engine", e.target.value)} className="sort-select mt-1 w-full">
+                <select id={inputId} required data-missing={!values.engine.trim()} value={values.engine} onChange={(e) => set("engine", e.target.value)} className="sort-select mt-1 w-full">
                   <option value="">Choose an engine</option>
                   {ENGINES.map((e) => <option key={e} value={e}>{e}</option>)}
                 </select>
@@ -135,6 +135,7 @@ export function RunCommand({
                 <input
                   id={inputId}
                   required={!f.optional}
+                  data-missing={!f.optional && !values[f.key].trim()}
                   value={values[f.key]}
                   onChange={(e) => set(f.key, e.target.value)}
                   placeholder={f.placeholder}

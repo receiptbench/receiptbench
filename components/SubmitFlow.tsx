@@ -56,7 +56,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
     if (!focusProblem.current || !builder.current) return;
     focusProblem.current = false;
     const field = builder.current.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-      builder.current.querySelector<HTMLElement>(":required:invalid");
+      builder.current.querySelector<HTMLElement>('[data-missing="true"]');
     field?.focus({ preventScroll: true });
     field?.scrollIntoView({ block: "center" });
   }, [mode, showFlags]);
