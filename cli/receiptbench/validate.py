@@ -347,6 +347,13 @@ def _check_tool_eval(add, members, metrics, model):
         add(label, ok, "signed summary differs from report score" if not ok else "")
 
 
+def _custom_inventory(hardware):
+    names = hardware.get("gpus")
+    if not isinstance(names, list) or not names or not all(_text(name).strip() for name in names):
+        return None
+    return sorted(" ".join(name.lower().split()) for name in names)
+
+
 def compare(original, rerun):
     rep = Report()
     users = [_text(r.get("submitter")).strip().lower() for r in (original, rerun)]
@@ -356,7 +363,13 @@ def compare(original, rerun):
             "both runs need distinct Hugging Face usernames")
     rep.add("integrity", "Verifier key differs from the submitter key", all(signers) and signers[0] != signers[1])
     rep.add("integrity", "Same model revision", original.get("model_revision") == rerun.get("model_revision"))
-    rep.add("integrity", "Same hardware class", original.get("hardware", {}).get("hardware_class") == rerun.get("hardware", {}).get("hardware_class"))
+    left, right = (_dict(row.get("hardware")) for row in (original, rerun))
+    hw_class = left.get("hardware_class")
+    rep.add("integrity", "Same hardware class", hw_class in HARDWARE_CLASSES and hw_class == right.get("hardware_class"))
+    if hw_class == right.get("hardware_class") == "custom":
+        inventory = _custom_inventory(left)
+        rep.add("integrity", "Same custom GPU inventory", inventory is not None and inventory == _custom_inventory(right),
+                "custom rigs require the same recorded GPU models and counts")
     a, b = (_dict(r.get("metrics")) for r in (original, rerun))
 
     def measured(key):

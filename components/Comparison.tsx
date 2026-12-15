@@ -29,7 +29,7 @@ import {
   publicReceiptPath,
   type View,
 } from "@/lib/board";
-import { engineFullLabel } from "@/lib/hardware";
+import { engineFullLabel, hardwareKey } from "@/lib/hardware";
 import { day } from "@/lib/format";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
@@ -263,7 +263,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const selected = rs.map((r) => outcomes(r, s));
   const all = rs.map((r) => totals(r, s));
   const matches = sharedPasses(selected);
-  const mixed = new Set(rs.map(rig)).size > 1;
+  const mixed = new Set(rs.map(hardwareKey)).size > 1;
   const indexes = rs.map(r => provisionalIndex(r, s.indexVersion));
   const indexTotal = numberRow(
     label({ ...s, m: "index" }),
@@ -709,7 +709,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               onClick={() => {
                 const left = a ?? runs[0];
                 const right =
-                  runs.find((r) => r !== left && rig(r) === rig(left)) ?? runs.find((r) => r !== left)!;
+                  runs.find((r) => r !== left && hardwareKey(r) === hardwareKey(left)) ?? runs.find((r) => r !== left)!;
                 update([left.run_id, right.run_id]);
               }}
             >

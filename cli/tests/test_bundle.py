@@ -297,6 +297,19 @@ class BundleTests(unittest.TestCase):
         rep = compare(a, d)
         self.assertTrue(rep.ok("integrity") and rep.ok("rank"))
 
+    def test_custom_verification_compares_complete_gpu_lists(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        a["hardware"] = {"hardware_class": "custom", "gpus": ["RTX 4090", "RTX 5090"]}
+        b["hardware"] = {"hardware_class": "custom", "gpus": ["rtx 5090", " RTX  4090 "]}
+        self.assertEqual(compare(a, b).level, "valid")
+        for gpus in ([], None, ["RTX 5090"] * 2, ["RTX 4090"], [None]):
+            b["hardware"]["gpus"] = gpus
+            self.assertEqual(compare(a, b).level, "rejected")
+        a["hardware"].pop("gpus")
+        b["hardware"].pop("gpus")
+        self.assertEqual(compare(a, b).level, "rejected")
+
     def test_dataset_rules(self):
         rows = [
             {"run_id": "1", "submitter": "alice", "cert_level": "verified", "verifications": [{"verifier": "alice", "result": "pass"}]},

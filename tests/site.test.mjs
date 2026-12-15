@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
+import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
+import { reference, range } from "../lib/stats.ts";
 import { compareHref, receiptCompareHref, viewHref } from "../lib/board.ts";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
@@ -876,6 +878,23 @@ test("v0.5 leaves insufficient evidence unranked and preserves exact ties and ha
     edit(invalid);
     assert.equal(provisionalIndex(invalid), null);
   }
+});
+
+test("custom GPU inventories distinguish mixed and unknown hardware across labels, ranks and medians", () => {
+  const custom = (id, gpus) => ({ ...indexRun(id), hardware: { hardware_class: "custom", gpus } });
+  const mixed = custom(1, ["NVIDIA RTX 5090", "NVIDIA RTX 4090"]);
+  const same = custom(2, [" NVIDIA RTX 4090 ", "nvidia rtx 5090"]);
+  const pair = custom(3, ["NVIDIA RTX 5090", "NVIDIA RTX 5090"]);
+  const unknown = custom(4, []);
+  assert.equal(hardwareLabel("custom", mixed.hardware.gpus), "RTX 5090 + RTX 4090");
+  assert.equal(hardwareLabel("custom", pair.hardware.gpus), "2x RTX 5090");
+  assert.equal(hardwareKey(mixed), hardwareKey(same));
+  assert.notEqual(hardwareKey(unknown), hardwareKey(custom(5)));
+  const runs = [mixed, same, pair, unknown];
+  assert.equal(board(runs, defaults).rank(mixed), null);
+  assert.equal(board(runs, { ...defaults, ids: mixed.run_id }).rankCount, 2);
+  assert.equal(reference(mixed, runs, "c1_draftable_toks").value, null);
+  assert.equal(range(pair, runs, "c1_draftable_toks"), null);
 });
 
 test("Index filtering preserves rig rank and ties, and the chart, overview and exports share that pool", () => {

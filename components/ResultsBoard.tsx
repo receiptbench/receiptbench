@@ -21,7 +21,7 @@ import {
   type Result,
   type View,
 } from "@/lib/board";
-import { hardwareLabel } from "@/lib/hardware";
+import { hardwareKey, hardwareLabel } from "@/lib/hardware";
 import type { Run } from "@/lib/types";
 import {
   chips,
@@ -412,9 +412,9 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           </button>
         </p>
       )}
-      {new Set(pool.map((r) => r.hardware.hardware_class)).size > 1 && (
+      {new Set(pool.map(hardwareKey)).size > 1 && (
         <p className="rb-small">
-          Mixed hardware · exploratory results. Pick a hardware class for a closer comparison.
+          Mixed or unknown hardware · exploratory results. Compare receipts with matching setups.
         </p>
       )}
       <div role="status" className="sr-only">

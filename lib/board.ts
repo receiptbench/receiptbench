@@ -1,5 +1,5 @@
 import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
-import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
+import { HARDWARE, engineLabel, hardwareKey, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { validRunId } from "./rowcheck.ts";
@@ -493,9 +493,9 @@ export function board(runs: Run[], s: View) {
     );
   const missing = pool.filter((r) => score(r) == null);
   // A filtered Index view should never promote the only visible run to first.
-  const classes = new Set(pool.map(r => r.hardware.hardware_class));
+  const classes = new Set(pool.map(hardwareKey));
   const peers = s.m === "index"
-    ? runs.filter(r => classes.size === 1 && classes.has(r.hardware.hardware_class))
+    ? runs.filter(r => classes.size === 1 && classes.has(hardwareKey(r)))
     : pool;
   const rankScores = peers === pool ? scores : new Map(peers.map(r => [r, scores.has(r) ? score(r) : provisionalIndex(r, s.indexVersion)?.total ?? null]));
   const ranked = peers === pool ? measured : peers.filter(r => rankScores.get(r) != null)

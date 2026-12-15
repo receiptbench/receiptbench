@@ -1,4 +1,4 @@
-import type { HardwareClass } from "./types";
+import type { HardwareClass, Run } from "./types";
 
 export const HARDWARE: Record<HardwareClass, { label: string; family: Family }> = {
   "spark-1x": { label: "1x DGX Spark", family: "spark" },
@@ -60,10 +60,24 @@ export const ENGINES: Record<string, string> = {
   other: "Other",
 };
 
+/** Unknown custom hardware cannot establish a same-rig comparison. */
+export function hardwareKey({ hardware, run_id }: Pick<Run, "hardware" | "run_id">) {
+  if (hardware.hardware_class !== "custom") return hardware.hardware_class;
+  const inventory = hardware.gpus?.map(g => g.trim().replace(/\s+/g, " ").toLowerCase()).sort();
+  return inventory?.length && inventory.every(Boolean)
+    ? "custom:" + JSON.stringify(inventory)
+    : "unknown:" + run_id;
+}
+
 export function hardwareLabel(c: string, gpus?: string[]) {
   if (c === "custom" && gpus?.length) {
-    const clean = gpus[0].replace(/^(?:NVIDIA GeForce |NVIDIA |AMD Radeon |AMD )/i, "").trim();
-    if (clean) return gpus.length > 1 ? `${gpus.length}x ${clean}` : clean;
+    const counts = new Map<string, number>();
+    for (const gpu of gpus) {
+      const clean = gpu.trim().replace(/^(?:NVIDIA GeForce |NVIDIA |AMD Radeon |AMD )/i, "").trim();
+      if (!clean) return HARDWARE.custom.label;
+      counts.set(clean, (counts.get(clean) ?? 0) + 1);
+    }
+    return [...counts].map(([name, count]) => count > 1 ? count + "x " + name : name).join(" + ");
   }
   return HARDWARE[c as HardwareClass]?.label ?? c;
 }

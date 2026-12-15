@@ -11,7 +11,7 @@ import {
   type Result,
   type View,
 } from "@/lib/board";
-import { engineLabel } from "@/lib/hardware";
+import { engineLabel, hardwareKey } from "@/lib/hardware";
 import { highlights, peer, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
 import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
@@ -76,9 +76,9 @@ export function IndexTools({ s, change, runs }: Props) {
 }
 
 export function IndexTable({ s, c, change, runs }: Props) {
-  const hw = c.rows[0].hardware.hardware_class;
-  const mixed = c.rows.some((r) => r.hardware.hardware_class !== hw);
-  const summarize = highlights(mixed ? [] : runs.filter((r) => r.hardware.hardware_class === hw).map(peer), s);
+  const hw = hardwareKey(c.rows[0]);
+  const mixed = c.rows.some((r) => hardwareKey(r) !== hw);
+  const summarize = highlights(mixed ? [] : runs.filter((r) => hardwareKey(r) === hw).map(peer), s);
   const columns: [Metric, string, string, number, number?][] = [
     ["rank", "ReceiptIndex", "out of " + INDEX_MAX, 2, INDEX_MAX],
     ["correct", "Correct", "of 109 tasks", 0, 109],
@@ -221,7 +221,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           {s.group ? r.quant : name(r)}
                           <small>
                             {!s.group && r.quant + " · "}
-                            {mixed && rig(r) + " · "}
+                            {(mixed || r.hardware.hardware_class === "custom") && rig(r) + " · "}
                             {engineLabel(engineId(r))} · @{r.submitter}
                             {c.variant(r) !== r.quant && " · rev " + r.model_revision.slice(0, 8)}
                           </small>

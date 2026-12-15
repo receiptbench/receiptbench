@@ -22,7 +22,7 @@ import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
 import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
-import { engineFullLabel, hardwareLabel } from "@/lib/hardware";
+import { engineFullLabel, hardwareKey, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
@@ -34,7 +34,7 @@ export const revalidate = 60;
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const run = await getRun((await params).id);
   if (!run) return { title: "Run not found", robots: { index: false } };
-  const title = modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class);
+  const title = modelName(run) + " on " + hardwareLabel(run.hardware.hardware_class, run.hardware.gpus);
   if (run.example || !isRanked(run.cert_level)) return { title, robots: { index: false, follow: true } };
   const url = "/run/" + encodeURIComponent(run.run_id);
   const description = "Benchmark by @" + run.submitter + " · " + run.quant + ". See speed, tool results and signed evidence.";
@@ -156,7 +156,8 @@ async function RunDetails({run}: {run: Run}) {
   const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
   // Use the leaderboard's exact ranks in this hardware class, independent of a visitor's filters.
 
-  const cohort = pool.filter(r => r.hardware.hardware_class === hw.hardware_class);
+  const key = hardwareKey(run);
+  const cohort = pool.filter(r => hardwareKey(r) === key);
   // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
@@ -164,7 +165,7 @@ async function RunDetails({run}: {run: Run}) {
     const overallPool = pool
       .filter((r) => overallScore(r, tilt, pool) !== null)
       .sort((a, b) => overallScore(b, tilt, pool)! - overallScore(a, tilt, pool)!);
-    const rig = overallPool.filter((r) => r.hardware.hardware_class === hw.hardware_class);
+    const rig = overallPool.filter((r) => hardwareKey(r) === key);
     const rankOf = (rows: Run[]) => {
       const idx = rows.findIndex((r) => r.run_id === run.run_id);
       if (idx < 0) return undefined;
@@ -506,7 +507,7 @@ async function RunDetails({run}: {run: Run}) {
     <article className="rb-detail space-y-4">
       <Suspense fallback={<Link href="/">← Leaderboard</Link>}>
         <ReceiptNav r={run} options={Object.fromEntries(pool.map(r=>[r.run_id,
-          name(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
+          name(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
       </Suspense>
 
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
@@ -536,7 +537,7 @@ async function RunDetails({run}: {run: Run}) {
                 </span>
               </>
             ) : null}{" "}
-            · {hardwareLabel(hw.hardware_class)} · {run.quant} · {day(run.submitted_at)}
+            · {hardwareLabel(hw.hardware_class, hw.gpus)} · {run.quant} · {day(run.submitted_at)}
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
             <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
@@ -574,7 +575,7 @@ async function RunDetails({run}: {run: Run}) {
               <span>{engineFullLabel(sw.engine,sw.engine_version)} · {hw.parallelism || "Parallelism unknown"} · {run.quant}</span>
               <span>{independent.length ? independentPasses+" of "+independent.length+" independent checks matched" : "No independent reruns"} · <a href="#evidence" className="prose-link">See evidence</a></span>
             </div>}
-            legacy={<Suspense fallback={null}><LegacyIndex run={run} hardware={hardwareLabel(hw.hardware_class)} onFrontier={onFrontier}
+            legacy={<Suspense fallback={null}><LegacyIndex run={run} hardware={hardwareLabel(hw.hardware_class, hw.gpus)} onFrontier={onFrontier}
               scores={{ balanced: scoreForPreset("balanced"), speed: scoreForPreset("speed"), quality: scoreForPreset("quality") }} /></Suspense>}
           />
         </Suspense>
