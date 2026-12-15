@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
+import { livePins, outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
 import { ReceiptVersion } from "./RunProofTabs";
 import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
@@ -48,10 +48,11 @@ const hash = () => location.hash.slice(1);
 const empty = () => "";
 
 export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }) {
-  useActiveView(isRanked(r.cert_level) ? "/run/" + r.run_id : null);
   const params = useSearchParams(),
     router = useRouter();
   const s = parseView(new URLSearchParams(params), [r]);
+  s.pins = livePins(s.pins, Object.keys(options)).join(",");
+  useActiveView(isRanked(r.cert_level) ? "/run/" + r.run_id : null, query(s));
   const section = useSyncExternalStore(subscribe, hash, empty);
   const safeSection =
     /^(overview|evidence|setup|warnings|tasks(-(all|failed|passed|partial|late|ungraded|missed|warnings))?)$/.test(
@@ -63,7 +64,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
   return (
     <nav className="rb rb-row spread" aria-label="Receipt navigation">
       <span>
-        <Link className="rb-link" href={params.size ? "/?" + query({ ...s, sel: r.run_id }) : "/"}>
+        <Link className="rb-link" href={"/?" + query({ ...s, sel: r.run_id })}>
           ← Leaderboard
         </Link>{" "}
         / Receipt {ref(r)}

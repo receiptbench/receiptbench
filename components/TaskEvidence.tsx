@@ -6,6 +6,7 @@ import {
   receiptCompareHref,
   deadline,
   display,
+  livePins,
   name,
   outcomes,
   parseView,
@@ -39,10 +40,10 @@ type LegacyIndexProps = {
 
 export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexProps) {
   const view = useSearchParams();
-  const selected = view.get("m") ?? view.get("tilt");
+  const s = parseView(new URLSearchParams(view), [run]);
+  const selected = s.m;
   const tilt = parseTilt(selected);
   const choose = (m: RankTilt) => {
-    const s = parseView(new URLSearchParams(view), [run]);
     window.history.replaceState(null, "", "?" + query({ ...s, m, sort: "rank", reverse: false }) + location.hash);
   };
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
@@ -293,9 +294,10 @@ export function SetupCheck() {
     </div>
   );
 }
-export function ReceiptCompare({ r }: { r: Run }) {
+export function ReceiptCompare({ r, available }: { r: Run; available: string[] }) {
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
+  s.pins = livePins(s.pins, available).join(",");
   return (
     <Link className="btn-secondary" href={receiptCompareHref(r.run_id, s)}>
       Compare

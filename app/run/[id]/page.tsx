@@ -561,7 +561,7 @@ async function RunDetails({run}: {run: Run}) {
           ) : (
             <a className="btn-secondary" href={ranked ? "#evidence" : "#proof-h"}>Evidence</a>
           )}
-          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} /></Suspense>}
+          {ranked && <Suspense fallback={null}><ReceiptCompare r={run} available={pool.map(r => r.run_id)} /></Suspense>}
         </div>
       </header>
 

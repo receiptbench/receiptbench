@@ -227,11 +227,11 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
     ? "grade" : choice("base", ["points", "passes", "grade"]);
   s.corpus = choice("corpus", ["both", "draftable", "adversarial"]);
   s.set = choice("set", ["all", "core", "hard"]);
-  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
   s.cert = choice("cert", ["valid", "verified", "reference"]);
   for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
     s[k] = p.get(k) === "1";
   if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
+  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
   const hardware = p.get("hw") || p.get("rig") || p.get("family");
   const preferSpark = !hardware && !legacy && runs.some((r) =>
     r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r, s.indexVersion) : r.evidence?.no_think),
@@ -242,6 +242,10 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
+}
+
+export function livePins(pins: string, available: readonly string[]) {
+  return [...new Set(pins.split(","))].filter(id => id && available.includes(id)).slice(0, 3);
 }
 
 export function query(s: View) {
@@ -513,10 +517,8 @@ export function board(runs: Run[], s: View) {
   const ordered = all.slice();
   const selected = all.find((r) => r.run_id === s.sel);
   const pick = selected ?? all[0];
-  const pins = [...new Set(s.pins.split(","))]
-    .map((id) => runs.find((r) => r.run_id === id))
-    .filter((r): r is Run => !!r)
-    .slice(0, 3);
+  const pins = livePins(s.pins, runs.map(r => r.run_id))
+    .map(id => runs.find(r => r.run_id === id)!);
   const sortVal = (r: Run) => {
     switch (s.sort) {
       case "rank": return score(r);

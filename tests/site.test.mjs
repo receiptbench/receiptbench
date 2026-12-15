@@ -7,7 +7,7 @@ import { board, defaults, display, label, matchesSearch, methodHref, modelFamily
 import { highlights, peer } from "../lib/highlights.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
 import { reference, range } from "../lib/stats.ts";
-import { compareHref, receiptCompareHref, viewHref } from "../lib/board.ts";
+import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
@@ -704,6 +704,9 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
 
 test("explicit workload links take priority over legacy timing shortcuts", () => {
   const read = (q) => parseView(new URLSearchParams(q), []);
+  const implied = read("set=hard&order=solo");
+  assert.equal(implied.m, "timed");
+  assert.deepEqual(read(query(implied)), implied);
   for (const limit of [0, 10, 30, 5.25]) {
     const s = read("hw=spark-2x&limit=" + limit);
     assert.equal(s.m, "timed");
@@ -856,6 +859,19 @@ test("compare and receipt navigation retain formula, columns and their order, in
   const header = params(viewHref("/", "/compare", new URLSearchParams(query(resolved))));
   assert.equal(header.get("hw"), "spark-2x");
   assert.equal(header.get("indexVersion"), "0.4");
+});
+
+test("removed picks never replace live comparisons, even outside the filter", () => {
+  const runs = [1, 2, 3, 4].map(i => indexRun(i));
+  const s = { ...defaults, pins: "test-gone,test-3,test-3,test-1,test-2,test-4", q: "missing" };
+  const pins = livePins(s.pins, runs.map(r => r.run_id));
+  assert.deepEqual(pins, ["test-3", "test-1", "test-2"]);
+  assert.deepEqual(board(runs, s).pins.map(r => r.run_id), pins);
+  s.pins = pins.join(",");
+  const href = viewHref("/run/test-1", "/compare", new URLSearchParams(query(s)));
+  assert.equal(href, compareHref(board(runs, s).pins, s));
+  assert.equal(parseView(new URLSearchParams("sort=overall"), runs).m, "balanced");
+  assert.equal(parseView(new URLSearchParams("sort=c1&tilt=speed"), runs).m, "c1");
 });
 
 test("v0.5 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {

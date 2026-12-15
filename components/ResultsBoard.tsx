@@ -218,11 +218,12 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), runs);
   if (s.m === "index" && s.table) s.set = "all";
-  // Hardware and grouping defaults depend on the loaded, eligible receipts.
-  useActiveView("/", query(s));
   const [undo, setUndo] = useState<View | null>(null);
   const c = board(runs, s),
     { pool, measured, excluded, pick, pins } = c;
+  // Old links can include removed receipts. Use the same picks everywhere.
+  s.pins = pins.map(r => r.run_id).join(",");
+  useActiveView("/", query(s));
   const unmeasured = c.rows.length - c.chartRows.length;
   const intro = useRef<HTMLHeadingElement>(null);
   const pending = useRef(false);
