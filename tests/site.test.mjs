@@ -1000,6 +1000,18 @@ test("Board color thresholds count full passes, never partial credit or missing 
   assert.equal(summarize().index, null);
 });
 
+test("sorting by chat speed includes measured runs without promoting them to ranked", () => {
+  const a = indexRun(1), b = indexRun(2, 12), fast = timedRun(3), missing = timedRun(4);
+  fast.metrics.c1_draftable_toks = 140;
+  delete missing.metrics.c1_draftable_toks;
+  const runs = [fast, missing, b, a];
+  const s = { ...defaults, sort: "solo" };
+  assert.deepEqual(board(runs, s).rows, [fast, a, b, missing]);
+  assert.deepEqual(board(runs, s).rows.map(board(runs, s).rank), [null, 1, 2, null]);
+  assert.deepEqual(board(runs, { ...s, reverse: true }).rows, [a, b, fast, missing]);
+  assert.deepEqual(board(runs, defaults).rows, [a, b, fast, missing]);
+});
+
 test("Overview sort links round trip, order waits low first and keep absent replay last", () => {
   const a = indexRun(1), b = indexRun(2), c = indexRun(3);
   a.metrics.replay_32k_ttft_ms = 100;

@@ -531,7 +531,9 @@ export function board(runs: Run[], s: View) {
   };
   if (s.reverse || s.sort !== "rank")
     ordered.sort((a, b) => {
-      if ((score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
+      // An unscored Index row can still have the fastest measured chat.
+      // Workload charts continue to put runs missing their workload last.
+      if (s.m !== "index" && (score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
       const x = sortVal(a),
         y = sortVal(b);
       if (x == null || y == null) return Number(x == null) - Number(y == null);
