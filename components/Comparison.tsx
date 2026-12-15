@@ -12,6 +12,7 @@ import {
   low,
   modelFamily,
   name,
+  runTitle,
   outcomes,
   paired,
   parseView,
@@ -169,7 +170,7 @@ function ResultsGroup({
                           <Mark k="warn" size={15} />
                           <Link
                             className="rb-warning-link"
-                            aria-label={"Review warnings for " + column(i) + " · " + name(r)}
+                            aria-label={"Review warnings for " + column(i) + " · " + runTitle(r)}
                             href={detail(r, s) + "#warnings"}
                           >
                             Review
@@ -260,7 +261,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     changedSlot.current = slot;
     update(ids.map((current, i) => (i === slot ? id : current === id ? ids[slot] : current)));
   };
-  const identify = (r: Run) => column(rs.indexOf(r)) + " · " + name(r);
+  const identify = (r: Run) => column(rs.indexOf(r)) + " · " + runTitle(r);
   const outside = rs.filter((r) => reasons(r, s).length);
   const parity = fields.filter(([, get]) => get === inventory || rs.some(get));
   const unknown = parity.filter(([, get]) => rs.some((r) => !get(r))).map(([k]) => k.toLowerCase());
@@ -692,7 +693,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               >
                 <span>
                   <strong>
-                    Run {column(i)} · {r ? name(r) : i === 2 ? "Add a third run" : "Choose a run"}
+                    Run {column(i)} · {r ? runTitle(r) : i === 2 ? "Add a third run" : "Choose a run"}
                   </strong>
                   <small>
                     {r
@@ -847,10 +848,10 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                           <span>
                             <span className="sr-only">Change run </span>
                             <b>{column(i)}</b>
-                            <span className="rb-full-name">{name(r)}</span>
+                            <span className="rb-full-name">{runTitle(r)}</span>
                             <span className="rb-short-name">{
                               rs.some(other => modelFamily(other) === modelFamily(r) && name(other) !== name(r))
-                                ? name(r) : modelFamily(r)
+                                ? runTitle(r) : runTitle(r, modelFamily(r))
                             }</span>
                             <Mark k="down" size={15} />
                           </span>

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
+import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, modelRelease, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
 import { markdownCell, markdownReceipt, postText } from "../lib/share.ts";
@@ -1424,6 +1424,35 @@ test("By model is optional and keeps every setup, selection and pin in its model
   assert.equal(board(runs, { ...s, group: false }).pick, other);
   assert.equal(board(runs, { ...s, model: "Unknown" }).pick, undefined);
   assert.equal(board(runs, { ...s, model: "GLM" }).hasSelection, false);
+});
+
+test("release labels distinguish DeepSeek runs without changing groups, search, ranks or revision hints", () => {
+  const a = { ...timedRun(1), model_repo: "org/DeepSeek-V4.1-Flash-1017-EXL3-2.8bpw" };
+  const b = { ...timedRun(2, 12), model_repo: "org/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw" };
+  assert.equal(runTitle(a), "DeepSeek-V4.1 Flash 1017");
+  assert.equal(runTitle(b), "DeepSeek-V4.1 Flash 1214");
+  assert.equal(runTitle(b, modelFamily(b)), "DeepSeek 1214");
+  assert.ok(matchesSearch(b, "deepseek 1214") && !matchesSearch(a, "1214"));
+  const view = { ...defaults, m: "timed", group: true };
+  const grouped = board([b, a], view);
+  assert.deepEqual(grouped.sections.map(g => [g.title, g.items]), [["DeepSeek-V4.1 Flash", [a, b]]]);
+  assert.deepEqual(grouped.rows.map(grouped.rank), [1, 2]);
+  assert.match(grouped.variant(a), /^rev /);
+});
+
+test("only explicit model release tags appear, never codes from an owner, quant, revision or another model", () => {
+  const run = { ...timedRun(1), model_revision: "1214" + "a".repeat(36) };
+  const tagged = repo => modelRelease({ ...run, model_repo: repo });
+  assert.equal(tagged("org/DeepSeek-R1-0528"), "0528");
+  assert.equal(tagged("org/deepseek_v4.1_flash_1017_exl3"), "1017");
+  for (const model_repo of [
+    "owner-1214/DeepSeek-V4.1-Flash-EXL3-3.0bpw", "org/DeepSeek-V4.1-Flash-EXL3-1214",
+    "org/DeepSeek-V4.1-Flash-12145", "org/DeepSeek-V4.1-Flash-1017x", "org/other-1024",
+    "org/DeepSeek-V4.1-Flash-0230", "org/DeepSeek-V4.1-Flash-1301", "org/DeepSeek-R1-0000",
+  ]) {
+    assert.equal(tagged(model_repo), "", model_repo);
+    assert.equal(runTitle({ ...run, model_repo }), name({ ...run, model_repo }));
+  }
 });
 
 test("model sections collect interleaved recipes without merging different versions or renumbering ranks", () => {

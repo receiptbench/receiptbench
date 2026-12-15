@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { matchesModel, matchesSearch, name, ref, rig } from "@/lib/board";
+import { matchesModel, matchesSearch, name, ref, rig, runTitle } from "@/lib/board";
 import { day, shortSha } from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, ModelFilter } from "./BoardControls";
@@ -95,7 +95,7 @@ export function RunPicker({
                 <span>
                   <strong>
                     {r.example && "Example · "}
-                    {name(r)}
+                    {runTitle(r)}
                   </strong>
                   <span className="rb-choice-info">
                     <span>{r.quant}</span>

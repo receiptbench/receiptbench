@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { name, ref, rig } from "@/lib/board";
+import { ref, rig, runTitle } from "@/lib/board";
 import { engineFullLabel } from "@/lib/hardware";
 import { localFields, localRun, setupText } from "@/lib/local-run";
 import { CLI_VERSION } from "@/lib/site";
@@ -37,7 +37,7 @@ export function LocalRun({ run }: { run: Run }) {
         <span className="local-tag"><Icon name="terminal" size={16} /> No upload</span>
       </div>
       <div>
-        <strong>{name(run)}{changed && " · Original setup"}</strong>
+        <strong>{runTitle(run)}{changed && " · Original setup"}</strong>
         <p className="rb-small">{server.filter(Boolean).join(" · ")}</p>
       </div>
       {run.example ? (

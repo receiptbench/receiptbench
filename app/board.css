@@ -397,6 +397,11 @@ button.rb-link {
 .rb-run-name small {
   font-size: 12px;
 }
+.rb-bar .rb-run-label {
+  font-variant-numeric: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .rb-run-identity > svg,
 [aria-pressed="true"] .rb-run-identity {
   color: var(--rb-accent);
@@ -459,9 +464,6 @@ button.rb-link {
   .rb-bar .rb-run-identity {
     grid-column: 1;
     gap: 6px;
-  }
-  .rb-bar .rb-run-label {
-    white-space: normal;
   }
   .rb-bar-value {
     grid-column: 2;

@@ -124,6 +124,23 @@ export const isCyberFrost = (r: Run) =>
   modelBaseFamily(r.model_repo)?.baseModel === "Qwen/Qwen4-35B-A3B";
 export const name = (r: Run) =>
   isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
+// DeepSeek uses MMDD release tags before the quantization suffix. Only use the
+// declared repo name, never a commit, server alias or the day a run was submitted.
+export function modelRelease(r: Run) {
+  const repo = r.model_repo.split("/").pop() ?? "";
+  const tag = /^DeepSeek[-_][VR]\d+(?:\.\d+)*(?:[-_](?:Flash|Pro))?[-_](\d{2})(\d{2})(?=[-_]|$)/i.exec(repo);
+  if (!tag) return "";
+  const days = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const day = Number(tag[2]);
+  return day > 0 && day <= days[Number(tag[1])] ? tag[1] + tag[2] : "";
+}
+
+// Display only. Keep name() stable for grouping, recipe matching and sorting.
+export function runTitle(r: Run, title = name(r)) {
+  const release = modelRelease(r);
+  return release ? title + " " + release : title;
+}
+
 // Browsing spans versions. Ranking, grouping and fidelity still use the exact tested model.
 export function modelFamily(r: Run) {
   const title = name(r);

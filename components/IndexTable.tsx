@@ -2,9 +2,11 @@ import Link from "next/link";
 import { Fragment, useState } from "react";
 import {
   engineId,
+  modelRelease,
   name,
   ref,
   rig,
+  runTitle,
   type Result,
   type View,
 } from "@/lib/board";
@@ -242,7 +244,8 @@ export function IndexTable({ s, c, change, runs }: Props) {
                 url = detail(r, s),
                 pinned = c.pins.includes(r),
                 expanded = s.sel === r.run_id;
-              const label = name(r) + " · " + r.quant + " · " + ref(r);
+              const release = modelRelease(r);
+              const label = runTitle(r) + " · " + r.quant + " · " + ref(r);
               const warnings = data.metrics.warnings;
               const warningLabel = warnings == null ? "Warnings unknown" : warnings === 0 ? "No warnings"
                 : warnings + (warnings === 1 ? " warning" : " warnings");
@@ -280,6 +283,11 @@ export function IndexTable({ s, c, change, runs }: Props) {
                         <span>
                           {r.example && "Example · "}
                           {s.group ? r.quant : name(r)}
+                          {release && (
+                            <span className="result-release" title={"Model release from " + r.model_repo}>
+                              <span className="sr-only"> Release </span>{release}
+                            </span>
+                          )}
                           <small>
                             {!s.group && r.quant + " · "}
                             {(mixed || r.hardware.hardware_class === "custom") && rig(r) + " · "}
