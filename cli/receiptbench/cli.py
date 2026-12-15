@@ -14,7 +14,7 @@ from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
 from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
 from .util import sha256_bytes
-from .validate import check_dataset_rows, compare, validate_members
+from .validate import Report, check_dataset_rows, compare, validate_members
 
 DATASET = hub.PROD
 
@@ -701,14 +701,26 @@ def _print_report(rep, as_json=False):
     print(f"level: {rep.level}")
 
 
-def cmd_validate(args):
+def _input_failure(label, error, as_json):
+    rep = Report()
+    rep.add("integrity", label, False, str(error))
+    _print_report(rep, as_json)
+    sys.exit(1)
+
+
+def _read_bundle(path, as_json=False):
     try:
-        members = bundle.read(args.bundle)
+        return bundle.read(path)
     except Exception as e:
-        print(f"  FAIL  [integrity] Bundle readable  ({e})")
-        print("level: rejected")
-        sys.exit(1)
-    keys = set(Path(args.keys).read_text().split()) if args.keys else None
+        _input_failure("Bundle readable", e, as_json)
+
+
+def cmd_validate(args):
+    members = _read_bundle(args.bundle, args.json)
+    try:
+        keys = set(Path(args.keys).read_text(encoding="utf-8").split()) if args.keys else None
+    except (OSError, UnicodeError) as e:
+        _input_failure("Signer registry readable", e, args.json)
     rep, _ = validate_members(members, keys)
     _print_report(rep, args.json)
     if rep.level == "rejected":
@@ -719,10 +731,11 @@ def cmd_validate(args):
 
 def cmd_verify(args):
     loaded = []
-    for b in (args.original, args.rerun):
-        rep, result = validate_members(bundle.read(b))
-        if result is None or not rep.ok("integrity"):
-            _print_report(rep)
+    for label, path in (("Original", args.original), ("Rerun", args.rerun)):
+        rep, result = validate_members(_read_bundle(path, args.json))
+        if result is None or rep.level != "valid":
+            rep.add("rank", f"{label} is Harness-valid", False, "verification requires two Certified runs")
+            _print_report(rep, args.json)
             sys.exit(1)
         loaded.append(result)
     rep = compare(*loaded)
@@ -731,7 +744,18 @@ def cmd_verify(args):
 
 
 def cmd_check_dataset(args):
-    rows = [json.loads(line) for line in Path(args.jsonl).read_text().splitlines() if line.strip()]
+    rows = []
+    try:
+        with Path(args.jsonl).open(encoding="utf-8-sig") as source:
+            for number, line in enumerate(source, 1):
+                if not line.strip():
+                    continue
+                try:
+                    rows.append(json.loads(line))
+                except (ValueError, RecursionError) as e:
+                    sys.exit(f"{args.jsonl} line {number}: invalid JSON ({e})")
+    except (OSError, UnicodeError) as e:
+        sys.exit(f"Cannot read {args.jsonl}: {e}")
     problems = check_dataset_rows(rows)
     for p in problems:
         print(f"  FAIL  {p}")
@@ -796,7 +820,7 @@ def print_target(dataset):
 
 
 def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
-    members = bundle.read(path)
+    members = _read_bundle(path)
     rep, result = validate_members(members)
     if rep.level == "rejected":
         _print_report(rep)
@@ -811,7 +835,8 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
             f"The bundle failed Certified rank checks (level: {rep.level}), so the ReceiptBench bot would reject it. "
             "Fix the failed checks above and re-run. Nothing was uploaded."
         )
-    claimed = (result.get("submitter") or "").strip()
+    claimed = result.get("submitter")
+    claimed = claimed.strip() if isinstance(claimed, str) else ""
     if not claimed:
         sys.exit("This signed receipt has no Hugging Face username. Re-run with --submitter set to your Hugging Face username. Nothing was uploaded.")
     try:

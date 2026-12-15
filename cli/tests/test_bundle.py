@@ -3,11 +3,12 @@ import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from receiptbench import bundle
+from receiptbench import bundle, cli
 from receiptbench.fixture import tool_eval_fixture
 from receiptbench.metrics import summarize, parse_csv
 from receiptbench.pins import HARNESSES, HARNESS_VERSION, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
@@ -291,6 +292,57 @@ class BundleTests(unittest.TestCase):
         problems = check_dataset_rows(rows)
         self.assertEqual(len(problems), 2)
         self.assertTrue(all(p.startswith("1:") for p in problems))
+
+    def test_verify_requires_two_harness_valid_inputs_even_with_distinct_signers(self):
+        original, rerun = self.tmp / "orig.rbz", self.tmp / "rerun.rbz"
+        other = Ed25519PrivateKey.generate()
+        make_bundle(original, self.key)
+        for changes in ({"quick": True}, {"dry_run": True, "metrics": {}}, {"window_s": 15}, {}):
+            make_bundle(rerun, other, submitter="bob", **changes)
+            for left, right in ((original, rerun), (rerun, original)):
+                with self.subTest(changes=changes, first=left), redirect_stdout(io.StringIO()) as out:
+                    with self.assertRaises(SystemExit) as ctx:
+                        cli.main(["verify", str(left), str(right), "--json"])
+                    self.assertEqual(ctx.exception.code, int(bool(changes)))
+                    self.assertEqual(json.loads(out.getvalue())["level"], "submitted" if changes else "valid")
+
+    def test_compare_missing_measurements_and_identity_never_pass(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        for field in ("submitter", "signer_key_id"):
+            self.assertEqual(compare(a, {**b, field: None}).level, "rejected")
+        for key in ("ttft_ms_p50", "c4_agg_toks", "quality_score"):
+            for missing in (a, b):
+                original = missing["metrics"].pop(key)
+                self.assertFalse(compare(a, b).ok("rank"))
+                missing["metrics"][key] = original
+        a["metrics"]["ttft_ms_p50"] = 0
+        self.assertFalse(compare(a, b).ok("rank"))
+        b["metrics"]["ttft_ms_p50"] = 0
+        self.assertEqual(compare(a, b).level, "valid")
+
+    def test_unreadable_bundle_is_a_structured_failure(self):
+        missing = str(self.tmp / "missing.rbz")
+        for argv in (["validate", missing], ["verify", missing, missing]):
+            with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ctx:
+                cli.main([*argv, "--json"])
+            self.assertEqual(ctx.exception.code, 1)
+            report = json.loads(out.getvalue())
+            self.assertEqual(report["level"], "rejected")
+            self.assertFalse(report["checks"][0]["ok"])
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            cli.main(["submit", missing, "--check"])
+        self.assertEqual(ctx.exception.code, 1)
+
+    def test_invalid_dataset_gives_actionable_feedback(self):
+        path = self.tmp / "bad.jsonl"
+        with self.assertRaisesRegex(SystemExit, "Cannot read"):
+            cli.main(["check-dataset", str(path)])
+        path.write_text("\n{\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "line 2"):
+            cli.main(["check-dataset", str(path)])
+        for row in (None, [], {"verifications": 1}, {"verifications": [None]}, {"submitter": 123}):
+            self.assertTrue(check_dataset_rows([row]))
 
     def test_summarize_prefers_usage_verified_per_stream_wall_toks_over_sse_chunks(self):
         # Simulate MTP / multi-token SSE engine: aggregate_tok_s counts SSE chunks (~36),

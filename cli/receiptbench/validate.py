@@ -7,7 +7,7 @@ from .metrics import finite_number, parse_csv, summarize, summarize_thermal, wor
 from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
                    QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
                    TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, WORKLOADS)
-from .rows import MAX_REPEATS
+from .rows import MAX_REPEATS, SUBMITTER
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 MULTI_BOX = {"spark-2x", "spark-3x", "spark-4x"}
@@ -340,35 +340,63 @@ def _check_tool_eval(add, members, metrics, model):
 
 def compare(original, rerun):
     rep = Report()
-    same = lambda a, b: (a or "").strip().lower() == (b or "").strip().lower()
-    rep.add("integrity", "Verifier is not the submitter", not same(original.get("submitter"), rerun.get("submitter")), "nobody verifies their own runs")
-    rep.add("integrity", "Verifier key differs from the submitter key", original.get("signer_key_id") != rerun.get("signer_key_id"))
+    users = [_text(r.get("submitter")).strip().lower() for r in (original, rerun)]
+    signers = [_text(r.get("signer_key_id")) for r in (original, rerun)]
+    rep.add("integrity", "Verifier is not the submitter",
+            all(SUBMITTER.fullmatch(u) for u in users) and users[0] != users[1],
+            "both runs need distinct Hugging Face usernames")
+    rep.add("integrity", "Verifier key differs from the submitter key", all(signers) and signers[0] != signers[1])
     rep.add("integrity", "Same model revision", original.get("model_revision") == rerun.get("model_revision"))
     rep.add("integrity", "Same hardware class", original.get("hardware", {}).get("hardware_class") == rerun.get("hardware", {}).get("hardware_class"))
-    a, b = original.get("metrics", {}), rerun.get("metrics", {})
+    a, b = (_dict(r.get("metrics")) for r in (original, rerun))
+
+    def measured(key):
+        return all(type(row.get(key)) in (int, float) and finite_number(row[key]) is not None and row[key] >= 0
+                   for row in (a, b))
+
     for key, tol in TOLERANCE.items():
-        if not a.get(key):
+        label = f"{key} within {tol:.0%}"
+        if not measured(key):
+            rep.add("rank", label, False, "missing or invalid measurement")
             continue
-        delta = abs((b.get(key) or 0) - a[key]) / a[key]
-        rep.add("rank", f"{key} within {tol:.0%}", delta <= tol, f"off by {delta:.1%}")
-    if a.get("quality_score") is not None:
-        d = abs((b.get("quality_score") or 0) - a["quality_score"])
-        rep.add("rank", f"quality within {QUALITY_TOLERANCE_POINTS} points", d <= QUALITY_TOLERANCE_POINTS, f"off by {d:.2f}")
+        if a[key] == 0:
+            # A zero first-token wait is allowed, but has no relative tolerance.
+            rep.add("rank", label, b[key] == 0, "a zero baseline requires an exact match")
+        else:
+            delta = abs(b[key] - a[key]) / a[key]
+            rep.add("rank", label, delta <= tol, f"off by {delta:.1%}")
+    label = f"quality within {QUALITY_TOLERANCE_POINTS} points"
+    if measured("quality_score"):
+        d = abs(b["quality_score"] - a["quality_score"])
+        rep.add("rank", label, d <= QUALITY_TOLERANCE_POINTS, f"off by {d:.2f}")
+    else:
+        rep.add("rank", label, False, "missing or invalid measurement")
     return rep
 
 
 def check_dataset_rows(rows):
     problems = []
-    for r in rows:
+    for i, r in enumerate(rows, 1):
+        if not isinstance(r, dict):
+            problems.append(f"row {i}: expected a JSON object")
+            continue
         rid = r.get("run_id", "?")
-        sub = (r.get("submitter") or "").strip().lower()
+        sub = _text(r.get("submitter")).strip().lower()
+        if not SUBMITTER.fullmatch(sub):
+            problems.append(f"{rid}: missing or invalid submitter")
         level = r.get("cert_level")
         if level not in LEVELS:
             problems.append(f"{rid}: unknown cert_level {level!r}")
         independent = 0
-        for v in r.get("verifications", []):
-            who = (v.get("verifier") or "").strip().lower()
-            if who == sub or (v.get("signer_key_id") and v.get("signer_key_id") == r.get("signer_key_id")):
+        verifications = r.get("verifications", [])
+        if not isinstance(verifications, list):
+            problems.append(f"{rid}: expected a list of verifications")
+            verifications = []
+        for v in verifications:
+            who = _text(_dict(v).get("verifier")).strip().lower()
+            if not SUBMITTER.fullmatch(who):
+                problems.append(f"{rid}: missing or invalid verifier")
+            elif who == sub or (v.get("signer_key_id") and v.get("signer_key_id") == r.get("signer_key_id")):
                 problems.append(f"{rid}: {v.get('verifier')} cannot verify their own run")
             elif v.get("result") == "pass":
                 independent += 1
