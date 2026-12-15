@@ -22,6 +22,7 @@ import { Timing, Select, Mark } from "./BoardControls";
 import { Track } from "./BoardCharts";
 import { parseTilt, type IndexBreakdown, type RankTilt } from "@/lib/ranking";
 import { IndexDetails } from "./IndexBreakdown";
+import { useViewFragment } from "./ViewNavigation";
 
 type PresetScore = {
   breakdown: IndexBreakdown | null;
@@ -48,9 +49,8 @@ export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexPr
   };
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
   const { breakdown, rankAll, rankRig, rigCount, count } = scores[tilt];
-  const active =
-    selected === parseTilt(selected) ||
-    (typeof window !== "undefined" && window.location.hash === "#index-breakdown");
+  const fragment = useViewFragment();
+  const active = selected === tilt || fragment === "index-breakdown";
   return (
     <details className="mt-3 border-t border-line pt-3" open={active}>
       <summary className="cursor-pointer font-semibold">
