@@ -233,9 +233,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   }, [params]);
   const filters = chips(s);
   const change = (patch: Partial<View>, save = true) => {
-    const { next, undo: previous } = boardChange(s, patch);
-    if (save && previous) setUndo(previous);
-    if (!save) setUndo(null);
+    const { next, undo: previous } = boardChange(s, patch, undo);
+    setUndo(save ? previous : null);
     pending.current = true;
     window.history.replaceState(null, "", "/?" + query(next));
   };

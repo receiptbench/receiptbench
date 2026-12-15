@@ -21,14 +21,29 @@ type Key = (typeof filters)[number];
 export const resetFilters = Object.fromEntries(filters.map((k) => [k, defaults[k]])) as Pick<View, Key>;
 
 // Undo the last meaningful change without overwriting later view or sort choices.
-export function boardChange(view: View, patch: Partial<View>) {
+export function boardChange(view: View, patch: Partial<View>, pending: Partial<View> | null = null) {
   const next = { ...view, ...patch };
   if (next.m !== view.m && patch.wait === undefined) next.wait = 0;
   if (next.m === "index" && next.table) next.set = "all";
   const changed = (Object.keys(next) as (keyof View)[]).filter(k => next[k] !== view[k]);
   const transient = ["sel", "table", "full", "curve", "tradeoffs", "sort", "reverse", "group"];
-  const undo: Partial<View> | null = changed.some(k => !transient.includes(k))
-    ? Object.fromEntries(changed.map(k => [k, view[k]])) : null;
+  if (changed.some(k => !transient.includes(k))) {
+    return { next, undo: Object.fromEntries(changed.map(k => [k, view[k]])) as Partial<View> };
+  }
+  if (!pending || !changed.length) return { next, undo: pending };
+  const undo = { ...pending };
+  for (const key of changed) {
+    if (key === "sort" || key === "reverse") {
+      // An Index-only measurement cannot be carried over to a chart workload.
+      if ((undo.m ?? view.m) === "index" || ["rank", "name", "points", "warnings"].includes(next.sort)) {
+        delete undo.sort;
+        delete undo.reverse;
+      } else {
+        undo.sort ??= view.sort;
+        undo.reverse ??= view.reverse;
+      }
+    } else delete undo[key];
+  }
   return { next, undo };
 }
 

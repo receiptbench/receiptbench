@@ -840,6 +840,22 @@ test("undo restores a hard-only workload after returning to the all-task leaderb
   assert.deepEqual(boardChange(switched.next, switched.undo).next, shared);
 });
 
+test("no-op submissions retain Undo while subsequent compatible sort and selection choices win", () => {
+  const solo = { ...defaults, m: "c1", sort: "name", reverse: true, sel: "test-1" };
+  const board = boardChange(solo, { m: "index", sort: "rank", reverse: false, sel: "" });
+  const same = boardChange(board.next, filterPatch(board.next, board.next), board.undo);
+  assert.deepEqual(same.undo, board.undo);
+  const chosen = boardChange(same.next, { sel: "test-2", sort: "warnings" }, same.undo);
+  assert.deepEqual(boardChange(chosen.next, chosen.undo).next, { ...solo, sel: "test-2", sort: "warnings", reverse: false });
+  const indexOnly = boardChange(board.next, { sort: "correct" }, board.undo);
+  assert.deepEqual(boardChange(indexOnly.next, indexOnly.undo).next, solo);
+  const start = { ...defaults, m: "c1" };
+  const home = boardChange(start, { m: "index" });
+  const once = boardChange(home.next, { sort: "correct" }, home.undo);
+  const twice = boardChange(once.next, { reverse: true }, once.undo);
+  assert.deepEqual(boardChange(twice.next, twice.undo).next, start);
+});
+
 test("explicit workload links take priority over legacy timing shortcuts", () => {
   const read = (q) => parseView(new URLSearchParams(q), []);
   const implied = read("set=hard&order=solo");
