@@ -307,9 +307,6 @@
   grid-template-columns: repeat(5, 1fr);
   margin-top: 12px;
 }
-.result-expanded .score-lines:where([data-version="0.6"]) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .result-expanded .score-lines > div {
   display: block;
 }
@@ -318,6 +315,62 @@
 }
 .result-expanded .score-lines b {
   width: auto;
+}
+.result-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.result-caption span {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+.result-breakdown {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 24px;
+}
+.result-expanded .result-breakdown .score-lines {
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+.result-expanded .result-breakdown .score-lines > div {
+  display: flex;
+}
+.result-breakdown .score-lines b {
+  width: 92px;
+}
+.result-performance {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 24px;
+}
+.result-performance dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.result-performance dt {
+  color: var(--speed);
+}
+.result-performance small {
+  color: var(--muted);
+  font: 400 12px/1.4 var(--font-geist), sans-serif;
+}
+.result-performance dd {
+  font: 600 16px var(--tabular);
+  margin-top: 4px;
+}
+.result-performance dd small {
+  display: inline;
+}
+.result-reuse {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .rb-detail nav select {
   width: 155px;
@@ -1033,7 +1086,54 @@
   gap: 7px;
 }
 .result-reuse .local-actions {
-  width: min(100%, 318px);
+  width: min(100%, 464px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-left: auto;
+}
+@media (max-width: 810px) {
+  .result-breakdown {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .result-performance {
+    border-inline-start: none;
+    padding-inline-start: 0;
+  }
+  .result-reuse .local-actions {
+    width: 100%;
+  }
+}
+@media (max-width: 510px) {
+  .result-grid .result-expanded td {
+    padding-inline: 10px;
+  }
+  .result-reuse .local-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .result-reuse .btn-primary {
+    grid-column: 1 / -1;
+    font-size: 14px;
+  }
+  .result-performance dl {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .result-performance dl > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .result-performance dt small {
+    display: inline;
+    margin-left: 4px;
+  }
+  .result-performance dd {
+    margin-top: 0;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
 }
 .partial-setup,
 .local-tag {
@@ -1140,9 +1240,6 @@
   height: 18px;
 }
 @media (max-width: 660px) {
-  .result-reuse .local-actions {
-    width: 100%;
-  }
   .rb.local-run {
     padding: 15px;
     gap: 12px;

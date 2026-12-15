@@ -97,6 +97,28 @@ try {
       assert.equal(html.includes("80 accuracy + 10 task speed"), version === "0.6");
     }
     assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
+    for (const version of ["0.6", "0.5", "0.4"]) {
+      const page = await get("/?sel=" + A + "&indexVersion=" + version);
+      const expanded = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "")
+        .match(/<tr class="result-expanded">([\s\S]*?)<\/tr>/)?.[1];
+      assert.ok(expanded, "selected receipt must expand under v" + version);
+      assert.ok(expanded.includes("Scoring needs validated task times"), "missing evidence stays unscored");
+      const actions = [...expanded.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)]
+        .map(([, href, label]) => [new URL(href.replaceAll("&amp;", "&"), "https://receiptbench.dev"), label.replace(/<[^>]+>/g, "").trim()]);
+      for (const [label, hash] of [["Full receipt", ""], ["Run locally", "#setup"]]) {
+        const url = actions.find(([, text]) => text === label)?.[0];
+        assert.equal(url?.pathname, "/run/" + A);
+        assert.equal(url.searchParams.get("indexVersion"), version);
+        assert.equal(url.hash, hash);
+      }
+      assert.equal(expanded.includes("Doesn’t affect score"), version === "0.6");
+      if (version === "0.6") {
+        const measurements = expanded.match(/<dl>([\s\S]*?)<\/dl>/)?.[1];
+        assert.ok(measurements?.includes("First token"));
+        const values = [...measurements.matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map(([, value]) => value.replace(/<[^>]+>/g, "").trim());
+        assert.deepEqual(values, ["120 ms", "—", "—"], "missing throughput and deviation must not appear as zero");
+      }
+    }
     const full = await get("/?full=1");
     assert.equal(full.status, 200);
     assert.deepEqual(metricKeys(full.text), ["rank", "correct", "solo", "hard", "met", "eight", "first", "replay", "warnings"]);

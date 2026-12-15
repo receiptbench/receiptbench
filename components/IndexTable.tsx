@@ -11,7 +11,7 @@ import {
 import { engineLabel, hardwareKey } from "@/lib/hardware";
 import { highlights, peer, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
-import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { indexMethod, INDEX_MAX, INDEX_PENDING, maxDeviationPct } from "@/lib/receipt-index";
 import { Mark, Pop, ScoringVersion, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, ScoredTasks, Tags } from "./RunSummary";
@@ -65,6 +65,72 @@ export function IndexTools({ s, change }: Controls) {
         <ViewOptions s={s} change={change} />
       </div>
     </div>
+  );
+}
+
+function Performance({ r, data }: { r: Run; data: Summary }) {
+  const { first, eight } = data.metrics;
+  const deviation = data.index?.spreadPct ?? maxDeviationPct(r.evidence?.grid);
+  const readings = [
+    { label: "First token", hint: "Median wait", lower: true, value: first?.toFixed(0), unit: "ms" },
+    { label: "Shared speed", hint: "8 chats total", lower: false, value: eight?.toFixed(1), unit: "tok/s" },
+    { label: "Stability", hint: "Max deviation", lower: true, value: deviation == null ? null : deviation.toFixed(1) + "%" },
+  ];
+  return (
+    <div className="result-performance">
+      <div className="result-caption">Performance <span>Doesn’t affect score</span></div>
+      <dl>
+        {readings.map(({ label, hint, lower, value, unit }) => {
+          const direction = lower ? "Lower is better" : "Higher is better";
+          return (
+            <div key={label}>
+              <dt>
+                {label}{" "}
+                <small title={direction}>
+                  {hint} <span aria-hidden="true">{lower ? "↓" : "↑"}</span>
+                  <span className="sr-only">{direction}</span>
+                </small>
+              </dt>
+              <dd>{value ?? "—"}{value != null && unit && <small> {unit}</small>}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </div>
+  );
+}
+
+function ExpandedResult({ r, data, s, url }: { r: Run; data: Summary; s: View; url: string }) {
+  const showPerformance = s.indexVersion === "0.6";
+  const partial = !r.recipe_url && !r.example;
+  return (
+    <>
+      <div className={showPerformance ? "result-breakdown" : undefined}>
+        <div>
+          <div className="result-caption">Score breakdown <span>v{s.indexVersion}</span></div>
+          {s.mode === "think" && <ScoredTasks index={data.index} />}
+          <Breakdown data={data} />
+        </div>
+        {showPerformance && <Performance r={r} data={data} />}
+      </div>
+      <div className="rb-row spread result-reuse">
+        {(data.position || partial) && (
+          <div className="rb-row">
+            {data.position && <span>#{data.position} of {data.count} for this model</span>}
+            {partial && <span className="partial-setup">Partial setup</span>}
+          </div>
+        )}
+        <div className="local-actions">
+          <Link className="btn-primary" href={url}>
+            <Icon name="receipt-text" size={19} /> Full receipt
+          </Link>
+          <CopyButton text={setupText(r)} label="Copy setup" />
+          <Link className="btn-secondary" href={url + "#setup"}>
+            <Icon name="terminal" size={16} /> Run locally
+          </Link>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -290,21 +356,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                   {expanded && (
                     <tr className="result-expanded">
                       <td colSpan={3 + columns.length}>
-                        <div className="rb-row spread result-reuse">
-                          <div className="rb-row">
-                            {data.position && <span>#{data.position} of {data.count} for this model</span>}
-                            <Link className="rb-link" href={url}>Full receipt →</Link>
-                            {!r.recipe_url && !r.example && <span className="partial-setup">Partial setup</span>}
-                          </div>
-                          <div className="local-actions">
-                            <CopyButton text={setupText(r)} label="Copy setup" />
-                            <Link className="btn-primary" href={url + "#setup"}>
-                              <Icon name="terminal" size={16} /> Run locally
-                            </Link>
-                          </div>
-                        </div>
-                        {s.mode === "think" && <ScoredTasks index={data.index} />}
-                        <Breakdown data={data} />
+                        <ExpandedResult r={r} data={data} s={s} url={url} />
                       </td>
                     </tr>
                   )}
