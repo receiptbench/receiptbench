@@ -2,20 +2,16 @@
 import { useRef, useState, type ReactNode } from "react";
 import {
   corpusName,
-  defaults,
-  engineId,
   labels,
   mix,
   modeName,
   modelOptions,
   profile,
   setName,
-  waitScope,
   workloads,
   type View,
 } from "@/lib/board";
-import { resolveFidelity } from "@/lib/fidelity";
-import { CERT_FILTERS, independentChecks } from "@/lib/levels";
+import { independentChecks } from "@/lib/levels";
 import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
@@ -133,11 +129,15 @@ export function Pop({
   title,
   button,
   style = "rb-btn",
+  panel,
+  subtitle,
   children,
 }: {
   title: string;
   button: ReactNode;
   style?: string;
+  panel?: string;
+  subtitle?: string;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -158,7 +158,7 @@ export function Pop({
         {button}
       </button>
       <dialog
-        className="rb-dialog"
+        className={panel ? "rb-dialog " + panel : "rb-dialog"}
         ref={dialog}
         aria-label={title}
         onClose={(event) => {
@@ -171,7 +171,7 @@ export function Pop({
       >
         <div className="rb-pad rb-stack">
           <div className="rb-row spread">
-            <h2>{title}</h2>
+            <h2>{title}{subtitle && <small>{subtitle}</small>}</h2>
             <button
               type="button"
               className="rb-btn"
@@ -473,41 +473,6 @@ export function Workload({ s, change }: Controls) {
   );
 }
 
-const filters = [
-  "model",
-  "engine",
-  "quant",
-  "spec",
-  "fidelity",
-  "submitter",
-  "q",
-  "cert",
-  "floor",
-  "ctx",
-  "wait",
-  "clean",
-  "complete",
-  "ids",
-] as const;
-export const resetFilters = Object.fromEntries(filters.map((k) => [k, defaults[k]]));
-export function chips(s: View) {
-  const labels: Partial<Record<(typeof filters)[number], string>> = {
-    model: "Model · " + s.model,
-    q: "Search · " + s.q,
-    floor: { points: "Tool points", passes: "Full passes", grade: "Reported grade (thinking off)" }[s.base] + " ≥ " + s.floor + "%",
-    ctx: "Context ≥ " + s.ctx,
-    wait: waitScope(s) + " · each p50 ≤ " + s.wait + " ms",
-    clean: "Zero warnings",
-    complete: "109 graded",
-    ids: "Shared selection",
-    cert: s.cert + " or higher",
-    spec: "Decoding · " + s.spec,
-    submitter: "@" + s.submitter,
-  };
-  return filters
-    .filter((k) => s[k] !== defaults[k] && (k !== "wait" || mix(s) || profile(s) === "solo"))
-    .map((k) => ({ k, label: labels[k] ?? String(s[k]) }));
-}
 export function ModelFilter({ runs, value, onChange }: {
   runs: Run[];
   value: string;
@@ -524,129 +489,5 @@ export function ModelFilter({ runs, value, onChange }: {
       <option value="">All models</option>
       {families.map((family) => <option key={family}>{family}</option>)}
     </select>
-  );
-}
-export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
-  const options = [
-    ["engine", "Engine", engineId],
-    ["quant", "Quantization", (r: Run) => r.quant],
-    ["spec", "Speculative decoding", (r: Run) => r.software.spec_decoding || "none"],
-    ["fidelity", "Fidelity", (r: Run) => resolveFidelity(r).tier],
-    ["submitter", "Contributor", (r: Run) => r.submitter],
-  ] as const;
-  const perf = mix(s) || profile(s) === "solo";
-  return (
-    <form
-      className="rb-stack"
-      method="dialog"
-      onSubmit={(e) => {
-        const d = new FormData(e.currentTarget);
-        const v = (k: string) => String(d.get(k) ?? "");
-        change({
-          ...Object.fromEntries(options.map(([k]) => [k, v(k)])),
-          model: v("model"),
-          sel: v("model") === s.model ? s.sel : "",
-          cert: v("cert"),
-          ctx: +v("ctx"),
-          floor: +v("floor"),
-          base: v("base") as View["base"],
-          wait: perf ? +v("wait") : 0,
-          clean: d.has("clean"),
-          complete: d.has("complete"),
-          group: d.has("group"),
-        });
-      }}
-    >
-      <label>
-        Model family
-        <ModelFilter runs={runs} value={s.model} />
-      </label>
-      <label>
-        <input type="checkbox" name="group" defaultChecked={s.group} /> Group by model
-      </label>
-      <div className="rb-pair">
-        {options.map(([k, n, get]) => (
-          <label key={k}>
-            {n}
-            <select name={k} defaultValue={s[k]} className="rb-input">
-              <option value="">Any</option>
-              {[...new Set([...runs.map(get), s[k]].filter(Boolean))].sort().map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <label>
-          Evidence
-          <select className="rb-input" name="cert" defaultValue={s.cert}>
-            {CERT_FILTERS.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Minimum based on
-          <select name="base" className="rb-input" defaultValue={s.base}>
-            <option value="points">Tool points</option>
-            <option value="passes">Full passes</option>
-            <option value="grade">Reported grade (thinking off)</option>
-          </select>
-        </label>
-        <label>
-          Minimum % · all 109
-          <input
-            className="rb-input"
-            name="floor"
-            type="number"
-            min="0"
-            max="100"
-            step=".01"
-            defaultValue={s.floor || ""}
-          />
-        </label>
-        <label>
-          Min. context in tokens
-          <input
-            className="rb-input"
-            name="ctx"
-            type="number"
-            min="0"
-            max="100000000"
-            defaultValue={s.ctx || ""}
-          />
-        </label>
-        {perf && (
-          <label>
-            Max. repeat p50 in ms
-            <input
-              className="rb-input"
-              name="wait"
-              type="number"
-              min="0"
-              max="1000000000"
-              step=".01"
-              defaultValue={s.wait || ""}
-            />
-          </label>
-        )}
-      </div>
-      <p className="rb-small">
-        Leave limits blank for any result. The reported grade always uses thinking off. Tool points, full passes and warnings use the full suite with{" "}
-        {modeName(s).toLowerCase()}.{" "}
-        {perf &&
-          "The wait limit applies to every repeat median for " +
-            waitScope(s) +
-            ". Changing workloads or stream count clears it."}
-      </p>
-      <label>
-        <input type="checkbox" name="clean" defaultChecked={s.clean} /> No reported Tool-Eval warnings
-      </label>
-      <label>
-        <input type="checkbox" name="complete" defaultChecked={s.complete} /> All 109 tasks graded
-      </label>
-      <button className="rb-btn primary">Apply filters</button>
-    </form>
   );
 }

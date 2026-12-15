@@ -15,6 +15,7 @@ import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
 import { localFields, localRun, setupText } from "../lib/local-run.ts";
 import { buildRunCommand } from "../lib/run-command.ts";
+import { boardChange, chips, filterCounts, filterPatch, resetFilters } from "../lib/filters.ts";
 import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
@@ -777,6 +778,48 @@ test("summary and all metrics retain the same ranking, receipt, filters and pins
   assert.deepEqual(full, { ...summary, full: true });
   assert.deepEqual(board(runs, full).rows, board(runs, summary).rows);
   assert.deepEqual(parseView(new URLSearchParams(query({ ...full, full: false })), runs), summary);
+});
+
+test("filter previews count actual matching runs across workloads and keep other model choices", () => {
+  const rows = [indexRun(1), indexRun(2), indexRun(3)];
+  rows[0].model_repo = "test/DeepSeek-V4";
+  rows[1].model_repo = "test/GLM-5";
+  rows[2].model_repo = "test/DeepSeek-V3";
+  rows[2].evidence = undefined;
+  const s = { ...defaults, model: "DeepSeek" };
+  assert.equal(filterCounts(rows, s).matches, 2);
+  assert.equal(filterCounts(rows, s).options.find(o => o.model === "GLM").count, 1);
+  for (const patch of [{}, { clean: true }, { floor: 90 }, { mode: "think", complete: true },
+    { m: "c4", wait: 100 }, { q: "GLM", model: "" }, { ids: rows[0].run_id }, { model: "Unknown" }]) {
+    const draft = { ...s, ...patch };
+    assert.equal(filterCounts(rows, draft).matches, board(rows, draft).pool.length);
+  }
+  assert.equal(filterCounts(rows, { ...s, clean: true }).matches, 1);
+});
+
+test("clearing filters preserves hardware, formula, grouping and picks, even after zero matches", () => {
+  const view = { ...defaults, hw: "spark-2x", full: true, group: true, pins: "test-1", indexVersion: "0.4",
+    ctx: 777, quant: "FP8", clean: true, q: "test", floor: 82, sel: "test-2", model: "GLM", ids: "test-1" };
+  const clear = filterPatch(view, { ...view, ...resetFilters });
+  const { next, undo } = boardChange(view, clear);
+  assert.deepEqual(chips(next), []);
+  for (const k of ["hw", "full", "group", "pins", "indexVersion"]) assert.equal(next[k], view[k]);
+  assert.equal(next.sel, "");
+  assert.deepEqual({ ...next, ...undo }, view);
+  assert.equal(boardChange(view, filterPatch(view, view)).undo, null);
+  assert.equal(boardChange(view, { full: false, sort: "correct" }).undo, null);
+});
+
+test("undo restores a hard-only workload after returning to the all-task leaderboard", () => {
+  const timed = { ...defaults, m: "timed", set: "hard", limit: 0 };
+  const { next, undo } = boardChange(timed, { m: "index" });
+  assert.equal(next.set, "all");
+  assert.deepEqual(boardChange(next, undo).next, timed);
+  const shared = { ...defaults, m: "c4", wait: 25 };
+  const switched = boardChange(shared, { m: "index" });
+  assert.equal(switched.next.wait, 0);
+  assert.equal(boardChange(switched.next, { m: "c1" }).next.wait, 0);
+  assert.deepEqual(boardChange(switched.next, switched.undo).next, shared);
 });
 
 test("explicit workload links take priority over legacy timing shortcuts", () => {

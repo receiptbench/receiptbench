@@ -25,13 +25,10 @@ import { hardwareKey, hardwareLabel } from "@/lib/hardware";
 import { useActiveView } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
 import {
-  chips,
-  FilterForm,
   Glyph,
   Mark,
   ModelFilter,
   Pop,
-  resetFilters,
   RunSource,
   Select,
   Toggle,
@@ -41,6 +38,8 @@ import {
 import { ChartPanel, detail, Ticket } from "./BoardCharts";
 import { IndexTools, IndexTable } from "./IndexTable";
 import { Share } from "./BoardShare";
+import { FilterForm } from "./BoardFilters";
+import { boardChange, chips, filterPatch, resetFilters } from "@/lib/filters";
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[] }) {
@@ -218,7 +217,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), runs);
   if (s.m === "index" && s.table) s.set = "all";
-  const [undo, setUndo] = useState<View | null>(null);
+  const [undo, setUndo] = useState<Partial<View> | null>(null);
   const c = board(runs, s),
     { pool, measured, excluded, pick, pins } = c;
   // Old links can include removed receipts. Use the same picks everywhere.
@@ -234,20 +233,24 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   }, [params]);
   const filters = chips(s);
   const change = (patch: Partial<View>, save = true) => {
-    const next = { ...s, ...patch };
-    if (
-      save &&
-      Object.keys(patch).some((k) => !["sel", "table", "full", "curve", "tradeoffs", "sort", "reverse", "group"].includes(k))
-    )
-      setUndo(s);
+    const { next, undo: previous } = boardChange(s, patch);
+    if (save && previous) setUndo(previous);
     if (!save) setUndo(null);
     pending.current = true;
     window.history.replaceState(null, "", "/?" + query(next));
   };
   const props = { s, change, c };
-  const hardware = [...new Set(runs.map((r) => r.hardware.hardware_class))].sort();
+  const hardware = Object.fromEntries([...new Set(runs.map(r => r.hardware.hardware_class))]
+    .sort().map(h => [h, hardwareLabel(h).replace(/^(\d+)x /, "$1× ")]));
+  const hardwareOptions: Record<string, string> = { all: "All hardware", ...hardware };
   const outside = runs.find((r) => r.run_id === s.sel && !pool.includes(r));
   const overview = s.m === "index" && s.table;
+  const undoButton = undo && (
+    <button className="rb-link" onClick={() => change(undo, false)}>Undo</button>
+  );
+  const clear = () => change(filterPatch(s, { ...s, ...resetFilters, base: "points" }));
+  const search = (form: HTMLFormElement) =>
+    change({ q: String(new FormData(form).get("q")).trim(), ids: "", sel: "" });
   const show = s.table || !measured.length;
   const reason = excluded.length ? (
     <Pop
@@ -272,18 +275,23 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           <h1 tabIndex={-1} ref={intro}>Local AI leaderboard</h1>
           <RunSource runs={pool} total={runs.filter(r => !r.example).length} dataset={dataset} />
         </div>
-        <div className="rb-row rb-tools">
+        <div className={"rb-row rb-tools" + (overview ? " overview-tools" : "")}>
           <Select
             title="Hardware"
             value={s.hw}
-            options={{
-              all: "All hardware",
-              ...Object.fromEntries(hardware.map((h) => [h, hardwareLabel(h).replace(/^(\d+)x /, "$1× ")])),
-            }}
+            options={hardwareOptions}
             onChange={(hw) => change({ hw, sel: "" })}
           />
           {!overview && <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />}
+          {overview && (
+            <form role="search" className="board-search" onSubmit={e => { e.preventDefault(); search(e.currentTarget); }}>
+              <button aria-label="Search receipts"><Mark k="search" /></button>
+              <input key={s.q} name="q" type="search" maxLength={160} defaultValue={s.q}
+                aria-label="Search models, recipes or runs" placeholder="Search models, recipes or runs" />
+            </form>
+          )}
           <Pop
+            style="rb-btn search-popup"
             title="Search receipts"
             button={
               <>
@@ -295,15 +303,14 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             <form
               method="dialog"
               className="rb-stack"
-              onSubmit={(e) =>
-                change({ q: String(new FormData(e.currentTarget).get("q")).trim(), ids: "", sel: "" })
-              }
+              onSubmit={e => search(e.currentTarget)}
             >
               <label>
                 Model, recipe, hardware, contributor or receipt number
                 <input
                   className="rb-input"
                   type="search"
+                  autoFocus
                   name="q"
                   maxLength={160}
                   placeholder="Try #12 or 2x Spark"
@@ -314,32 +321,29 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             </form>
           </Pop>
           <Pop
+            panel="filters-dialog"
+            subtitle={Object.hasOwn(hardwareOptions, s.hw) ? hardwareOptions[s.hw] : s.hw}
             title={filters.length ? "Filters " + filters.length : "Filters"}
             button={
               <>
                 <Mark k="filter" />
-                Filters {filters.length || ""}
+                Filters {filters.length > 0 && <span className="filter-count">{filters.length}</span>}
               </>
             }
           >
             <FilterForm {...{ s, change, runs }} />
           </Pop>
-          {undo && !pins.length && (
-            <button className="rb-link" onClick={() => change(undo, false)}>
-              Undo
-            </button>
-          )}
           <Share s={s} runs={c.rows} matches={c.all} score={c.score} rank={c.rank} dataset={dataset} />
         </div>
       </div>
-      {overview ? <IndexTools {...props} runs={runs}/> : <>
+      {overview ? <IndexTools {...props} /> : <>
         <button className="rb-link self-start" onClick={()=>change(s.m==="index"?{table:true}:{m:"index",table:true,mode:"no_think",sort:"rank",reverse:false,sel:""})}>← Leaderboard overview</button>
         <Workload {...props} />
       </>}
-      {(s.group || filters.length > 0) && (
-        <div className={"rb-row rb-chips" + (overview && !filters.length ? " result-mobile-group" : "")}>
+      {(s.group || filters.length > 0 || (undo && !pins.length)) && (
+        <div className="rb-row rb-chips result-active">
           {s.group && (
-            <button className={"rb-chip" + (overview ? " result-mobile-group" : "")} aria-label="Grouped by model · Remove grouping" onClick={() => change({ group: false })}>
+            <button className="rb-chip" aria-label="Grouped by model · Remove grouping" onClick={() => change({ group: false })}>
               Grouped by model <Mark k="close" size={14} />
             </button>
           )}
@@ -348,17 +352,18 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               key={x.k}
               className="rb-chip"
               aria-label={"Remove " + x.label}
-              onClick={() => change({ [x.k]: resetFilters[x.k] })}
+              onClick={() => change(filterPatch(s, { ...s, [x.k]: resetFilters[x.k] }))}
             >
               {x.label}
               <Mark k="close" size={14} />
             </button>
           ))}
-          {filters.length > 0 && (
-            <button className="rb-link" onClick={() => change(resetFilters)}>
+          {filters.length > 1 && (
+            <button className="rb-link" onClick={clear}>
               Clear filters
             </button>
           )}
+          {!pins.length && undoButton}
         </div>
       )}
       {pins.length > 0 && (
@@ -387,11 +392,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           </Link>
           {pins.length > 1 && <button className="rb-link" onClick={() => change({ pins: "" })}>Clear picks</button>}
           {pins.length === 3 && <small>Limit reached. Remove a pick to choose another.</small>}
-          {undo && (
-            <button className="rb-link" onClick={() => change(undo, false)}>
-              Undo
-            </button>
-          )}
+          {undoButton}
         </div>
       )}
       {outside && (
@@ -436,12 +437,12 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             {!pool.length ? (
               <>
                 {reason}
-                <button
-                  className="rb-btn primary"
-                  onClick={() => change({ ...resetFilters, hw: "all", sel: "" })}
-                >
-                  Reset filters
-                </button>
+                {filters.length > 0 && <button className="rb-btn primary" onClick={clear}>
+                  Clear filters
+                </button>}
+                {s.hw !== "all" && <button className="rb-btn" onClick={() => change({ hw: "all", sel: "" })}>
+                  Show all hardware
+                </button>}
               </>
             ) : (
               <button className="rb-btn" onClick={() => change({ m: s.m === "strict" ? "replay" : "c1" })}>

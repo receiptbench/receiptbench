@@ -20,24 +20,60 @@
   min-height: 44px;
   border-radius: 7px;
 }
-.result-tools .rb-btn[aria-pressed="true"] {
-  background: var(--rb-soft);
-  border-color: var(--rb-accent);
-  color: var(--rb-accent);
+/* The same options move beside the sort control on narrow screens. */
+.result-key > .result-options,
+.overview-tools > .search-popup {
+  display: none;
 }
-.result-version {
+.result-key .result-scale {
+  margin-right: auto;
+}
+.result-active .rb-chip,
+.result-active .rb-link {
+  min-height: 36px;
+}
+.board-search {
+  border: 1px solid var(--line);
+  border-radius: 9px;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  color: var(--muted);
+  background: var(--panel);
+  padding-right: 8px;
+}
+.board-search:focus-within {
+  border-color: var(--rb-accent);
+}
+.board-search button {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  height: 42px;
+}
+.board-search input {
+  color: var(--ink);
+  font-size: 14px;
+  width: 218px;
+  min-height: 38px;
+}
+.board-search input::placeholder {
+  color: var(--muted);
+}
+.overview-tools > .rb-btn {
+  min-height: 44px;
+}
+@media (max-width: 770px) {
+  .board-search {
+    display: none;
+  }
+  .overview-tools > .search-popup {
+    display: inline-flex;
+  }
 }
 .result-tools .rb-switch button {
   min-height: 36px;
   font-size: 14px;
   padding-inline: 18px;
-}
-.result-settings > select {
-  max-width: 210px;
 }
 .result-line:focus-within {
   background: var(--rb-soft);
@@ -48,7 +84,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .result-board .result-sort,
-.rb-home .result-mobile-group,
 .result-mobile {
   display: none;
 }
@@ -633,25 +668,34 @@
   .result-key .result-scale {
     display: none;
   }
-  .result-settings > :is(select, button),
-  .result-tools .result-settings:not(:has(.rb-limit)),
-  .result-version .result-index-name {
+  .rb-home:has(.result-key) .result-settings > .result-options,
+  .rb-home:has(.result-key) .result-settings:not(:has(.rb-limit)) {
     display: none;
   }
-  .rb-home .result-mobile-group {
-    display: flex;
+  .result-key > .result-options {
+    display: inline-flex;
+    min-height: 44px;
+    padding-inline: 10px;
+    gap: 4px;
   }
   .result-key .result-sort {
     flex: 1;
+    min-height: 44px;
+    padding-inline: 6px;
     color: var(--ink);
   }
-  .result-version {
-    gap: 8px;
+  .result-key .rb-link {
+    font-size: 13px;
   }
-  .result-version a {
-    font-weight: 700;
-    color: var(--ink);
-    text-decoration: none;
+  .rb-home .rb-tools.overview-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px auto 44px;
+    gap: 6px;
+    width: 100%;
+  }
+  .overview-tools > .rb-btn {
+    width: 100%;
+    gap: 6px;
   }
   .rb-home:has(.result-tools),
   .rb-home .result-board {
@@ -738,10 +782,6 @@
     padding-inline: 6px;
     font-size: 13px;
   }
-  .result-settings > select {
-    flex: 1;
-    max-width: none;
-  }
   .result-settings .rb-limit {
     flex-wrap: nowrap;
   }
@@ -814,12 +854,22 @@
   .rb-home:has(.result-tools) .rb-tools > button[aria-label^="Filters"] svg {
     display: none;
   }
-  .rb-home:has(.result-tools) .rb-tools:has(.rb-link) > button[aria-label^="Share"] {
-    font-size: 14px;
-    gap: 5px;
+  .rb-home .rb-tools.overview-tools {
+    grid-template-columns: minmax(0, 1fr) 42px auto 42px;
+    gap: 4px;
   }
-  .rb-home:has(.result-tools) .rb-tools:has(.rb-link) > button[aria-label^="Share"] span {
-    display: inline;
+  .rb-home:has(.result-tools) .overview-tools > select {
+    padding-inline: 3px;
+    font-size: 13px;
+    letter-spacing: -0.025em;
+  }
+  .result-key > .result-options {
+    font-size: 13px;
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .result-key .rb-link {
+    font-size: 12px;
   }
 }
 

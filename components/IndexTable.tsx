@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import {
-  reasons,
   engineId,
-  modelFamily,
-  modelOptions,
   name,
   ref,
   rig,
@@ -15,7 +12,7 @@ import { engineLabel, hardwareKey } from "@/lib/hardware";
 import { highlights, peer, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
 import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
-import { Mark, Pop, Select, Toggle, type Controls } from "./BoardControls";
+import { Mark, Pop, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, Tags } from "./RunSummary";
 import { setupText } from "@/lib/local-run";
@@ -24,18 +21,29 @@ import { Icon } from "./Icon";
 
 type Props = Controls & { c: Result; runs: Run[] };
 type Metric = keyof Summary["metrics"];
-export function IndexTools({ s, change, runs }: Props) {
-  const available = runs.filter((r) => !reasons(r, { ...s, model: "" }).length);
-  const families = modelOptions(available, s.model);
-  const counts = new Map<string, number>([["", available.length]]);
-  for (const run of available) {
-    const family = modelFamily(run).toLowerCase();
-    counts.set(family, (counts.get(family) ?? 0) + 1);
-  }
-  const options = ["", ...families].map((model) => ({
-    model, count: counts.get(model.toLowerCase()) ?? 0,
-  }));
-  const selectModel = (model: string) => change({ model, sel: "" });
+function ViewOptions({ s, change }: Controls) {
+  return (
+    <Pop title="View options" button={<>View options <Mark k="down" size={15} /></>} style="rb-btn result-options">
+      <form method="dialog" className="rb-stack">
+        <label className="filter-check">
+          <input type="checkbox" name="group" checked={s.group} onChange={e => change({ group: e.target.checked })} />
+          Group by model
+        </label>
+        <label>Scoring version
+          <select className="rb-input" value={s.indexVersion}
+            onChange={e => change({ indexVersion: e.target.value as View["indexVersion"] })}>
+            <option value="0.5">v0.5 · Current</option>
+            <option value="0.4">v0.4 · Previous</option>
+          </select>
+        </label>
+        <Link className="rb-link" href={indexMethod(s.indexVersion)}>How v{s.indexVersion} works →</Link>
+        <button className="rb-btn primary">Done</button>
+      </form>
+    </Pop>
+  );
+}
+
+export function IndexTools({ s, change }: Controls) {
   return (
     <div className="rb-row spread result-tools">
       <Toggle
@@ -45,16 +53,8 @@ export function IndexTools({ s, change, runs }: Props) {
         onChange={key => change(key === "charts" ? { table: false } : { full: key === "full" })}
       />
       <div className="rb-row result-settings">
-        <Select
-          title="Model family"
-          value={options.find(({ model }) => model.toLowerCase() === s.model.toLowerCase())?.model ?? ""}
-          options={Object.fromEntries(options.map(({ model, count }) => [model, (model || "All models") + " (" + count + ")"]))}
-          onChange={selectModel}
-        />
-        <button className="rb-btn" aria-pressed={s.group} onClick={() => change({ group: !s.group })}>
-          Group by model
-        </button>
         {s.full && <Limit {...{ s, change }} />}
+        <ViewOptions s={s} change={change} />
       </div>
     </div>
   );
@@ -119,20 +119,14 @@ export function IndexTable({ s, c, change, runs }: Props) {
             </optgroup>
           ))}
         </select>
-        <div className="result-version">
-          <Link href={indexMethod(s.indexVersion)} className="rb-link" aria-label={"ReceiptIndex v" + s.indexVersion + " scoring method"}>
-            <span className="result-index-name">ReceiptIndex </span>v{s.indexVersion}
-          </Link>
-          <span className="result-scale">Provisional · {INDEX_MAX} points · Thinking off</span>
-          <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
-            {s.indexVersion === "0.4" ? "Use v0.5" : "View v0.4"}
-          </button>
-        </div>
-        <Pop title="Guide to reading the leaderboard" button="Guide" style="rb-link">
+        <ViewOptions s={s} change={change} />
+        <span className="result-scale">ReceiptIndex · Provisional · {INDEX_MAX} points · Thinking off</span>
+        <Pop title={"Guide · v" + s.indexVersion} button={"Guide · v" + s.indexVersion} style="rb-link">
+          <Link href={indexMethod(s.indexVersion)} className="rb-link">ReceiptIndex v{s.indexVersion} scoring method →</Link>
           <p>Overall is the provisional ReceiptIndex out of {INDEX_MAX}. It combines tool use, timing, speed and stability with thinking off. The {INDEX_PENDING} long-prompt points are pending for everyone.</p>
           <p>Accuracy counts fully correct answers on 109 tool tasks. Chat speed measures tokens per second for one draftable stream. The time limit only changes the on-time count in All metrics.</p>
           <p>Rig rank compares scored runs on the same hardware, even when filtered. A check marks the best value, including ties. A minus sign shows a gap of one or two tasks. A dash means no measurement.</p>
-          <p>Choose a model or recipe for the breakdown, an overall score for the receipt or a warning count to review flagged tasks. Pick up to three runs to compare.</p>
+          <p>Expand a model to copy its setup or run it locally. Select the overall score for its receipt or a warning count to review flagged tasks. Pick up to three runs to compare.</p>
         </Pop>
       </div>
       {hiddenOrder && (
