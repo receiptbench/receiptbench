@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { maxDeviationPct } from "@/lib/receipt-index";
 import { loadKeys } from "@/lib/evidence";
-import { ReceiptCompare, SetupCheck, LegacyIndex } from "@/components/TaskEvidence";
+import { ReceiptCompare, LegacyIndex } from "@/components/TaskEvidence";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
@@ -12,7 +12,9 @@ import { Icon, type IconName } from "@/components/Icon";
 import { name, ref } from "@/lib/board";
 import { peer } from "@/lib/highlights";
 import { ReceiptNav, ReceiptView } from "@/components/ReceiptView";
-import { RunCommand } from "@/components/RunCommand";
+import { LocalRun } from "@/components/LocalRun";
+import { CopyButton } from "@/components/CopyButton";
+import { setupText } from "@/lib/local-run";
 import { RunProofTabs } from "@/components/RunProofTabs";
 import { VarianceChart } from "@/components/VarianceChart";
 import ReceiptLoading from "@/components/ReceiptLoading";
@@ -176,7 +178,6 @@ async function RunDetails({run}: {run: Run}) {
     return { breakdown, rankAll, rankRig, rigCount: rig.length, count: overallPool.length };
   };
 
-  const reproduceEngine = sw.engine === "other" && /^tensorfold\b/i.test(sw.engine_version ?? "") ? "tensorfold" : sw.engine;
   const independent = independentChecks(run);
   const independentPasses = independent.filter(v => v.result === "pass").length;
 
@@ -290,26 +291,7 @@ async function RunDetails({run}: {run: Run}) {
     ["Harness version", run.harness_version],
   ];
 
-  const setup = (
-      <section id="run-setup" tabIndex={-1} className="card w-full">
-        <h2 className="text-xl font-semibold">Run {ref(run)} locally</h2>
-        <p className="mt-2">
-          {run.recipe_url ? (
-            <>Start the model server using the <a className="prose-link" href={run.recipe_url}>contributor’s setup guide</a>. Check the revision and profile against this receipt.</>
-          ) : (
-            <>The contributor didn’t share server instructions. Start a compatible model server before running this benchmark.</>
-          )}
-        </p>
-        <p className="mb-3 mt-2 text-sm text-muted">This run stays local. Leave Engine URL blank for auto-detection. The CLI can prompt for cooling details. Check the engine build, cache precision, draft model and template separately.</p>
-        <p className="mt-2 text-sm text-muted">Original server · {engineFullLabel(sw.engine,sw.engine_version)} · {run.quant} · {hw.parallelism||"Topology unknown"} · {hw.interconnect||"Interconnect unknown"}. Original CLI · {run.cli_version??"Unknown"}.</p>
-        <p className="mt-2 break-all text-sm"><a className="prose-link" href={hfUrl}>Model revision · {run.model_revision}</a></p>
-        <SetupCheck />
-        <RunCommand
-          submit={false}
-          initial={{ modelRepo: run.example ? "" : run.model_repo, revision: run.example ? "" : run.model_revision, engine: reproduceEngine, quant: run.quant }}
-        />
-      </section>
-  );
+  const setup = <LocalRun key={run.run_id} run={run} />;
   const evidence = (
     <div className="space-y-4">
       <p className="wrap-anywhere text-sm">Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}</p>
@@ -543,18 +525,21 @@ async function RunDetails({run}: {run: Run}) {
             <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
+            {run.recipe_url ? (
+              <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="rb-link"
+                aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
+                Setup guide ↗
+              </a>
+            ) : !run.example && <span className="partial-setup">Partial setup</span>}
           </p>
         </div>
         <div className="rb-run-actions sm:justify-self-start lg:col-span-5 lg:justify-self-end">
-          {run.recipe_url ? (
-            <a href={run.recipe_url} target="_blank" rel="noopener noreferrer" className="btn-primary" title={run.recipe_url}
-              aria-label={`Setup guide for ${recipeLabel(run.recipe_url)} (opens in a new tab)`}>
-              <Icon name="folder-git-2" size={16} />
-              Setup guide
-            </a>
-          ) : null}
+          <a className="btn-primary" href={ranked ? "#setup" : "#run-setup"}>
+            <Icon name="terminal" size={16} /> Run locally
+          </a>
+          <CopyButton text={setupText(run)} label="Copy setup" />
           {bundleUrl ? (
-            <a href={bundleUrl} className={run.recipe_url ? "btn-secondary text-sm" : "btn-primary text-sm"}>
+            <a href={bundleUrl} className="btn-secondary text-sm">
               <Icon name="download" size={16} />
               Download .rbz
             </a>

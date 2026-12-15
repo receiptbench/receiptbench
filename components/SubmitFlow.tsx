@@ -5,7 +5,8 @@ import { UVX } from "@/lib/site";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
-import { RunCommand, buildRunCommand, runFieldStatus, type RunFields } from "./RunCommand";
+import { RunCommand } from "./RunCommand";
+import { buildRunCommand, runFieldStatus, type RunFields } from "@/lib/run-command";
 
 const EMPTY_FIELDS: RunFields = {
   baseUrl: "",
@@ -182,7 +183,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
                       </button>
                     </div>
                   </div>
-                  <RunCommand submit value={values} extra={extra} onChange={setValues} />
+                  <RunCommand value={values} extra={extra} onChange={setValues} />
                 </div>
               ) : null}
             </div>

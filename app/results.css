@@ -959,3 +959,169 @@
     max-width: 100%;
   }
 }
+
+/* Local reproduction stays separate from the Certified submission form. */
+.local-actions,
+.local-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.local-actions > :is(button, a),
+.local-controls > button {
+  font-size: 14px;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 10px;
+}
+.local-actions > :is(button, a) {
+  gap: 7px;
+}
+.result-reuse .local-actions {
+  width: min(100%, 318px);
+}
+.partial-setup,
+.local-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 13px/1.45 var(--font-geist), sans-serif;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.partial-setup,
+.local-warning {
+  color: light-dark(#794308, #ffce8d);
+  background: light-dark(#fff4df, #3e2c18);
+}
+.local-tag {
+  color: light-dark(#00644e, #62e4c1);
+  background: light-dark(#def5ed, #103931);
+}
+.rb.local-run {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  --gap: 12px;
+}
+.local-run p {
+  overflow-wrap: anywhere;
+}
+.local-warning {
+  padding: 11px 14px;
+  border-left: 3px solid #c68024;
+  border-radius: 4px 9px 9px 4px;
+  font-size: 14px;
+}
+.local-modes button {
+  padding: 10px 14px;
+  text-align: left;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  font-weight: 600;
+}
+.local-modes button:is(:hover, [aria-pressed="true"]) {
+  background: var(--rb-soft);
+  border-color: var(--rb-accent);
+  color: var(--rb-accent);
+}
+.local-modes button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.local-modes button small {
+  display: block;
+  color: inherit;
+  margin-top: 3px;
+}
+.local-controls {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  gap: 4px;
+}
+.local-controls > button {
+  padding-inline: 0;
+  gap: 6px;
+  font-weight: 600;
+}
+.local-controls > .copy-btn {
+  border: 0;
+  background: transparent;
+  color: var(--rb-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  box-shadow: none;
+}
+.local-controls > button[aria-expanded]::after {
+  content: "";
+  height: 7px;
+  width: 7px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(45deg);
+  margin: -3px 4px 0;
+}
+.local-controls > button[aria-expanded="true"]::after {
+  transform: rotate(225deg);
+  margin-top: 4px;
+}
+.local-run .cmd {
+  font-size: 13px;
+  padding: 12px;
+}
+.local-run .setup-check label {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 10px;
+  cursor: pointer;
+}
+.local-run .setup-check input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 660px) {
+  .result-reuse .local-actions {
+    width: 100%;
+  }
+  .rb.local-run {
+    padding: 15px;
+    gap: 12px;
+  }
+  .local-run .local-actions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .local-run .cmd {
+    font-size: 12px;
+  }
+  .local-modes button {
+    padding: 9px;
+    font-size: 14px;
+  }
+  .local-controls > button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 365px) {
+  .local-actions > :is(button, a),
+  .local-modes button {
+    padding-inline: 5px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .local-modes button small {
+    font-size: 12px;
+  }
+  .rb.local-run {
+    padding: 12px;
+    gap: 9px;
+  }
+  .local-controls > button > svg {
+    display: none;
+  }
+}

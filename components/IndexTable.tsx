@@ -18,6 +18,9 @@ import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { Mark, Pop, Select, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, Tags } from "./RunSummary";
+import { setupText } from "@/lib/local-run";
+import { CopyButton } from "./CopyButton";
+import { Icon } from "./Icon";
 
 type Props = Controls & { c: Result; runs: Run[] };
 type Metric = keyof Summary["metrics"];
@@ -283,18 +286,18 @@ export function IndexTable({ s, c, change, runs }: Props) {
                   {expanded && (
                     <tr className="result-expanded">
                       <td colSpan={3 + columns.length}>
-                        <div className="rb-row spread">
-                          <strong>
-                            {name(r)} · {r.quant}
-                          </strong>
-                          {data.position && (
-                            <span>
-                              Same model on this hardware · #{data.position} of {data.count}
-                            </span>
-                          )}
-                          <Link className="rb-link" href={url}>
-                            Full details →
-                          </Link>
+                        <div className="rb-row spread result-reuse">
+                          <div className="rb-row">
+                            {data.position && <span>#{data.position} of {data.count} for this model</span>}
+                            <Link className="rb-link" href={url}>Full receipt →</Link>
+                            {!r.recipe_url && !r.example && <span className="partial-setup">Partial setup</span>}
+                          </div>
+                          <div className="local-actions">
+                            <CopyButton text={setupText(r)} label="Copy setup" />
+                            <Link className="btn-primary" href={url + "#setup"}>
+                              <Icon name="terminal" size={16} /> Run locally
+                            </Link>
+                          </div>
                         </div>
                         <Breakdown data={data} />
                       </td>

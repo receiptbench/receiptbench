@@ -12,12 +12,14 @@ def main():
     rowcheck = (root / "lib" / "rowcheck.ts").read_text(encoding="utf-8")
     engines = json.loads(re.search(r"export const ENGINES = (\[[^\n]+\]);", rowcheck)[1])
     for engine in engines:
-        with patch.object(cli, "cmd_run") as run:
-            cli.main([
-                "run", "--model-repo", "example/model", "--revision", "a" * 40,
-                "--engine", engine, "--quant", "FP8", "--hardware-class", "spark-2x",
-            ])
-            assert run.call_args.args[0].engine == engine
+        for quick in (False, True):
+            with patch.object(cli, "cmd_run") as run:
+                cli.main([
+                    "run", "--model-repo", "example/model", "--revision", "a" * 40,
+                    "--engine", engine, "--quant", "FP8", *(["--quick"] if quick else ["--hardware-class", "spark-2x"]),
+                ])
+                args = run.call_args.args[0]
+                assert args.engine == engine and args.quick == quick and not args.submit
         with patch.object(cli, "cmd_run") as run:
             cli.main([
                 "run", "--submit", "--base-url", "http://localhost:8000",

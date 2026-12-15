@@ -273,7 +273,7 @@ export function CaseList({ rs, s, initial = "all" }: { rs: Run[]; s: View; initi
 export function SetupCheck() {
   const [checked, setChecked] = useState([false, false, false]);
   return (
-    <div className="rb rb-stack py-4">
+    <div className="rb rb-stack setup-check">
       <h3>Check your setup</h3>
       <p className="rb-small">This checklist stays in your browser. It cannot inspect your computer.</p>
       {[

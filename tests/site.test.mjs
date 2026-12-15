@@ -13,6 +13,8 @@ import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalInde
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
 import { HARNESSES } from "../lib/harnesses.ts";
+import { localFields, localRun, setupText } from "../lib/local-run.ts";
+import { buildRunCommand } from "../lib/run-command.ts";
 import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
@@ -54,6 +56,68 @@ const good = () => ({
 });
 
 test("a well-formed row passes", () => assert.equal(checkRow(good()), true));
+
+test("copy setup describes the original public rig, never local edits or hidden fields", () => {
+  const r = good();
+  r.software.launch_args = ["PRIVATE_ARG"];
+  r.hardware.cooling = "PRIVATE_COOLING";
+  r.hardware.parallelism = "TP2";
+  r.hardware.interconnect = "NVLink";
+  r.draft_model_repo = "owner/draft";
+  r.draft_model_revision = "f".repeat(40);
+  r.cli_version = "0.2.0";
+  const setup = setupText(r);
+  for (const field of [r.run_id, r.model_repo, r.model_revision, r.quant, "TP2", "NVLink", "0.11", "0.2.0",
+    "4090", "owner/draft@" + r.draft_model_revision, "Partial setup"]) assert.ok(setup.includes(field), field);
+  assert.doesNotMatch(setup, /PRIVATE_/);
+  r.recipe_url = "https://example.org/guide";
+  assert.ok(setupText(r).includes(r.recipe_url));
+  assert.doesNotMatch(setupText(r), /Partial setup/);
+});
+
+test("full and quick local commands agree with their agent prompts and stay separate from submission", () => {
+  const r = good();
+  r.software = { engine: "other", engine_version: "TensorFold 2026", launch_args: ["UNTRUSTED_ARG"] };
+  r.hardware.parallelism = "UNTRUSTED_TOPOLOGY";
+  r.recipe_url = "https://example.org/UNTRUSTED_RECIPE";
+  const fields = localFields(r);
+  assert.equal(fields.engine, "tensorfold");
+  assert.equal(fields.revision, r.model_revision);
+  fields.baseUrl = "http://localhost:1234/v1";
+  fields.quant = "EXL3-2.8bpw";
+  fields.cooling = "other machine";
+  for (const quick of [true, false]) {
+    const { command, prompt } = localRun(r, fields, quick);
+    assert.equal(command.includes("--quick"), quick);
+    assert.match(command, /--base-url 'http:\/\/localhost:1234\/v1'/);
+    assert.ok(command.includes("--revision '" + fields.revision + "'"));
+    assert.match(command, /--engine 'tensorfold' --quant 'EXL3-2.8bpw'/);
+    assert.ok(prompt.includes(command));
+    assert.match(prompt, /Keep the result local/);
+    assert.doesNotMatch(prompt, /--submit|--yes|other machine|UNTRUSTED/);
+    assert.doesNotMatch(setupText(r), /localhost|EXL3-2.8bpw|other machine/);
+  }
+  assert.match(buildRunCommand(fields, true), /run --submit .*--cooling 'other machine'/);
+});
+
+test("examples and incomplete forms cannot produce a runnable agent prompt", () => {
+  const example = { ...good(), example: true };
+  const fields = localFields(example);
+  assert.equal(fields.modelRepo, "");
+  assert.equal(fields.revision, "");
+  assert.doesNotMatch(setupText(example), /receiptbench\.dev/);
+  for (const quick of [true, false]) {
+    const blank = localRun(example, fields, quick);
+    assert.equal(blank.prompt, null);
+    assert.ok(blank.command.includes("<model-repo>"));
+    for (const invalid of [{ baseUrl: "http://user@host" }, { modelRepo: "bad repo" },
+      { quant: "--submit" }, { engine: "missing" }, { revision: "HEAD" }]) {
+      const next = localRun(good(), { ...localFields(good()), ...invalid }, quick);
+      assert.equal(next.command, null);
+      assert.equal(next.prompt, null);
+    }
+  }
+});
 
 test("optional draft and signer fields cannot break the receipt page", () => {
   for (const [field, valid] of Object.entries({
