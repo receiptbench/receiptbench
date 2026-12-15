@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
+import { compareHref, receiptCompareHref, viewHref } from "../lib/board.ts";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
@@ -788,6 +789,40 @@ test("Live Index visits use v0.5, saved v2 Index links use v0.4 and new share li
   const path = publicReceiptPath(indexRun(1), {...old,m:"balanced",q:"private",pins:"hidden",mode:"think",set:"hard"});
   const params = new URLSearchParams(path.split("?")[1]);
   assert.deepEqual(Object.fromEntries(params), {indexVersion:"0.4",m:"balanced",limit:"5",set:"hard",mode:"think"});
+});
+
+test("shared server receipt links preserve the measured prompt set and exclude private filters", () => {
+  const r = indexRun(1);
+  for (const m of ["c4", "c8"]) {
+    for (const corpus of ["draftable", "adversarial", "both"]) {
+      const s = { ...defaults, m, corpus, q: "private", pins: "test-2", ids: r.run_id };
+      r.evidence.grid["draftable_" + m[1]].speed = [180, 180, 180];
+      r.evidence.grid["adversarial_" + m[1]].speed = [120, 120, 120];
+      const params = new URLSearchParams(publicReceiptPath(r, s).split("?")[1]);
+      for (const key of ["q", "ids", "pins", "sel"]) assert.equal(params.has(key), false);
+      const restored = parseView(params, [r]);
+      assert.equal(restored.corpus, corpus);
+      assert.equal(value(r, restored, [r]), value(r, s, [r]));
+    }
+  }
+});
+
+test("compare and receipt navigation retain formula, columns and their order, including direct links", () => {
+  const params = (path) => new URL(path, "https://receiptbench.dev").searchParams;
+  const [a, b, c] = [1, 2, 3].map((i) => indexRun(i));
+  const old = params(publicReceiptPath(b, { ...defaults, indexVersion: "0.4" }));
+  const compare = params(viewHref("/run/test-2", "/compare", old));
+  assert.equal(compare.get("indexVersion"), "0.4");
+  assert.equal(compare.get("a"), "test-2");
+  const direct = params("/compare?a=test-1&b=test-2&c=test-3&m=speed");
+  const back = params(viewHref("/compare", "/", direct));
+  assert.equal(back.get("pins"), "test-1,test-2,test-3");
+  assert.equal(back.get("m"), "speed");
+  const s = parseView(back, [a, b, c]);
+  assert.equal(receiptCompareHref(b.run_id, s), compareHref([a, b, c], s));
+  assert.equal(params(compareHref([b, a], s)).get("pins"), "test-2,test-1");
+  assert.equal(viewHref("/", "/submit", back), "/submit");
+  assert.equal(viewHref("/", "/compare", new URLSearchParams()), "/compare");
 });
 
 test("v0.5 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {

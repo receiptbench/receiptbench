@@ -210,6 +210,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const ids = keys.map((k) => params.get(k) || "");
   const selections = ids.map((id) => runs.find((r) => r.run_id === id));
   const rs = selections.filter((r): r is Run => !!r);
+  // A direct comparison URL may contain columns without a corresponding pin list.
+  s.pins = [...new Set(rs.map((r) => r.run_id))].join(",");
   const [a, b] = rs;
   const duplicate = new Set(rs).size !== rs.length;
   const missing = ids.some((id, i) => id && !selections[i]);

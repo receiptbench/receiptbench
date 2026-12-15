@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  compareHref,
+  receiptCompareHref,
   deadline,
   display,
   name,
@@ -40,8 +40,11 @@ type LegacyIndexProps = {
 export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexProps) {
   const view = useSearchParams();
   const selected = view.get("m") ?? view.get("tilt");
-  const [choice, choose] = useState<{ from: string | null; value: RankTilt } | null>(null);
-  const tilt = choice?.from === selected ? choice.value : parseTilt(selected);
+  const tilt = parseTilt(selected);
+  const choose = (m: RankTilt) => {
+    const s = parseView(new URLSearchParams(view), [run]);
+    window.history.replaceState(null, "", "?" + query({ ...s, m, sort: "rank", reverse: false }) + location.hash);
+  };
   const preset = tilt[0].toUpperCase() + tilt.slice(1);
   const { breakdown, rankAll, rankRig, rigCount, count } = scores[tilt];
   const active =
@@ -69,7 +72,7 @@ export function LegacyIndex({ run, hardware, onFrontier, scores }: LegacyIndexPr
               type="button"
               key={k}
               aria-pressed={tilt === k}
-              onClick={() => choose({ from: selected, value: k })}
+              onClick={() => choose(k)}
             >
               {k[0].toUpperCase() + k.slice(1)}
             </button>
@@ -293,13 +296,8 @@ export function SetupCheck() {
 export function ReceiptCompare({ r }: { r: Run }) {
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), [r]);
-  const p = new URLSearchParams(compareHref([r], s).split("?")[1]);
-  [...new Set(s.pins.split(","))]
-    .filter((id) => id && id !== r.run_id)
-    .slice(0, 2)
-    .forEach((id, i) => p.set(i ? "c" : "b", id));
   return (
-    <Link className="btn-secondary" href={"/compare?" + p}>
+    <Link className="btn-secondary" href={receiptCompareHref(r.run_id, s)}>
       Compare
     </Link>
   );

@@ -2,6 +2,7 @@ import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.t
 import { HARDWARE, engineLabel, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
+import { validRunId } from "./rowcheck.ts";
 import { overallScore } from "./ranking.ts";
 import { CURRENT_INDEX, INDEX_MAX, indexMethod, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
@@ -253,12 +254,40 @@ export function publicReceiptPath(r: Run, s: View) {
   const params = new URLSearchParams({
     indexVersion:s.indexVersion, m:s.m, limit:String(s.limit), set:s.set, mode:s.mode,
   });
+  if (mix(s) && s.corpus !== "both") params.set("corpus", s.corpus);
   return "/run/" + encodeURIComponent(r.run_id) + "?" + params;
 }
-export function compareHref(rs: Run[], s: View) {
-  const p = new URLSearchParams(query(s));
-  rs.slice(0, 3).forEach((r, i) => p.set(["a", "b", "c"][i], r.run_id));
+
+function comparisonPath(ids: string[], s: View) {
+  const selected = [...new Set(ids)].filter((id) => validRunId(id, true)).slice(0, 3);
+  const p = new URLSearchParams(query({ ...s, pins: selected.join(",") }));
+  selected.forEach((id, i) => p.set(["a", "b", "c"][i], id));
   return "/compare?" + p;
+}
+
+export function compareHref(rs: Run[], s: View) {
+  return comparisonPath(rs.map((r) => r.run_id), s);
+}
+
+export function receiptCompareHref(current: string, s: View) {
+  const pins = s.pins.split(",");
+  return comparisonPath(pins.includes(current) ? pins : [current, ...pins], s);
+}
+
+export function viewHref(path: string, href: string, params: URLSearchParams) {
+  if (href !== "/compare" && href !== "/") return href;
+  const current = path.startsWith("/run/") ? path.split("/")[2] : "";
+  const compare = path === "/compare";
+  if (!current && !compare && !["v", "indexVersion", "m", "sort", "tilt"].some((key) => params.has(key))) return href;
+  if (compare && href === "/compare") return params.size ? "/compare?" + params : href;
+  const s = parseView(params, []);
+  if (href === "/compare") return receiptCompareHref(current, s);
+  if (compare) {
+    const ids = ["a", "b", "c"].map((key) => params.get(key) || "").filter((id) => validRunId(id, true));
+    if (ids.length) s.pins = [...new Set(ids)].join(",");
+  }
+  if (validRunId(current, true)) s.sel = current;
+  return params.size ? "/?" + query(s) : href;
 }
 export function outcomes(r: Run, s: View) {
   const t = r.evidence?.[s.mode];
