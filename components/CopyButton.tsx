@@ -27,8 +27,10 @@ export function CopyButton({ text, label = "Copy command", primary = false }: { 
       setCopiedText(null);
       const dialog = fallback.current;
       if (dialog && !dialog.open) {
+        const area = dialog.querySelector("textarea");
+        if (area) area.value = text;
         dialog.showModal();
-        dialog.querySelector("textarea")?.select();
+        area?.select();
       }
     }
   }
@@ -48,7 +50,7 @@ export function CopyButton({ text, label = "Copy command", primary = false }: { 
       <dialog ref={fallback} aria-labelledby={title} className="m-auto w-[min(32rem,90vw)] rounded-xl border border-line bg-panel p-4 text-left text-ink backdrop:bg-black/50">
         <h2 id={title} className="text-lg font-semibold">Copy manually</h2>
         <p className="my-2 text-sm text-muted">Clipboard access failed. Copy the selected text using your device’s Copy action or Ctrl+C / ⌘C.</p>
-        <textarea aria-label="Text to copy" className="mb-3 block w-full rounded border border-line bg-bg p-2 font-mono text-sm" rows={5} readOnly value={text} />
+        <textarea aria-label="Text to copy" className="mb-3 block w-full rounded border border-line bg-bg p-2 font-mono text-sm" rows={5} readOnly />
         <button className="btn-secondary" type="button" onClick={() => fallback.current?.close()}>Close</button>
       </dialog>
     </>
