@@ -664,6 +664,21 @@ function indexRun(n, seconds = 2, variation = 0) {
   return r;
 }
 
+test("legacy prefill sort and minimum grade keep their units and do not require task evidence", () => {
+  const a = makeRun("fast", { prefill_32k_toks: 4400, cold_32k_ttft_ms: 1200, quality_score: 88 });
+  const b = makeRun("slow", { prefill_32k_toks: 1200, cold_32k_ttft_ms: 800, quality_score: 91 });
+  const runs = [a, b];
+  const s = parseView(new URLSearchParams("sort=prefill_32k&minq=85&dir=desc"), runs);
+  assert.equal(s.base, "grade");
+  assert.equal(s.m, "prefill");
+  assert.equal(display(value(a, s, runs), s), "4400 tok/s");
+  assert.equal(board(runs, s).pick, a);
+  assert.equal(board(runs, { ...s, floor: 90 }).pick, b);
+  assert.equal(board(runs, { ...s, m: "cold" }).pick, b);
+  assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);
+  assert.equal(parseView(new URLSearchParams("minq=85&floor=90"), runs).base, "points");
+});
+
 test("fresh visits rank by provisional ReceiptIndex while a timed link uses its own winner", () => {
   const fast = indexRun(1, 10), accurate = indexRun(2, 11);
   fast.evidence.no_think.points.fill(0, 99);

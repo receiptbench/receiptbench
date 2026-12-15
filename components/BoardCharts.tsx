@@ -506,7 +506,7 @@ function Measurements({ s, c, change }: Chart) {
       <h2>{long ? "Long prompt observations" : "Estimated throughput · " + waitScope(s)}</h2>
       <div className="rb-small">
         {long
-          ? "Reported prompt length · first request → replay"
+          ? "Reported prompt length · prefill · first request → replay"
           : "Estimated total · slowest repeat median wait"}
       </div>
       {c.rows.map((r) => {
@@ -519,6 +519,7 @@ function Measurements({ s, c, change }: Chart) {
             {long ? (
               <span>
                 {r.evidence?.prompt_tokens?.toLocaleString("en-US") ?? "Unknown"} tokens ·{" "}
+                {display(r.metrics.prefill_32k_toks ?? null, { ...s, m: "prefill" })} ·{" "}
                 {r.metrics.cold_32k_ttft_ms ?? "—"} → {r.metrics.replay_32k_ttft_ms ?? "—"} ms
               </span>
             ) : (

@@ -400,7 +400,9 @@ export function Workload({ s, change }: Controls) {
                   ? "What percentage of the 109 tasks did the AI get completely right? There’s no time limit."
                   : "How well did the AI use tools? Correct tasks earn two points and partial answers earn one."
                 : kind === "long"
-                  ? "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
+                  ? s.m === "prefill"
+                    ? "Compare the prompt tokens processed per second on the first request. Higher is faster."
+                    : "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
                   : s.m === "index" ? (
                     <>
                       <strong>Correct tool use and timing earn up to 65 of {INDEX_MAX} points.</strong>{" "}
@@ -447,7 +449,7 @@ export function Workload({ s, change }: Controls) {
               <Select
                 title="Minimum score basis"
                 value={s.base}
-                options={{ points: "Min. tool points", passes: "Min. full passes" }}
+                options={{ points: "Min. tool points", passes: "Min. full passes", grade: "Min. reported grade (thinking off)" }}
                 onChange={(base) => change({ base: base as View["base"] })}
               />
               <Toggle
@@ -489,7 +491,7 @@ export function chips(s: View) {
   const labels: Partial<Record<(typeof filters)[number], string>> = {
     model: "Model · " + s.model,
     q: "Search · " + s.q,
-    floor: (s.base === "points" ? "Tool points" : "Full passes") + " ≥ " + s.floor + "%",
+    floor: { points: "Tool points", passes: "Full passes", grade: "Reported grade (thinking off)" }[s.base] + " ≥ " + s.floor + "%",
     ctx: "Context ≥ " + s.ctx,
     wait: waitScope(s) + " · each p50 ≤ " + s.wait + " ms",
     clean: "Zero warnings",
@@ -582,6 +584,7 @@ export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
           <select name="base" className="rb-input" defaultValue={s.base}>
             <option value="points">Tool points</option>
             <option value="passes">Full passes</option>
+            <option value="grade">Reported grade (thinking off)</option>
           </select>
         </label>
         <label>

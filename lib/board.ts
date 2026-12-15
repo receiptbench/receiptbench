@@ -13,7 +13,7 @@ export const workloads = {
   solo: ["One user", "user", ["c1", "adv", "ttft"]],
   shared: ["Shared server", "server", ["c4", "c8"]],
   tools: ["Tool use", "tool", ["points", "passes"]],
-  long: ["Long prompts", "paper", ["replay", "cold", "strict"]],
+  long: ["Long prompts", "paper", ["replay", "cold", "prefill", "strict"]],
 } as const;
 export const labels = {
   timed: "Tasks completed on time",
@@ -26,6 +26,7 @@ export const labels = {
   passes: "Full passes",
   replay: "Replay wait",
   cold: "First request",
+  prefill: "Prefill speed",
   strict: "Exactly 32,768 tokens",
   index: "Balanced · v0.5 provisional",
   balanced: "Balanced",
@@ -50,7 +51,7 @@ export type View = {
   q: string;
   cert: string;
   floor: number;
-  base: "points" | "passes";
+  base: "points" | "passes" | "grade";
   wait: number;
   ctx: number;
   clean: boolean;
@@ -102,7 +103,7 @@ export const profile = (s: View) =>
     (workloads[k][2] as readonly string[]).includes(s.m),
   )!;
 export const mix = (s: View) => s.m === "c4" || s.m === "c8";
-export const low = (s: View) => s.m === "ttft" || profile(s) === "long";
+export const low = (s: View) => s.m === "ttft" || (profile(s) === "long" && s.m !== "prefill");
 export const deadline = (s: View) => (s.limit ? s.limit + " s" : "Any time");
 export const scoreHeading = (s: View) =>
   s.m === "index" ? "ReceiptIndex" : s.m !== "timed" ? label(s) : s.limit ? "By " + deadline(s) : "Full passes";
@@ -183,7 +184,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
     overall: p.get("tilt") || "balanced",
     c1_adv: "adv",
     replay_32k: "replay",
-    prefill_32k: "cold",
+    prefill_32k: "prefill",
     quality: "points",
   };
   const metric = p.get("m") ?? (old && Object.hasOwn(alias, old) ? alias[old] : old) ?? p.get("tilt");
@@ -222,7 +223,8 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   const choice = <T extends string>(k: string, values: readonly T[]) =>
     values.find((v) => v === p.get(k)) ?? values[0];
   s.mode = choice("mode", ["no_think", "think"]);
-  s.base = choice("base", ["points", "passes"]);
+  s.base = s.floor && p.has("minq") && !p.has("floor") && !p.has("base")
+    ? "grade" : choice("base", ["points", "passes", "grade"]);
   s.corpus = choice("corpus", ["both", "draftable", "adversarial"]);
   s.set = choice("set", ["all", "core", "hard"]);
   s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
@@ -382,6 +384,8 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
       return m.replay_32k_ttft_ms ?? null;
     case "cold":
       return m.cold_32k_ttft_ms ?? null;
+    case "prefill":
+      return m.prefill_32k_toks ?? null;
   }
 }
 export function display(n: number | null, s: View) {
@@ -411,12 +415,13 @@ export function reasons(r: Run, s: View) {
     out.push("Requires " + s.cert + " evidence");
   if (s.ctx && (r.context_window ?? 0) < s.ctx) out.push("Declared context below minimum or unknown");
   const t = totals(r, s);
-  if (s.floor && (!t || t[s.base] < s.floor))
+  const score = s.base === "grade" ? r.metrics.quality_score : t?.[s.base];
+  if (s.floor && (score == null || score < s.floor))
     out.push(
-      !t
-        ? "No exact score"
-        : (s.base === "passes" ? "Full passes " : "Tool points ") +
-            t[s.base].toFixed(3) +
+      score == null
+        ? s.base === "grade" ? "No reported grade" : "No exact score"
+        : ({ grade: "Reported grade ", passes: "Full passes ", points: "Tool points " }[s.base]) +
+            score.toFixed(3) +
             "% below " +
             s.floor +
             "%",

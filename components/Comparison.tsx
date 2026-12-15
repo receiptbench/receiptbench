@@ -475,12 +475,12 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       undefined,
       " tokens",
     ),
-    numberRow(
+    ...(s.m === "prefill" ? [] : [numberRow(
       "Long prompt prefill",
       rs.map((r) => r.metrics.prefill_32k_toks ?? null),
       "higher",
       " tok/s",
-    ),
+    )]),
     numberRow(
       "Replay speedup",
       rs.map((r) => r.metrics.replay_32k_speedup_x ?? null),
