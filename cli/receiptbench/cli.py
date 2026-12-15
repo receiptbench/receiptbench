@@ -14,7 +14,7 @@ from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
 from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
 from .util import sha256_bytes
-from .validate import Report, check_dataset_rows, compare, validate_members
+from .validate import Report, check_dataset_rows, compare, requires_nvidia_proof, validate_members
 
 DATASET = hub.PROD
 
@@ -426,7 +426,9 @@ def cmd_run(args):
     fidelity_tier_source = "declared" if explicit_fidelity else "inferred"
     if not is_quick and not args.dry_run:
         print(f"Fidelity tier: {fidelity_tier} ({fidelity_tier_source})", file=sys.stderr, flush=True)
-    hw_class = args.hardware_class or capture.detect_hardware_class(nodes)
+    gpus = capture.gpus()
+    gpu_names = [g["name"] for g in gpus]
+    hw_class = args.hardware_class or capture.detect_hardware_class(nodes, gpus)
     if hw_class and hw_class not in HARDWARE_CLASSES:
         sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
     if hw_class in ("spark-2x", "spark-3x", "spark-4x") and not args.cable and not is_quick and not args.dry_run:
@@ -516,8 +518,7 @@ def cmd_run(args):
                 sys.exit(msg + " Stopping before the benchmark because the submission would fail validation.")
             print(f"Warning: {msg} Continuing locally. This bundle may fail validation.", file=sys.stderr, flush=True)
         sys_os = str((capture.system().get("os") or "")).lower()
-        is_nvidia_class = str(hw_class or "").startswith(("spark-", "rtx-", "h100", "l40s"))
-        if is_nvidia_class:
+        if requires_nvidia_proof(hw_class, gpu_names):
             if not capture.clocks().get("available"):
                 sys.exit("Preflight failed: GPU clock snapshots (nvidia-smi) are unavailable, which fails Certified Check 'GPU clock snapshots before and after'.")
             if sys_os != "windows" and not capture.kernel_errors(since=capture.now()).get("available"):
@@ -628,7 +629,6 @@ def cmd_run(args):
     s = summarize(rows)
     if rows:
         prov["thermal"] = summarize_thermal(rows, prov.get("clocks_before"), prov.get("clocks_after"))
-    gpus = capture.gpus()
     sysinfo = capture.system()
     digest = (prov["container"].get("repo_digests") or [prov["container"].get("image_id")])[0] if prov["container"].get("available") else None
     if isinstance(digest, str):
@@ -683,7 +683,7 @@ def cmd_run(args):
             "driver_cuda": " / ".join(filter(None, [gpus[0]["driver"] if gpus else None, capture.cuda_version()])) or None,
             "clock_cap_mhz": args.clock_cap_mhz,
             "power_limit_w": gpus[0]["power_limit_w"] if gpus else None,
-            "gpus": [g["name"] for g in gpus],
+            "gpus": gpu_names,
             "system": sysinfo,
         },
         "software": {

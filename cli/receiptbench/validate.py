@@ -78,6 +78,17 @@ def validate_members(members, registered_keys=None):
     return rep, result
 
 
+def requires_nvidia_proof(hw_class, gpu_names):
+    if _text(hw_class).startswith(("spark-", "rtx-", "h100", "l40s")):
+        return True
+    # Mixed and unsupported GPU counts are recorded as custom. They still
+    # need the same clock and kernel evidence as named NVIDIA classes.
+    return hw_class == "custom" and isinstance(gpu_names, list) and any(
+        re.search(r"\b(NVIDIA|GeForce|RTX|GB10|H100|L40S)\b", _text(name), re.I)
+        for name in gpu_names
+    )
+
+
 def check_rank(rep, r, members):
     def add(label, ok, note=""):
         rep.add("rank", label, ok, note)
@@ -106,10 +117,8 @@ def check_rank(rep, r, members):
     _check_tool_eval(add, members, m, model)
     p = _dict(r.get("provenance", {}))
     add("Idle-port proof captured", bool(_dict(_dict(p.get("idle", {})).get("listening", {})).get("available")))
-    hw_cls = str(hw.get("hardware_class") or "")
     sys_os = str(_dict(hw.get("system", {})).get("os") or "").lower()
-    is_nvidia_class = hw_cls.startswith(("spark-", "rtx-", "h100", "l40s"))
-    if is_nvidia_class:
+    if requires_nvidia_proof(hw.get("hardware_class"), hw.get("gpus")):
         add("GPU clock snapshots before and after", bool(_dict(p.get("clocks_before", {})).get("available") and _dict(p.get("clocks_after", {})).get("available")))
         if sys_os != "windows":
             k = _dict(p.get("kernel_errors", {}))

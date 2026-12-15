@@ -196,8 +196,9 @@ def _multi_tier(base, count):
     return candidate if candidate in HARDWARE_CLASSES else "custom"
 
 
-def detect_hardware_class(nodes):
-    gpu_list = gpus()
+def detect_hardware_class(nodes, gpu_list=None):
+    if gpu_list is None:
+        gpu_list = gpus()
     count = len(gpu_list)
     names = {g["name"].strip().upper() for g in gpu_list}
     if len(names) > 1:

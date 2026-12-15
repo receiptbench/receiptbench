@@ -75,6 +75,20 @@ class BundleTests(unittest.TestCase):
         rep, _ = validate_members(bundle.read(self.tmp / "a.rbz"))
         self.assertEqual(rep.level, "valid", [c for c in rep.checks if not c["ok"]])
 
+    def test_custom_gpu_proof_follows_inventory_and_platform(self):
+        path = self.tmp / "custom.rbz"
+        proof = {"idle": {"listening": {"available": True}}, "weights": {"files": {"w": "a" * 64}}}
+        for names, system, expected in [
+            (["NVIDIA GeForce RTX 4090"] * 3, "Linux", {"GPU clock snapshots before and after", "Kernel error log empty"}),
+            (["RTX 4090", "RTX 5090"], "Windows", {"GPU clock snapshots before and after"}),
+            (["AMD Radeon RX 7900 XTX"] * 3, "Linux", set()),
+        ]:
+            with self.subTest(names=names, system=system):
+                hw = {"hardware_class": "custom", "gpus": names, "cooling": "air", "system": {"os": system}}
+                make_bundle(path, self.key, hardware=hw, provenance=proof)
+                report, _ = validate_members(bundle.read(path))
+                self.assertEqual({c["label"] for c in report.checks if not c["ok"]}, expected)
+
     def test_harness_clean_flag_must_be_boolean_true(self):
         path = self.tmp / "dirty.rbz"
         harnesses = {name: {"head": pin["commit"], "clean": True} for name, pin in HARNESSES.items()}
