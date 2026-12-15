@@ -532,6 +532,16 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertEqual(cli._server_port("http://localhost/v1"), 80)
         self.assertEqual(cli._server_port("http://[::1]:1234"), 1234)
 
+    def test_docker_selection_respects_the_target_bind_address(self):
+        containers = "lan\tvllm\t192.168.0.3:80->8000/tcp\nlocal\tvllm\t127.0.0.1:80->8000/tcp\n"
+        with patch.object(capture, "sh", return_value=containers):
+            self.assertEqual(capture.detect_docker_container(80), "local")
+            self.assertIsNone(capture.detect_docker_container(80, "::1"))
+        with patch.object(capture, "sh", return_value=containers + "ipv6\tvllm\t[::1]:80->8000/tcp\n"):
+            self.assertIsNone(capture.detect_docker_container(80))
+            self.assertEqual(capture.detect_docker_container(80, "::1"), "ipv6")
+            self.assertEqual(capture.detect_docker_container(80, "127.0.0.1"), "local")
+
     def test_low_parallel_warning_helper(self):
         self.assertEqual(cli._low_parallel_warning(["-c", "65536", "-np", "2"]), 2)
         self.assertIsNone(cli._low_parallel_warning(["-c", "65536", "-np", "8"]))

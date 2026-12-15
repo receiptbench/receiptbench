@@ -428,7 +428,7 @@ def cmd_run(args):
     _fill_run_args(args)
     port = _server_port(args.base_url)
     if not args.dry_run and _is_loopback(args.base_url):
-        cluster = capture.detect_cluster_info(port=port)
+        cluster = capture.detect_cluster_info(port=port, host=urlparse(args.base_url).hostname)
         if args.nodes is None and cluster.get("nodes"):
             args.nodes = cluster["nodes"]
             print(f"Auto-detected --nodes {args.nodes} from cluster interconnect", file=sys.stderr)

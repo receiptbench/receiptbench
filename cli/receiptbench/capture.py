@@ -324,7 +324,7 @@ def parse_qsfp_eeprom(text, speed_gbps=None):
     return " ".join(parts)
 
 
-def detect_docker_container(port=None):
+def detect_docker_container(port=None, host="localhost"):
     """Auto-match a running Docker container serving the target port or known inference engine."""
     out = sh(["docker", "ps", "--format", "{{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Command}}"], timeout=5)
     if not out:
@@ -332,6 +332,10 @@ def detect_docker_container(port=None):
     engine_re = re.compile(r"vllm|sglang|llama|ollama|exllama|tabby|tensorfold|mlx|serve", re.IGNORECASE)
     ignore_re = re.compile(r"sparkdash|dashboard|grafana|prometheus|caddy|nginx|traefik|postgres|redis", re.IGNORECASE)
     candidates = []
+    published = []
+    bindings = {"localhost", "0.0.0.0", "127.0.0.1", "::", "::1"} if host == "localhost" else {
+        host, "::" if ":" in host else "0.0.0.0",
+    }
     for line in out.splitlines():
         parts = line.split("\t")
         if len(parts) < 2:
@@ -344,22 +348,27 @@ def detect_docker_container(port=None):
             continue
         if port and ports:
             # Match the published TCP port, never the container-side port.
-            if re.search(rf":{port}->\d+/tcp\b", ports):
-                return name
+            for mapping in ports.split(","):
+                match = re.fullmatch(rf"(.+):{port}->\d+/tcp", mapping.strip())
+                if match and match[1].strip("[]") in bindings:
+                    published.append(name)
+                    break
             continue
         hay = f"{name} {image} {cmd}"
         if ignore_re.search(name + " " + image):
             continue
         if engine_re.search(hay):
             candidates.append(name)
+    if published:
+        return published[0] if len(published) == 1 else None
     # Host-network containers have no published mappings.
     return candidates[0] if len(candidates) == 1 else None
 
 
-def detect_cluster_info(port=None):
+def detect_cluster_info(port=None, host="localhost"):
     """Auto-detect multi-box cluster size (DGX Spark 2x-4x), interconnect speed, QSFP cable, and Docker container."""
     info = {"nodes": None, "interconnect": None, "cable": None, "container": None}
-    info["container"] = detect_docker_container(port=port)
+    info["container"] = detect_docker_container(port=port, host=host)
 
     # 1. Check Ray cluster status for active node count (common for multi-node vLLM / SGLang on DGX Spark).
     ray_out = sh(["ray", "status"], timeout=5)
