@@ -8,6 +8,8 @@ import { highlights, type Peer, type Summary } from "@/lib/highlights";
 import { ReceiptVersion } from "./RunProofTabs";
 import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
+import { isRanked } from "@/lib/levels";
+import { useRankedReceipt } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { Breakdown, Tags, Limit } from "./RunSummary";
@@ -46,6 +48,7 @@ const hash = () => location.hash.slice(1);
 const empty = () => "";
 
 export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }) {
+  useRankedReceipt(isRanked(r.cert_level) ? r.run_id : null);
   const params = useSearchParams(),
     router = useRouter();
   const s = parseView(new URLSearchParams(params), [r]);

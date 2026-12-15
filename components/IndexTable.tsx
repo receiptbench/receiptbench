@@ -135,7 +135,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         </div>
         <div className="result-legend">{legend}</div>
         <div className="result-guide">
-          <Pop title="Reading the leaderboard" button="Guide" style="rb-link">
+          <Pop title="Guide to reading the leaderboard" button="Guide" style="rb-link">
             <p>ReceiptIndex is provisional. Scores use thinking off and are out of {INDEX_MAX}. The {INDEX_PENDING} long-prompt points are pending for every run.</p>
             <p>The deadline changes the on-time task count only. Rig rank compares all scored runs on the same hardware.</p>
             {legend}

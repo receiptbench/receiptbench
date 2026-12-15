@@ -12,6 +12,7 @@ import { Logo } from "@/components/Logo";
 import { MobileMenu } from "@/components/MobileMenu";
 import { NavLinks } from "@/components/NavLinks";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { ReceiptNavigationProvider, SkipToContent } from "@/components/ViewNavigation";
 import { examplesEnabled } from "@/lib/data";
 import { SITE } from "@/lib/site";
 import "./globals.css";
@@ -85,9 +86,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-dvh">
-        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-amber focus:px-4 focus:py-2 focus:font-semibold focus:text-on-amber">
-          Skip to content
-        </a>
+        <SkipToContent />
+        <ReceiptNavigationProvider>
         <header className="site-header">
           <HeaderSize />
           {examplesEnabled() ? (
@@ -110,6 +110,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main id="main" tabIndex={-1} className="wrap min-h-[60vh] py-4">
           {children}
         </main>
+        </ReceiptNavigationProvider>
         <footer className="border-t border-line">
           <div className="wrap site-footer text-muted">
             <div className="footer-group">
