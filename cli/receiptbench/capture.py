@@ -803,7 +803,7 @@ def normalize_openai_base_url(base_url):
     return raw if raw.endswith("/v1") else raw + "/v1"
 
 
-def inspect_openai_endpoint(base_url, timeout=10, *, served_model=None, model_repo=None):
+def inspect_openai_endpoint(base_url, timeout=10, *, served_model=None, model_repo=None, choose_model=None):
     """Fast preflight check + rich metadata extraction from /v1/models and engine-native status endpoints.
 
     Returns dict: {"url", "model_ids", "engine", "engine_version", "quant", "context_window", "parallelism", "spec_decoding"}.
@@ -837,6 +837,9 @@ def inspect_openai_endpoint(base_url, timeout=10, *, served_model=None, model_re
     requested = served_model or model_repo
     items.sort(key=lambda x: (x["id"].strip() != requested,
                               not (isinstance(x.get("status"), dict) and x["status"].get("value") == "loaded")))
+    if choose_model and not requested and len(items) > 1:
+        served_model = choose_model([x["id"].strip() for x in items])
+        items.sort(key=lambda x: x["id"].strip() != served_model)
     model_ids = [x["id"].strip() for x in items]
     primary = items[0] if items and (not served_model or served_model == model_ids[0]) else {}
     # Server-wide defaults cannot identify a specific model on a multi-model endpoint.

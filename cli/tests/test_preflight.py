@@ -88,6 +88,22 @@ class PreflightAndZeroFormTests(unittest.TestCase):
                 self.assertEqual(args.context_window, 65536)
                 inspect.assert_not_called()
 
+    def test_interactive_choice_selects_metadata_before_suggesting_repo(self):
+        target = "org/second-Q4_K_M"
+        payload = {"data": [
+            {"id": "org/first-FP8", "context_window": 1024, "status": {"value": "loaded"}},
+            {"id": target, "owned_by": "tensorfold", "context_window": 65536},
+        ]}
+        with patch.object(cli, "cmd_run") as run, patch.object(capture, "_get_json", return_value=None), \
+             patch("urllib.request.urlopen", return_value=_FakeResp(payload)) as models:
+            cli.main(["run", "--base-url", "http://mock.invalid", "--revision", "a" * 40, "--cooling", "air"])
+            args = run.call_args.args[0]
+            answers = iter(["2", ""])
+            cli._fill_run_args(args, interactive=True, ask=lambda prompt: next(answers))
+        models.assert_called_once()
+        self.assertEqual((args.served_model, args.model_repo), (target, target))
+        self.assertEqual((args.engine, args.quant, args.context_window), ("tensorfold", "Q4_K_M", 65536))
+
     def test_unknown_served_alias_does_not_inherit_another_models_defaults(self):
         with patch("urllib.request.urlopen", return_value=_FakeResp({"data": [{"id": "org/wrong-FP8"}]})), \
              patch.object(capture, "_get_json", return_value={"model_path": "wrong-FP8", "context_length": 2048}):

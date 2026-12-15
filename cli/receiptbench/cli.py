@@ -136,10 +136,24 @@ def _fill_run_args(args, ask=input, interactive=None):
     _check_base_url(args.base_url)
     args.base_url = capture.normalize_openai_base_url(args.base_url)
 
+    def choose_model(ids):
+        print("Available server models:", file=sys.stderr)
+        for i, model in enumerate(ids, 1):
+            print(f"  [{i}] {model!r}", file=sys.stderr)
+        choices = [str(i) for i in range(1, len(ids) + 1)]
+        selected = _prompt_value("Served model number", default="1", choices=choices, ask=ask)
+        return ids[int(selected) - 1]
+
     if not args.dry_run:
         try:
-            info = capture.inspect_openai_endpoint(args.base_url, served_model=args.served_model, model_repo=args.model_repo)
+            interactive_choice = is_tty and not is_quick and not args.served_model and not args.model_repo
+            info = capture.inspect_openai_endpoint(
+                args.base_url, served_model=args.served_model, model_repo=args.model_repo,
+                choose_model=choose_model if interactive_choice else None,
+            )
             detected_models = info["model_ids"]
+            if interactive_choice and len(detected_models) > 1:
+                args.served_model = detected_models[0]
             if (len(detected_models) > 1 and args.model_repo and not args.served_model
                     and args.model_repo not in detected_models):
                 sys.exit("Multiple models are available and none matches --model-repo. "

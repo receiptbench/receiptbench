@@ -11,7 +11,7 @@ With no flags, `receiptbench run --submit` auto-probes common local OpenAI-compa
 
 Use `receiptbench --version` for the installed package version. This checkout also supports `receiptbench versions` and `receiptbench versions --json` offline. They report the CLI, spec, harness version, archive format and exact benchmark commits. The website’s ReceiptIndex scoring version is selected separately and can change without a new benchmark run.
 
-If an endpoint serves several models, use `--served-model` with the exact ID from `/v1/models`. Keep credentials out of the engine URL. Supply the full flag names shown in `receiptbench run --help`.
+If an endpoint serves several models, choose one by number in the interactive Certified flow or pass `--served-model` with the exact ID from `/v1/models`. Keep credentials out of the engine URL. Supply the full flag names shown in `receiptbench run --help`.
 
 To record server flags with this checkout, put them last after `--launch-args --`. This records redacted launch metadata and leaves the running server unchanged. For example, `receiptbench run --quick --launch-args -- --parallel 8 --ctx-size 32768`.
 
