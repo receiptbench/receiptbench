@@ -5,11 +5,15 @@ pip install "receiptbench[hub]"
 receiptbench run --submit
 ```
 
-Certified runs require Python 3.11 or later.
+Certified runs require Python 3.11 or later. Use `receiptbench run --quick` for a short local test. Run without `--quick` or `--submit` to save a Certified bundle locally. Upload requires a passing bundle, a matching Hugging Face username and approval. Inspect the entire archive before approving because the preview may truncate large files.
 
 With no flags, `receiptbench run --submit` auto-probes common local OpenAI-compatible ports (`8000`, `8080`, `11434`, `1234`, `30000`), detects the served model ID and Hugging Face HEAD commit, and prompts only for missing fields.
 
-Explicit flags for scripts and headless runs:
+If an endpoint serves several models, use `--served-model` with the exact ID from `/v1/models`. Keep credentials out of the engine URL. Supply the full flag names shown in `receiptbench run --help`.
+
+To record server flags with this checkout, put them last after `--launch-args --`. This records redacted launch metadata and leaves the running server unchanged. For example, `receiptbench run --quick --launch-args -- --parallel 8 --ctx-size 32768`.
+
+These commands show explicit settings, local validation and a separate upload.
 
 ```
 receiptbench run --submit --base-url http://localhost:8000 --model-repo ORG/MODEL --engine vllm --quant FP8 --cooling "stock air"

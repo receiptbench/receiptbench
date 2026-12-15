@@ -1009,45 +1009,67 @@ def main(argv=None):
     k.add_argument("--key")
     k.set_defaults(fn=cmd_keygen)
 
-    r = sub.add_parser("run", help="run the pinned harnesses and write one signed bundle")
-    r.add_argument("--base-url", default="", help="OpenAI-compatible server URL (optional: auto-probes local ports)")
-    r.add_argument("--model-repo", default="", help="HF repo id (optional: prompted interactively if omitted)")
-    r.add_argument("--revision", default="", help="40-char HF commit sha (optional: auto-resolved from HF HEAD when omitted)")
-    r.add_argument("--served-model", help="model name the server expects, if not the repo id (auto-detected from /v1/models)")
-    r.add_argument("--tokenizer-repo", default="", help="optional HF repo containing tokenizer.json (for GGUF repos without base_model metadata)")
-    r.add_argument("--recipe-url", default="", help="optional https:// URL to the deployment recipe, playbook, or build guide")
-    r.add_argument("--engine", default="", choices=["", *ENGINES])
-    r.add_argument("--engine-version", default="")
-    r.add_argument("--quant", default="", help="quantization label (e.g. FP8, Q4_K_M)")
-    r.add_argument("--fidelity-tier", default="", choices=["", *FIDELITY_TIERS], help="optional precision tier override (lossless, calibrated, lossy; auto-inferred if omitted)")
-    r.add_argument("--skip-prefix-replay", action="store_true", help="skip the optional 32K prefix-cache replay TTFT probe")
-    r.add_argument("--skip-fidelity-probe", action="store_true", help="skip the optional teacher-forced NLL probe")
-    r.add_argument("--cooling", default="", help="the one field you type by hand")
-    r.add_argument("--cable", default="", help="multi-box rigs only")
-    r.add_argument("--hardware-class", choices=HARDWARE_CLASSES)
-    r.add_argument("--nodes", type=int, default=None, help="number of nodes in multi-box clusters (auto-detected when omitted)")
-    r.add_argument("--parallelism", default="")
-    r.add_argument("--interconnect", default="")
-    r.add_argument("--container", help="docker container name serving the model")
-    r.add_argument("--context-window", type=int)
-    r.add_argument("--draft-model-repo")
-    r.add_argument("--draft-model-revision")
-    r.add_argument("--spec-decoding", default="none", choices=["none", "ngram", "draft", "eagle", "mtp"])
-    r.add_argument("--launch-args", nargs="*", default=[])
-    r.add_argument("--clock-cap-mhz", type=int)
-    r.add_argument("--ambient-c", type=float, help="optional self-reported ambient room temperature in C (-100 to 100)")
-    r.add_argument("--wall-watts", type=float, help="optional self-reported whole-system wall power under load (W)")
-    r.add_argument("--wall-watts-idle", type=float, help="optional self-reported whole-system wall power at idle (W)")
-    r.add_argument("--start-state", default="", choices=["", *START_STATES], help="optional self-reported thermal state before warmup (cold or warm)")
-    r.add_argument("--submitter", default="", help="your HF username; with --submit it must match your Hugging Face sign-in")
-    r.add_argument("--notes", default="")
-    r.add_argument("--out")
-    r.add_argument("--key")
-    r.add_argument("--dry-run", action="store_true", help="fetch harnesses and capture provenance, skip the model")
-    r.add_argument("--quick", action="store_true", help="Tier 1 local dev check (~2 min, C1/C4, 15s window, unranked; cannot be submitted)")
-    r.add_argument("--submit", action="store_true", help="after the run, sign in to Hugging Face and open a pull request on the results dataset")
-    r.add_argument("--dataset", default=hub.DATASET)
-    r.add_argument("--yes", action="store_true", help="skip the upload confirmation (the preview still prints)")
+    r = sub.add_parser(
+        "run", allow_abbrev=False, help="benchmark a server and save a signed receipt",
+        usage="%(prog)s [--quick | --dry-run | --submit] [options] [--launch-args -- SERVER_ARGS...]",
+        description="Run a local Certified benchmark by default (about 20–35 min or longer).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples
+  receiptbench run --quick
+  receiptbench run --base-url http://localhost:8000 --cooling "stock air"
+  receiptbench run --submit
+  receiptbench run --launch-args -- --parallel 8 --ctx-size 32768
+
+With --launch-args --, everything after the separator describes the server.
+Put all ReceiptBench options first. Review the full archive before publishing.""",
+    )
+    mode = r.add_argument_group("run mode")
+    mode.add_argument("--quick", action="store_true", help="local smoke test (2–3 min, unranked, no upload)")
+    mode.add_argument("--dry-run", action="store_true", help="fetch harnesses and record provenance without benchmarking")
+    mode.add_argument("--submit", action="store_true", help="sign in before benchmarking and review the public upload afterwards")
+
+    model = r.add_argument_group("server and model")
+    model.add_argument("--base-url", default="", metavar="URL", help="HTTP(S) engine URL (default: discover a local server)")
+    model.add_argument("--model-repo", default="", metavar="ORG/MODEL", help="Hugging Face model repository")
+    model.add_argument("--served-model", metavar="ID", help="exact ID from /v1/models for an alias or a multi-model server")
+    model.add_argument("--revision", default="", metavar="SHA", help="40-character commit (default: resolve HEAD)")
+    model.add_argument("--tokenizer-repo", default="", metavar="ORG/MODEL", help="base tokenizer if the weights lack tokenizer.json")
+    model.add_argument("--engine", default="", choices=["", *ENGINES], metavar="ENGINE", help=", ".join(ENGINES))
+    model.add_argument("--engine-version", default="", metavar="VERSION")
+    model.add_argument("--quant", default="", help="quantization label such as FP8 or Q4_K_M")
+    model.add_argument("--context-window", type=int, metavar="TOKENS")
+    model.add_argument("--spec-decoding", default="none", choices=["none", "ngram", "draft", "eagle", "mtp"])
+    model.add_argument("--draft-model-repo", metavar="ORG/MODEL")
+    model.add_argument("--draft-model-revision", metavar="SHA")
+    model.add_argument("--launch-args", nargs="*", default=[], metavar="ARG", help="record server arguments as metadata (see examples)")
+    model.add_argument("--container", help="Docker container serving the model")
+
+    rig = r.add_argument_group("hardware and operating conditions")
+    rig.add_argument("--cooling", help="cooling used during the run", default="")
+    rig.add_argument("--cable", default="", help="connection between boxes in a multi-node rig")
+    rig.add_argument("--hardware-class", choices=HARDWARE_CLASSES, metavar="CLASS", help="override auto-detection with one of " + ", ".join(HARDWARE_CLASSES))
+    rig.add_argument("--nodes", type=int, default=None, help="number of nodes (default: auto-detect)")
+    rig.add_argument("--parallelism", default="")
+    rig.add_argument("--interconnect", default="")
+    rig.add_argument("--clock-cap-mhz", type=int, metavar="MHZ")
+    rig.add_argument("--ambient-c", type=float, help="room temperature in Celsius (-100 to 100)")
+    rig.add_argument("--wall-watts", type=float, help="whole-system power under load in watts")
+    rig.add_argument("--wall-watts-idle", type=float, help="whole-system power at idle in watts")
+    rig.add_argument("--start-state", default="", choices=["", *START_STATES], metavar="STATE", help="thermal state before warmup: " + " or ".join(START_STATES))
+
+    probes = r.add_argument_group("optional measurements")
+    probes.add_argument("--fidelity-tier", default="", choices=["", *FIDELITY_TIERS], metavar="TIER", help="override inferred precision: " + ", ".join(FIDELITY_TIERS))
+    probes.add_argument("--skip-prefix-replay", action="store_true", help="skip the 32K prefix-cache replay probe")
+    probes.add_argument("--skip-fidelity-probe", action="store_true", help="skip the teacher-forced NLL probe")
+
+    output = r.add_argument_group("receipt and publication")
+    output.add_argument("--out", metavar="FILE", help="where to save the signed .rbz archive")
+    output.add_argument("--submitter", default="", help="Hugging Face username (must match your sign-in for upload)")
+    output.add_argument("--recipe-url", default="", metavar="URL", help="HTTPS link to your setup guide")
+    output.add_argument("--notes", default="", help="notes included in the archive")
+    output.add_argument("--key", metavar="FILE", help="local signing key path")
+    output.add_argument("--dataset", default=hub.DATASET, help="target results dataset")
+    output.add_argument("--yes", action="store_true", help="skip the interactive upload prompt (noninteractive consent still required)")
     r.set_defaults(fn=cmd_run)
 
     v = sub.add_parser("validate", help="check a bundle")
@@ -1111,7 +1133,16 @@ def main(argv=None):
     mf.set_defaults(fn=cmd_admin_fixture)
 
     p.add_argument("--allow-root", action="store_true", help="allow running as root (not recommended: the harnesses are third-party code)")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    launch_tail = None
+    if "--" in argv:
+        separator = argv.index("--")
+        if separator and argv[separator - 1] == "--launch-args" and "run" in argv[:separator]:
+            launch_tail = argv[separator + 1:]
+            argv = argv[:separator]
     args = p.parse_args(argv)
+    if launch_tail is not None:
+        args.launch_args = launch_tail
     if hasattr(os, "geteuid") and os.geteuid() == 0 and not args.allow_root:
         sys.exit("Refusing to run as root. The harnesses are third-party code. Run as your normal user; to read the kernel log, "
                  "add your user to the systemd-journal group. Pass --allow-root only if you accept that risk.")

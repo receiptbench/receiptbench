@@ -340,6 +340,21 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         for url in ("https://proxy.example/path/v1", "http://localhost:8000", "http://[::1]:8080"):
             cli._check_base_url(url)
 
+    def test_launch_flags_do_not_change_benchmark_options(self):
+        with patch.object(cli, "cmd_run") as run:
+            tail = ["--parallel", "8", "--ctx-size", "4096", "--submit"]
+            cli.main(["run", "--parallelism", "TP2", "--launch-args", "--", *tail])
+            parsed = run.call_args.args[0]
+            self.assertEqual(parsed.parallelism, "TP2")
+            self.assertFalse(parsed.submit)
+            self.assertEqual(parsed.launch_args, tail)
+            cli.main(["run", "--launch-args", "legacy", "value", "--quick"])
+            self.assertEqual(run.call_args.args[0].launch_args, ["legacy", "value"])
+            self.assertTrue(run.call_args.args[0].quick)
+            with patch.object(cli.sys, "stderr", io.StringIO()), self.assertRaises(SystemExit):
+                cli.main(["run", "--launch-args", "--parallel", "8"])
+            self.assertEqual(run.call_count, 2)
+
     def test_quick_cannot_be_combined_with_submit(self):
         with self.assertRaises(SystemExit) as ctx:
             cli.main(["run", "--quick", "--submit"])
