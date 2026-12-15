@@ -32,6 +32,7 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
           <span className="font-semibold text-muted">Requirements</span>
           <span className="req-pill">uv</span>
           <span className="req-pill">git</span>
+          <span className="req-pill">Python 3.11+ for Certified</span>
           <span className="req-pill">Hugging Face account to publish</span>
           <span className="req-pill">OpenAI-compatible API</span>
         </div>

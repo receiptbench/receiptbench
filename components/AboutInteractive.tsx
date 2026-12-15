@@ -61,7 +61,7 @@ const REDACT_SAMPLES = [
 const NETWORK_CALLS = [
   { host: "github.com", why: "Clone pinned sparklab & tool-eval-bench commits", required: "Always" },
   { host: "pypi.org", why: "Install tool-eval-bench dependencies into an isolated venv", required: "First run" },
-  { host: "huggingface.co", why: "Resolve HEAD SHA, fetch weight hashes/tokenizer, upload PR with --submit", required: "Always / submit" },
+  { host: "huggingface.co", why: "Check the pinned model card and weight hashes, resolve missing revisions and fetch the tokenizer as needed. Upload only with approval.", required: "Certified / submit" },
   { host: "Your local server", why: "Preflight /v1/models and run both benchmark harnesses", required: "Always" },
 ];
 

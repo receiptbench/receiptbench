@@ -4,10 +4,10 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 
 ## 1. Install
 
-Nothing to install ahead of time. `uvx` downloads the released CLI from PyPI:
+Use `uvx` to download the released CLI from PyPI. Certified runs require Python 3.11 or later.
 
 ```
-uvx --from "receiptbench[hub]==0.3.1" receiptbench versions --json
+uvx --from "receiptbench[hub]==0.3.2" receiptbench versions --json
 ```
 
 Check `cli_version` against the pinned version above. This command reports the benchmark commits without contacting the model server. Use `--version` for the package version alone.
@@ -22,14 +22,16 @@ Check which local OpenAI-compatible server is running (the CLI auto-probes ports
 - the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`) and the quant (optional `--fidelity-tier lossless|calibrated|lossy` if you want to override auto-inference)
 - their cooling, and on multi-box rigs their cable
 
-On multi-model servers, pin `--revision` and check `--context-window` against the selected model. If the CLI offers a numbered list, ask the person to confirm the model before choosing. Stop if the ID or metadata does not match.
+On multi-model servers, pin `--revision` and check `--context-window` against the selected model. If the CLI lists several served IDs, confirm the intended ID with the person. Stop if the selected server snapshot differs from the declared model or revision.
+
+If the CLI asks which upstream model was used, let the person choose or press Enter for **Unknown**. Never guess from a server alias. A manual selection counts as **Detected**. Report the model source label separately from run certification. **Verified** describes the declared checkpoint. It cannot prove which weights were in memory. **Unknown** alone does not disqualify a run.
 
 Never ask for, read or print tokens or keys.
 
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub]==0.3.1" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.3.2" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
@@ -41,7 +43,7 @@ This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachabilit
 Use `--quick` for a 2–3 minute local test before a Certified run. Quick tests are unranked and never uploaded.
 
 ```
-uvx --from "receiptbench[hub]==0.3.1" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.3.2" receiptbench run --quick
 ```
 
 ## 4. Verify the hardware
@@ -52,7 +54,7 @@ The CLI detects the hardware class automatically (including multi-GPU RTX 3090/4
 
 `--submit` reuses an existing `hf` CLI login if available. If a browser sign-in code appears, pause and let the person approve it before the displayed time limit. Ask them to choose "Do not grant access to any of your organizations" on the Hugging Face screen, then click Authorize. Browser sign-in lasts for this process and may require fresh approval next time.
 
-Before publishing, let the person inspect the entire signed archive and approve the upload in their terminal. The CLI opens a pull request on the `receiptbench/results` dataset and prints the link.
+Before publishing, let the person inspect the entire signed archive, including any upstream repository IDs and model selection, and approve the upload in their terminal. The CLI opens a pull request on the `receiptbench/results` dataset and prints the link.
 
 If the checklist shows a failed check, report it with its fix. Do not submit a bundle that failed integrity checks. Dry runs (`--dry-run`) are never submitted.
 
@@ -61,8 +63,8 @@ Track the pull request number at [Submission status](https://receiptbench.dev/su
 For a saved bundle, the first command checks it without uploading. It may contact Hugging Face to verify a saved login. Only run the second command if checks pass and the person wants to submit.
 
 ```
-uvx --from "receiptbench[hub]==0.3.1" receiptbench submit receiptbench-XXXX.rbz --check
-uvx --from "receiptbench[hub]==0.3.1" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub]==0.3.2" receiptbench submit receiptbench-XXXX.rbz --check
+uvx --from "receiptbench[hub]==0.3.2" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent

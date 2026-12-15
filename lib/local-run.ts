@@ -2,7 +2,7 @@ import { engineId, ref, rig } from "./board.ts";
 import { resolveFidelity } from "./fidelity.ts";
 import { engineFullLabel, hardwareLabel } from "./hardware.ts";
 import { buildRunCommand, runFieldStatus, type RunFields } from "./run-command.ts";
-import { CHECK_VERSIONS, SITE } from "./site.ts";
+import { CHECK_VERSIONS, MODEL_SOURCE_PROMPT, SITE } from "./site.ts";
 import type { Run } from "./types";
 
 export function localFields(r: Run): RunFields {
@@ -62,7 +62,8 @@ export function localRun(r: Run, fields: RunFields, quick: boolean) {
     !r.example && "Original hardware class · " + hardwareLabel(r.hardware.hardware_class),
     !r.recipe_url && "The contributor did not provide server startup instructions.",
     "Use an already running compatible server. Stop if it is missing, ambiguous or mismatched. Do not start or reconfigure services.",
-    !quick && "Ask me for actual cooling and any multi-box cable details. Let me answer interactive prompts.",
+    !quick && "Use Python 3.11 or later. Ask me for actual cooling and any multi-box cable details. Let me answer interactive prompts.",
+    quick ? "Report the model source label if available. Quick checks skip the Hugging Face weight lookup." : MODEL_SOURCE_PROMPT,
     "Review this command with me, then run it in an interactive terminal after I confirm.",
     command,
     "Report any setup differences, failed checks and local results. Do not claim an exact reproduction without checking the setup.",

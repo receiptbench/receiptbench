@@ -10,6 +10,18 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "cli-v0-3-2",
+    version: "cli-v0.3.2",
+    date: "2026-12-15",
+    title: "See the declared model release and its source",
+    scopes: ["cli", "site"],
+    items: [
+      { scope: "cli", text: "The CLI checks local metadata and the pinned Hugging Face model card. If a Certified run offers upstream models, choose one or press Enter for Unknown. Snapshot mismatches stay Unknown." },
+      { scope: "site", text: "Release labels appear beside model names. On new receipts, open Evidence → Model source to see Verified, Detected or Unknown and the supporting evidence. These labels are separate from run certification." },
+      { scope: "site", text: "Website commands and agent prompts use CLI 0.3.2. Earlier receipts, scores and rankings are unchanged." },
+    ],
+  },
+  {
     id: "cli-v0-3-1",
     version: "cli-v0.3.1",
     date: "2026-12-15",

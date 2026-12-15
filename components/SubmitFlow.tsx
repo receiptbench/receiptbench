@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CHECK_VERSIONS, UVX } from "@/lib/site";
+import { CHECK_VERSIONS, MODEL_SOURCE_PROMPT, UVX } from "@/lib/site";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
@@ -43,11 +43,12 @@ Follow https://receiptbench.dev/agents.md and verify the CLI and benchmark versi
 ${CHECK_VERSIONS}
 ${step1}
 Confirm the exact served model ID from /v1/models. For aliases or multiple models, use --served-model with that ID. Pin the revision and confirm the context length matches the intended model.
-2. Run this command in an interactive terminal.
+2. Run this command in an interactive terminal with Python 3.11 or later.
 ${cmd}
 3. If a Hugging Face sign-in code appears during preflight, stop and let me approve it. On the Hugging Face screen, pick "Do not grant access to any of your organizations", then click Authorize. Never ask for, read or print tokens or keys.
-4. Show me the validation checklist and the Markdown receipt table. If anything fails, tell me how to fix it and do not submit.
-5. Pause for my review of the full archive and let me approve publication in the terminal. Never pass --yes. Send me the pull request link if approved.`;
+4. ${MODEL_SOURCE_PROMPT}
+5. Show me the validation checklist and the Markdown receipt table. If anything fails, tell me how to fix it and do not submit.
+6. Pause for my review of the full archive and let me approve publication in the terminal. Never pass --yes. Send me the pull request link if approved.`;
 }
 
 export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
@@ -81,7 +82,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
         </div>
         <div role="status">{quick?"About 2–3 minutes. This check stays local and cannot be submitted.":"Allow 20–35 minutes or longer. A signed bundle becomes public if you approve the upload."}</div>
         {!quick && <details><summary>Preview public fields</summary>
-          <p>A public bundle includes your contributor name, model revision, hardware, software settings, metadata, benchmark outputs and logs. Review the original files before you approve. The terminal preview can shorten large files.</p>
+          <p>A public bundle includes your contributor name, model revision, hardware, software settings, metadata, benchmark outputs and logs. It can include upstream repository IDs and your model selection. Review the original files before you approve. The terminal preview can shorten large files.</p>
         </details>}
         {quick&&<>
           <p>Start the local model server, then run this command. Check the detected hardware and endpoint before starting a full run.</p>
@@ -139,7 +140,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
             <ol className="grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-3">
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
                 <span className="font-mono text-xs font-semibold text-gold">01 · PREFLIGHT</span>
-                <p className="mt-1 text-ink">Checks Hugging Face sign-in, the model list and a short streaming chat.</p>
+                <p className="mt-1 text-ink">Checks sign-in, the model list, streaming chat and model source. If asked about the upstream model, choose one or press Enter for Unknown.</p>
               </li>
               <li className="rounded-lg bg-panel2 px-3.5 py-3">
                 <span className="font-mono text-xs font-semibold text-gold">02 · BENCHMARK (~20–35m+)</span>

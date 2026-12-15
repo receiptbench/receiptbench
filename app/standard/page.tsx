@@ -251,6 +251,15 @@ export default function Standard() {
           </p>
         </div>
         <TrustLadderInteractive />
+        <details className="disclosure">
+          <summary>How does model source verification differ from run certification?</summary>
+          <p className="mt-3 text-sm text-muted">
+            Open Evidence → Model source on receipts from CLI 0.3.2 or later. <strong>Verified</strong> means the declared checkpoint has corroborating evidence.
+            {" "}<strong>Detected</strong> means the CLI inferred a likely source or the contributor picked one.
+            {" "}<strong>Unknown</strong> means evidence is missing or conflicting. These labels cannot prove which weights were loaded.
+            They do not affect scores or certification. A Verified run still requires an independent rerun.
+          </p>
+        </details>
       </section>
 
       {/* 2. What a Ranked Run Executes */}
