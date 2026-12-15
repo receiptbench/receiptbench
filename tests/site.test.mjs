@@ -137,7 +137,13 @@ test("copyable documentation and agent instructions use the site installer", () 
     const doc = readFileSync(new URL("../" + name, import.meta.url), "utf8");
     const installs = [...doc.matchAll(/uvx --from "receiptbench\[hub\]==[^"]+"/g)].map(m => m[0]);
     assert.deepEqual([...new Set(installs)], [UVX], name);
+    const pins = [...doc.matchAll(/receiptbench\[hub\]==([\d.]+)/g)].map(m => m[1]);
+    assert.deepEqual([...new Set(pins)], [CLI_VERSION], name);
     if (name === "README.md") assert.ok(doc.includes(GIT_SOURCE));
+    if (name === "AGENTS.md") {
+      assert.match(doc, /press Enter for \*\*Unknown\*\*/);
+      assert.match(doc, /Never pass `--yes`/);
+    }
   }
 });
 
@@ -162,6 +168,13 @@ test("full and quick local commands agree with their agent prompts and stay sepa
     assert.match(command, /--engine 'tensorfold' --quant 'EXL3-2.8bpw'/);
     assert.ok(prompt.includes(command));
     assert.match(prompt, /Keep the result local/);
+    if (quick) {
+      assert.match(prompt, /skip the Hugging Face weight lookup/);
+      assert.doesNotMatch(prompt, /which upstream model/);
+    } else {
+      assert.match(prompt, /press Enter for Unknown/);
+      assert.match(prompt, /separately from run certification/);
+    }
     assert.doesNotMatch(prompt, /--submit|--yes|other machine|UNTRUSTED/);
     assert.doesNotMatch(setupText(r), /localhost|EXL3-2.8bpw|other machine/);
   }

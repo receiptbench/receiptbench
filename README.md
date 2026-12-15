@@ -38,34 +38,38 @@ ReceiptBench fixes the things that make a number comparable:
 
 ## Quickstart
 
-You need [uv](https://docs.astral.sh/uv/) and a model server with an OpenAI-compatible API.
+You need [uv](https://docs.astral.sh/uv/), Git and a model server with an OpenAI-compatible API. Certified runs require Python 3.11 or later.
 
 ```sh
 # 1. Check the CLI and pinned benchmark commits. Add --json for machine-readable output.
-uvx --from "receiptbench[hub]==0.3.1" receiptbench versions
+uvx --from "receiptbench[hub]==0.3.2" receiptbench versions
 
 # 2. Optional 2–3 minute local smoke test (Tier 1, unranked, never uploads)
-uvx --from "receiptbench[hub]==0.3.1" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.3.2" receiptbench run --quick
 
 # 3. Run a full Certified benchmark (~20-35 min on fast GPUs; longer at ~30 tok/s) and open a submission PR
 # Auto-detects local OpenAI-compatible ports (common ports + active listening TCP ports), served model ID,
 # engine, quant, context window, spec decoding, Docker container, multi-node cluster/cable and revision.
-uvx --from "receiptbench[hub]==0.3.1" receiptbench run --submit
+uvx --from "receiptbench[hub]==0.3.2" receiptbench run --submit
 
 # Or pass explicit flags. Use --tokenizer-repo for GGUF repos without base_model metadata.
 # Without --revision, Certified uses a matching local snapshot when detected, otherwise Hugging Face HEAD.
-uvx --from "receiptbench[hub]==0.3.1" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.3.2" receiptbench run --submit \
   --base-url http://localhost:8000/v1 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-`uvx` downloads the pinned release from PyPI. For an existing pip installation, run `python -m pip install --upgrade "receiptbench[hub]==0.3.1"` in its environment. Use `receiptbench --version` to check the installed CLI. ReceiptIndex scoring is versioned separately on the website.
+`uvx` downloads the pinned release from PyPI. For an existing pip installation, run `python -m pip install --upgrade "receiptbench[hub]==0.3.2"` in its environment. Use `receiptbench --version` to check the installed CLI. ReceiptIndex scoring is versioned separately on the website.
 
-You can also check the same CLI from the Git tag with `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.1#subdirectory=cli" receiptbench versions`.
+You can also check the same CLI from the Git tag with `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.2#subdirectory=cli" receiptbench versions`.
 
 **Certified window and preflight.** With `--submit`, the CLI checks Hugging Face sign-in before benchmarking. It checks `/v1/models`, makes a short streaming request to `/v1/chat/completions`, and checks the tokenizer. For aliases or multiple models, pass the exact ID from `/v1/models` with `--served-model`. Check the revision and context length for that model. The Certified SparkLab run uses a 10-second warmup and a 45-second measurement window for three repeats at C1, C4 and C8. Tool-Eval runs Hard Mode with thinking on and off. Throughput repeat noise must stay at or below 10%.
+
+**Model source.** CLI 0.3.2 checks local model metadata when available and the pinned Hugging Face model card during Certified preflight. If the upstream model is ambiguous, choose a candidate or press Enter for **Unknown**. The signed bundle can include upstream repository IDs and your selection. Review them before publishing.
+
+Open **Evidence → Model source** on a new receipt. **Verified** means the declared checkpoint has corroborating evidence. **Detected** means the CLI inferred a likely source or you selected it. **Unknown** means evidence is missing or conflicts. These labels cannot prove which weights were in memory and do not affect the score or run certification.
 
 **Signing in to submit.** The CLI reuses an existing Hugging Face sign-in when available. For browser sign-in, follow these steps.
 
