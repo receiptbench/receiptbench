@@ -995,11 +995,12 @@ test("v0.7 and v0.6 score only thinking-off full passes and smoothly reward comp
     assert.ok(Math.abs(timingCredit(seconds) - credit) < 1e-12);
     const r = indexRun(1);
     r.evidence.no_think.centiseconds.fill(Math.round(seconds * 100));
+    const speedCreditSum = r.evidence.no_think.centiseconds.reduce((sum, cs) => sum + timingCredit(cs / 100), 0);
     for (const [version, accuracy] of [["0.7", 90], ["0.6", 80]]) {
       const result = provisionalIndex(r, version);
       assert.equal(result.tools, accuracy);
       assert.ok(Math.abs(result.timing - 10 * credit) < 1e-12);
-      assert.equal(result.total, result.tools + result.timing);
+      assert.equal(result.total, version === "0.7" ? (90 * 109 + 10 * speedCreditSum) / 109 : result.tools + result.timing);
     }
   }
   const r = indexRun(2, 17);
@@ -1042,7 +1043,18 @@ test("v0.7 and v0.6 give equal credit across core and hard tasks and preserve ex
   assert.ok(provisionalIndex(a, "0.5").tools > provisionalIndex(b, "0.5").tools);
 });
 
-test("preview respects listing status and hardware rank boundaries and never mutates inputs", () => {
+test("full speed credit gives exactly zero change from normalized v0.6 to v0.7", () => {
+  const runs = [98, 99].map(correct => {
+    const run = indexRun(correct, 2);
+    run.evidence.no_think.points.fill(0, correct);
+    run.metrics.tool_eval_hard_score.no_think = Math.round(100 * correct / 109);
+    return run;
+  });
+  const { rows } = scoringPreview(runs).sections[0];
+  assert.deepEqual(rows.map(r => [r.correct, r.delta]), [[99, 0], [98, 0]]);
+});
+
+test("scoring comparison respects listing status and hardware rank boundaries and never mutates inputs", () => {
   const solo = { ...indexRun(1), hardware: { hardware_class: "spark-1x" } };
   const runs = [indexRun(3, 17), solo, indexRun(2, 13), timedRun(4),
     { ...indexRun(5), hidden: true }, { ...indexRun(6), example: true },
@@ -1155,7 +1167,7 @@ test("v0.7 can favor one extra pass when rescaling v0.6 would preserve the faste
   accurate.metrics.tool_eval_hard_score.no_think = 92;
   const runs = [fast, accurate];
   const old = board(runs, { ...defaults, indexVersion: "0.6" });
-  const next = board(runs, { ...defaults, indexVersion: "0.7" });
+  const next = board(runs, parseView(new URLSearchParams(), runs));
   assert.deepEqual(runs.map(old.rank), [1, 2]);
   assert.deepEqual(runs.map(r => (old.score(r) * 100 / 90).toFixed(2)), ["90.83", "90.78"]);
   assert.deepEqual(runs.map(next.rank), [2, 1]);
@@ -1165,6 +1177,20 @@ test("v0.7 can favor one extra pass when rescaling v0.6 would preserve the faste
     assert.equal(before.timing, after.timing);
     assert.ok(Math.abs(after.total - before.total - 10 * (after.corePasses + after.hardPasses) / 109) < 1e-12);
   }
+});
+
+test("v0.7 keeps an exact tie when extra accuracy offsets slower correct answers", () => {
+  const fast = indexRun(1, 2), accurate = indexRun(2, 2);
+  fast.evidence.no_think.points.fill(0, 100);
+  fast.metrics.tool_eval_hard_score.no_think = 92;
+  accurate.evidence.no_think.points.fill(0, 101);
+  accurate.evidence.no_think.centiseconds.fill(1700, 81, 101);
+  accurate.metrics.tool_eval_hard_score.no_think = 93;
+  const runs = [fast, accurate];
+  const result = board(runs, { ...defaults, indexVersion: "0.7" });
+  assert.deepEqual(runs.map(result.score), [10000 / 109, 10000 / 109]);
+  assert.deepEqual(runs.map(result.rank), [1, 1]);
+  assert.deepEqual(scoringPreview(runs).sections[0].rows.map(row => [row.previous, row.rank]), [[1, 1], [2, 1]]);
 });
 
 test("v0.7 and v0.6 break display ties using the unrounded score", () => {
@@ -1224,7 +1250,7 @@ test("new Index visits use v0.7, saved v2 Index links use v0.4 and new share lin
   const read = q => parseView(new URLSearchParams(q), []);
   for (const invalid of ["0.3", "0.60", "0.70", "0.8", "normalized", 0.6, 0.7, null, undefined, "constructor"])
     assert.equal(isIndexVersion(invalid), false);
-  for (const q of ["", "m=index", "v=2&m=timed", "m=index&indexVersion=bad"])
+  for (const q of ["", "m=index", "v=2&m=timed", "m=index&indexVersion=bad", "m=index&indexVersion=normalized"])
     assert.equal(read(q).indexVersion, "0.7");
   for (const version of INDEX_VERSIONS)
     assert.equal(read("v=2&m=index&indexVersion=" + version).indexVersion, version);
@@ -1259,6 +1285,7 @@ test("versioned receipts, exports, comparison and return links preserve both the
     assert.ok(md.includes("https://receiptbench.dev" + method + ")"));
     for (const text of [md, postText(a, indexVersion)]) {
       assert.ok(text.includes("ReceiptIndex v" + indexVersion));
+      assert.doesNotMatch(text, /v0\.7(?: ·)? preview/i);
       assert.ok(text.includes(index.total.toFixed(2) + (current ? "/100" : "/90")));
       assert.equal(/provisional/i.test(text), !current);
       assert.equal(/pending/i.test(text), !current);

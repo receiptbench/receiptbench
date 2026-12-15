@@ -107,10 +107,15 @@ export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX
     const { count, credit } = passes(tasks, 0, 109);
     const hardPasses = tasks.points.slice(69).filter(score => score === 2).length;
     const parts = taskParts(version);
-    const tools = parts[0].max * count / 109;
-    const timing = parts[1].max * credit / 109;
+    const accuracyPoints = parts[0].max * count;
+    const speedPoints = parts[1].max * credit;
+    const tools = accuracyPoints / 109;
+    const timing = speedPoints / 109;
+    // Divide once so equal weighted sums tie. Keep v0.6's original arithmetic
+    // for previously published scores and ranks.
+    const total = version === "0.6" ? tools + timing : (accuracyPoints + speedPoints) / 109;
     return {
-      version, total: tools + timing, tools, timing,
+      version, total, tools, timing,
       corePasses: count - hardPasses, hardPasses, spreadPct: worst,
     };
   }

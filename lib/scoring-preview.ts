@@ -23,10 +23,12 @@ export function scoringPreview(runs: Run[], byHardware = false) {
     const proposed = provisionalIndex(run, "0.7");
     if (!prior || !proposed) return [];
     const normalized = prior.total * scale;
+    const correct = proposed.corePasses + proposed.hardPasses;
+    // v0.7 minus normalized v0.6 equals one ninth of the speed points
+    // forgone on full passes. This form gives exact zero at full credit.
+    const delta = (10 * correct / 109 - proposed.timing) / 9;
     return [{
-      run, prior, proposed, normalized,
-      correct: proposed.corePasses + proposed.hardPasses,
-      delta: proposed.total - normalized,
+      run, prior, proposed, normalized, correct, delta,
     }];
   });
   const groups = new Map<string, typeof scored>();
