@@ -12,7 +12,7 @@ import {
   type View,
 } from "@/lib/board";
 import { independentChecks } from "@/lib/levels";
-import { CURRENT_INDEX, INDEX_MAX, INDEX_PENDING, INDEX_VERSIONS, isIndexVersion, type IndexVersion } from "@/lib/receipt-index";
+import { CURRENT_INDEX, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion, isTaskIndex, type IndexVersion } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
 const paths = {
@@ -104,6 +104,9 @@ export function Select({
     </select>
   );
 }
+function versionLabel(version: IndexVersion) {
+  return "v" + version + (version === CURRENT_INDEX ? " · Current" : "");
+}
 export function ScoringVersion({ version, onChange, inForm = false }: {
   version: IndexVersion;
   onChange: (version: IndexVersion) => void;
@@ -116,7 +119,7 @@ export function ScoringVersion({ version, onChange, inForm = false }: {
         if (isIndexVersion(next)) onChange(next);
       }}>
       {INDEX_VERSIONS.map(v => (
-        <option key={v} value={v}>v{v}{v === CURRENT_INDEX ? " · Current" : ""}</option>
+        <option key={v} value={v}>{versionLabel(v)}</option>
       ))}
     </select>
   );
@@ -378,6 +381,8 @@ function Mode({ s, change }: Controls) {
 
 export function Workload({ s, change }: Controls) {
   const kind = profile(s);
+  const parts = indexParts(s.indexVersion);
+  const pending = indexPending(s.indexVersion);
   const choices = Object.entries(workloads);
   const choose = (key: string) => {
     const m = workloads[key as keyof typeof workloads][2][0];
@@ -428,10 +433,10 @@ export function Workload({ s, change }: Controls) {
                     : "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
                   : s.m === "index" ? (
                     <>
-                      <strong>{s.indexVersion === "0.6"
-                        ? "Up to 80 points for accuracy and 10 for speed on correct tasks."
-                        : `Correct tool use and timing earn up to 65 of ${INDEX_MAX} points.`}</strong>{" "}
-                      The {INDEX_PENDING} points for long prompts are pending for every run.
+                      <strong>{isTaskIndex(s.indexVersion)
+                        ? `Up to ${parts[0].max} points for accuracy and ${parts[1].max} for speed on correct tasks.`
+                        : `Correct tool use and timing earn up to 65 of ${indexMax(s.indexVersion)} points.`}</strong>
+                      {pending > 0 && ` The ${pending} points for long prompts are pending for every run.`}
                     </>
                   ) : "Previous scoring · v0.3 combines tool grades, fidelity, speed and wait time out of 100."}
         </p>
@@ -444,7 +449,7 @@ export function Workload({ s, change }: Controls) {
             <Select
               title="Rank by"
               options={kind === "custom" ? {
-                ...Object.fromEntries(INDEX_VERSIONS.map(v => [v, "ReceiptIndex v" + v])),
+                ...Object.fromEntries(INDEX_VERSIONS.map(v => [v, "ReceiptIndex " + versionLabel(v)])),
                 balanced: "Balanced · v0.3", speed: "Speed · v0.3", quality: "Quality · v0.3",
               } : Object.fromEntries(workloads[kind][2].map(m=>[m, labels[m]]))}
               value={s.m === "index" ? s.indexVersion : s.m}

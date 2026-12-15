@@ -3,7 +3,7 @@ import { spreadPct } from "./format.ts";
 import { median } from "./stats.ts";
 import type { LoadGrid, MetricKey, Run, TaskEvidence } from "./types";
 
-export const INDEX_VERSIONS = ["0.6", "0.5", "0.4"] as const;
+export const INDEX_VERSIONS = ["0.7", "0.6", "0.5", "0.4"] as const;
 export type IndexVersion = (typeof INDEX_VERSIONS)[number];
 export const CURRENT_INDEX = INDEX_VERSIONS[0];
 export function isIndexVersion(value: unknown): value is IndexVersion {
@@ -12,10 +12,14 @@ export function isIndexVersion(value: unknown): value is IndexVersion {
 export const indexMethod = (version: IndexVersion) =>
   version === CURRENT_INDEX ? "/standard#ranking" : "/standard#ranking-v" + version.replace(".", "");
 
-/** Long-prompt comprehension is still pending for every version. */
+/** The 100-point score assigns all points to observed work. Earlier scales are frozen. */
 export const INDEX_PARTS = [
-  { key: "tools", label: "Accuracy", max: 80 },
+  { key: "tools", label: "Accuracy", max: 90 },
   { key: "timing", label: "Task speed", max: 10 },
+] as const;
+const V06_PARTS = [
+  { key: "tools", label: "Accuracy", max: 80 },
+  INDEX_PARTS[1],
 ] as const;
 const PREVIOUS_PARTS = [
   { key: "tools", label: "Tool use", max: 50 },
@@ -24,9 +28,14 @@ const PREVIOUS_PARTS = [
   { key: "shared", label: "Shared server", max: 10 },
   { key: "stability", label: "Stability", max: 5 },
 ] as const;
-export const indexParts = (version: IndexVersion) => version === "0.6" ? INDEX_PARTS : PREVIOUS_PARTS;
-export const INDEX_MAX = INDEX_PARTS.reduce((sum, part) => sum + part.max, 0);
-export const INDEX_PENDING = 10;
+export function isTaskIndex(version: IndexVersion): version is "0.7" | "0.6" {
+  return version === "0.7" || version === "0.6";
+}
+const taskParts = (version: "0.7" | "0.6") => version === "0.7" ? INDEX_PARTS : V06_PARTS;
+export const indexParts = (version: IndexVersion) => isTaskIndex(version) ? taskParts(version) : PREVIOUS_PARTS;
+export const indexMax = (version: IndexVersion) => indexParts(version).reduce<number>((sum, part) => sum + part.max, 0);
+export const indexPending = (version: IndexVersion) => version === "0.7" ? 0 : 10;
+export const INDEX_MAX = indexMax(CURRENT_INDEX);
 const weights = Object.fromEntries(PREVIOUS_PARTS.map(({ key, max }) => [key, max]));
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -92,15 +101,21 @@ export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX
   const worst = maxDeviationPct(grid);
   if (worst === null) return null;
 
-  if (version === "0.6") {
+  if (isTaskIndex(version)) {
     // Every scheduled task counts equally. Sum all times together so moving
     // an identical full pass between core and hard cannot change a tie.
     const { count, credit } = passes(tasks, 0, 109);
     const hardPasses = tasks.points.slice(69).filter(score => score === 2).length;
-    const tools = INDEX_PARTS[0].max * count / 109;
-    const timing = INDEX_PARTS[1].max * credit / 109;
+    const parts = taskParts(version);
+    const accuracyPoints = parts[0].max * count;
+    const speedPoints = parts[1].max * credit;
+    const tools = accuracyPoints / 109;
+    const timing = speedPoints / 109;
+    // Divide once so equal weighted sums tie. Keep v0.6's original arithmetic
+    // for previously published scores and ranks.
+    const total = version === "0.6" ? tools + timing : (accuracyPoints + speedPoints) / 109;
     return {
-      version, total: tools + timing, tools, timing,
+      version, total, tools, timing,
       corePasses: count - hardPasses, hardPasses, spreadPct: worst,
     };
   }
@@ -120,9 +135,14 @@ export function provisionalIndex(run: Run, version: IndexVersion = CURRENT_INDEX
   };
 }
 
+type Score = NonNullable<ReturnType<typeof provisionalIndex>>;
+function isTaskScore(index: Score): index is Extract<Score, { version: "0.7" | "0.6" }> {
+  return isTaskIndex(index.version);
+}
+
 /** Present only the terms that earned points in the selected formula. */
-export function scoredParts(index: NonNullable<ReturnType<typeof provisionalIndex>>) {
-  return index.version === "0.6"
-    ? INDEX_PARTS.map(part => ({ ...part, value: index[part.key] }))
+export function scoredParts(index: Score) {
+  return isTaskScore(index)
+    ? taskParts(index.version).map(part => ({ ...part, value: index[part.key] }))
     : PREVIOUS_PARTS.map(part => ({ ...part, value: index[part.key] }));
 }

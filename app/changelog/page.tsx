@@ -10,6 +10,18 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "receiptindex-v07",
+    version: "ReceiptIndex v0.7",
+    date: "2026-12-15",
+    title: "Accuracy now carries 90 of 100 points",
+    scopes: ["site", "standard"],
+    items: [
+      { scope: "standard", text: "Fully correct tasks earn up to 90 points for accuracy and 10 for task speed. The same 109 tasks and timing rules apply. Long-prompt measurements remain separate." },
+      { scope: "site", text: "The leaderboard now opens on v0.7. Use View options to see v0.6, v0.5 or v0.4 on their original 90-point scales. Existing receipts need no rerun." },
+      { scope: "site", text: "Scoring comparison shows v0.6, v0.6 rescaled to 100 and v0.7 side by side. Rescaling alone preserves every rank. The new weights can change close races." },
+    ],
+  },
+  {
     id: "cli-v0-3-2",
     version: "cli-v0.3.2",
     date: "2026-12-15",
@@ -420,6 +432,9 @@ export default function Changelog() {
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link href="/scoring-preview" className="btn-secondary">
+              Scoring comparison
+            </Link>
             <Link href="/submit" className="btn-primary">
               <Icon name="upload" size={16} />
               Submit a run

@@ -1,24 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { INDEX_MAX, INDEX_PARTS, speedCredit, timingCredit } from "@/lib/receipt-index";
+import { indexMax, indexParts, speedCredit, timingCredit } from "@/lib/receipt-index";
 
-export function TaskSpeedExample() {
+export function TaskSpeedExample({ version }: { version: "0.7" | "0.6" }) {
   const [seconds, setSeconds] = useState(17);
   const credit = timingCredit(seconds);
-  const points = (INDEX_PARTS[0].max + INDEX_PARTS[1].max * credit) / 109;
+  const parts = indexParts(version);
+  const points = (parts[0].max + parts[1].max * credit) / 109;
+  const id = version === "0.7" ? "task-time-example" : "task-time-example-v06";
   return (
     <div className="space-y-3 rounded-lg border border-line bg-panel2 p-4">
-      <label htmlFor="task-time-example" className="rb-row spread">
-        <strong>Time for one fully correct task</strong>
+      <label htmlFor={id} className="rb-row spread">
+        <strong>Time for one fully correct task · v{version}</strong>
         <span className="font-mono">{seconds} s</span>
       </label>
-      <input id="task-time-example" className="block min-h-9 w-full" type="range"
+      <input id={id} className="block min-h-9 w-full" type="range"
         min={1} max={60} step={1} value={seconds}
         aria-valuetext={seconds === 1 ? "1 second" : seconds + " seconds"}
         onChange={e => setSeconds(e.currentTarget.valueAsNumber)} />
       <div role="status" className="space-y-2 text-sm">
-        {INDEX_PARTS.map(({ key, label }) => {
+        {parts.map(({ key, label }) => {
           const percent = key === "tools" ? 100 : credit * 100;
           return (
             <div key={key} className="grid grid-cols-[6rem_1fr_3rem] items-center gap-2">
@@ -32,7 +34,7 @@ export function TaskSpeedExample() {
           );
         })}
         <p>This task adds <strong className="font-mono">{points.toFixed(3)}</strong> of a possible{" "}
-          {(INDEX_MAX / 109).toFixed(3)} points.</p>
+          {(indexMax(version) / 109).toFixed(3)} points.</p>
       </div>
     </div>
   );

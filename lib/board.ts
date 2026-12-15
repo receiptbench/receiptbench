@@ -4,7 +4,7 @@ import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { repositoryDate, revisionRecord, validRunId } from "./rowcheck.ts";
 import { overallScore } from "./ranking.ts";
-import { CURRENT_INDEX, INDEX_MAX, indexMethod, isIndexVersion, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
+import { CURRENT_INDEX, indexMax, indexMethod, indexPending, isIndexVersion, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
@@ -214,7 +214,7 @@ export const engineId = (r: Run) =>
 export const engine = (r: Run) => engineLabel(r.software.engine, r.software.engine_version);
 export function label(s: View) {
   if (s.m === "timed") return s.limit ? "Tasks completed on time" : "Full passes at any duration";
-  if (s.m === "index") return "ReceiptIndex v" + s.indexVersion + " · Provisional";
+  if (s.m === "index") return "ReceiptIndex v" + s.indexVersion + (indexPending(s.indexVersion) ? " · Provisional" : "");
   return profile(s) === "custom" ? "ReceiptIndex v0.3 · " + labels[s.m] : labels[s.m];
 }
 
@@ -445,7 +445,7 @@ export function value(r: Run, s: View, pool: Run[]): number | null {
 export function display(n: number | null, s: View) {
   if (n == null) return "Unavailable";
   if (s.m === "timed") return n + " / " + { all: 109, core: 69, hard: 40 }[s.set];
-  if (s.m === "index") return n.toFixed(2) + " / " + INDEX_MAX;
+  if (s.m === "index") return n.toFixed(2) + " / " + indexMax(s.indexVersion);
   return (
     Number(n.toFixed(2)) +
     (low(s) ? " ms" : profile(s) === "tools" ? "%" : profile(s) === "custom" ? " / 100" : " tok/s")

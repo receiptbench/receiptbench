@@ -526,8 +526,8 @@
 .run-strip [data-key="solo"],
 .score-lines :is([data-key="solo"], [data-key="shared"]),
 .score-lines :is([data-key="solo"], [data-key="shared"]) i,
-.score-lines[data-version="0.6"] [data-key="timing"],
-.score-lines[data-version="0.6"] [data-key="timing"] i {
+.score-lines:is([data-version="0.6"], [data-version="0.7"]) [data-key="timing"],
+.score-lines:is([data-version="0.6"], [data-version="0.7"]) [data-key="timing"] i {
   color: var(--speed);
 }
 .task-map {

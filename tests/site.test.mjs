@@ -5,12 +5,13 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelLabel, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
+import { scoringPreview } from "../lib/scoring-preview.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
 import { markdownCell, markdownReceipt, postText } from "../lib/share.ts";
 import { median, reference, range } from "../lib/stats.ts";
 import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
 import {
-  CURRENT_INDEX, INDEX_MAX, INDEX_PARTS, INDEX_PENDING, INDEX_VERSIONS, indexParts, isIndexVersion,
+  CURRENT_INDEX, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion,
   maxDeviationPct, provisionalIndex, scoredParts, speedCredit, timingCredit,
 } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
@@ -843,7 +844,7 @@ test("legacy prefill sort and minimum grade keep their units and do not require 
   assert.equal(parseView(new URLSearchParams("minq=85&floor=90"), runs).base, "points");
 });
 
-test("fresh visits rank by provisional ReceiptIndex while a timed link uses its own winner", () => {
+test("fresh visits rank by ReceiptIndex v0.7 while a timed link uses its own winner", () => {
   const fast = indexRun(1, 10), accurate = indexRun(2, 11);
   fast.evidence.no_think.points.fill(0, 99);
   fast.metrics.tool_eval_hard_score.no_think = 91;
@@ -851,7 +852,7 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   const home = parseView(new URLSearchParams(), runs);
   assert.equal(home.m, "index");
   assert.equal(profile(home), "custom");
-  assert.equal(label(home), "ReceiptIndex v0.6 · Provisional");
+  assert.equal(label(home), "ReceiptIndex v0.7");
   assert.equal(methodHref(home), "/standard#ranking");
   assert.equal(home.group, false);
   assert.equal(home.full, false);
@@ -957,26 +958,28 @@ test("explicit workload links take priority over legacy timing shortcuts", () =>
   assert.equal(read("limit=-5").m, "index");
 });
 
-test("all provisional versions cap at 90 and reserve 10, independent of filters and long-prompt timings", () => {
-  assert.equal(CURRENT_INDEX, "0.6");
-  assert.deepEqual(INDEX_VERSIONS, ["0.6", "0.5", "0.4"]);
+test("v0.7 caps at 100 while earlier versions keep their 90-point scales, independent of filters and long-prompt timings", () => {
+  assert.equal(CURRENT_INDEX, "0.7");
+  assert.equal(INDEX_MAX, 100);
+  assert.deepEqual(INDEX_VERSIONS, ["0.7", "0.6", "0.5", "0.4"]);
   assert.deepEqual(indexParts(CURRENT_INDEX), INDEX_PARTS);
   assert.deepEqual(INDEX_PARTS.map(p => p.key), ["tools", "timing"]);
   for (const version of INDEX_VERSIONS) {
     const r = indexRun(1);
     const b = provisionalIndex(r, version);
     const parts = indexParts(version);
-    const expected = version === "0.6" ? [80, 10] : [50, 15, 10, 10, 5];
-    assert.deepEqual([b.version, INDEX_MAX, INDEX_PENDING, b.total], [version, 90, 10, 90]);
+    const expected = version === "0.7" ? [90, 10] : version === "0.6" ? [80, 10] : [50, 15, 10, 10, 5];
+    const max = version === "0.7" ? 100 : 90;
+    assert.deepEqual([b.version, indexMax(version), indexPending(version), b.total], [version, max, 100 - max, max]);
     assert.deepEqual(parts.map(p => p.max), expected);
     assert.deepEqual(parts.map(p => b[p.key]), expected);
     assert.deepEqual(scoredParts(b), parts.map(p => ({ ...p, value: p.max })));
     const view = { ...defaults, indexVersion: version };
-    assert.equal(display(b.total, view), "90.00 / 90");
+    assert.equal(display(b.total, view), max + ".00 / " + max);
     Object.assign(r.metrics, { cold_32k_ttft_ms: 45, replay_32k_ttft_ms: 5, prefill_32k_toks: 50000 });
     r.evidence.prompt_tokens = 32768;
     assert.deepEqual(provisionalIndex(r, version), b);
-    assert.equal(value(r, { ...view, mode: "think", set: "hard", limit: 1 }, []), 90);
+    assert.equal(value(r, { ...view, mode: "think", set: "hard", limit: 1 }, []), max);
   }
   const r = indexRun(1);
   for (const m of ["balanced", "speed", "quality"]) {
@@ -987,26 +990,31 @@ test("all provisional versions cap at 90 and reserve 10, independent of filters 
   }
 });
 
-test("v0.6 scores only thinking-off full passes and smoothly rewards completion after two seconds", () => {
+test("v0.7 and v0.6 score only thinking-off full passes and smoothly reward completion after two seconds", () => {
   for (const [seconds, credit] of [[0.01, 1], [2, 1], [2.01, 15/15.01], [10, 15/23], [17, 0.5], [47, 0.25]]) {
     assert.ok(Math.abs(timingCredit(seconds) - credit) < 1e-12);
     const r = indexRun(1);
     r.evidence.no_think.centiseconds.fill(Math.round(seconds * 100));
-    const result = provisionalIndex(r);
-    assert.equal(result.tools, 80);
-    assert.ok(Math.abs(result.timing - 10 * credit) < 1e-12);
-    assert.equal(result.total, result.tools + result.timing);
+    const speedCreditSum = r.evidence.no_think.centiseconds.reduce((sum, cs) => sum + timingCredit(cs / 100), 0);
+    for (const [version, accuracy] of [["0.7", 90], ["0.6", 80]]) {
+      const result = provisionalIndex(r, version);
+      assert.equal(result.tools, accuracy);
+      assert.ok(Math.abs(result.timing - 10 * credit) < 1e-12);
+      assert.equal(result.total, version === "0.7" ? (90 * 109 + 10 * speedCreditSum) / 109 : result.tools + result.timing);
+    }
   }
   const r = indexRun(2, 17);
   r.evidence.think = structuredClone(r.evidence.no_think);
   r.metrics.tool_eval_hard_score.think = 100;
   r.evidence.no_think.points.fill(0);
   r.metrics.tool_eval_hard_score.no_think = 0;
-  assert.equal(provisionalIndex(r).total, 0);
-  assert.equal(value(r, { ...defaults, mode: "think", set: "hard", limit: 30 }, [r]), 0);
+  for (const indexVersion of ["0.7", "0.6"]) {
+    assert.equal(provisionalIndex(r, indexVersion).total, 0);
+    assert.equal(value(r, { ...defaults, indexVersion, mode: "think", set: "hard", limit: 30 }, [r]), 0);
+  }
 });
 
-test("v0.6 gives equal credit across core and hard tasks and preserves exact ties under permutation", () => {
+test("v0.7 and v0.6 give equal credit across core and hard tasks and preserve exact ties under permutation", () => {
   const a = indexRun(1, 17), b = indexRun(2, 17), late = indexRun(3, 47);
   const tasks = a.evidence.no_think;
   tasks.points.splice(5, 3, 1, 0, -1);
@@ -1016,18 +1024,52 @@ test("v0.6 gives equal credit across core and hard tasks and preserves exact tie
   a.metrics.tool_eval_hard_score.no_think = b.metrics.tool_eval_hard_score.no_think = 99;
   b.evidence.no_think.points = tasks.points.toReversed();
   b.evidence.no_think.centiseconds = tasks.centiseconds.toReversed();
-  const x = provisionalIndex(a), y = provisionalIndex(b);
-  assert.deepEqual([x.corePasses, x.hardPasses, y.corePasses, y.hardPasses], [66, 40, 69, 37]);
-  assert.equal(x.tools, 80 * 106 / 109);
-  assert.ok(Math.abs(x.timing - 10 * (104 * 0.5 + 15/23 + 15/28) / 109) < 1e-12);
-  assert.equal(x.total, y.total);
+  const preview = scoringPreview([late, b, a]);
+  assert.equal(preview.changes, 3);
+  assert.deepEqual(preview.sections[0].rows.map(row => [row.run.pr, row.previous, row.rank]), [
+    [3, 3, 1], [1, 1, 2], [2, 1, 2],
+  ]);
+  for (const [indexVersion, accuracy] of [["0.7", 90], ["0.6", 80]]) {
+    const x = provisionalIndex(a, indexVersion), y = provisionalIndex(b, indexVersion);
+    assert.deepEqual([x.corePasses, x.hardPasses, y.corePasses, y.hardPasses], [66, 40, 69, 37]);
+    assert.equal(x.tools, accuracy * 106 / 109);
+    assert.ok(Math.abs(x.timing - 10 * (104 * 0.5 + 15/23 + 15/28) / 109) < 1e-12);
+    assert.equal(x.total, y.total);
+    const result = board([late, b, a], { ...defaults, indexVersion });
+    // The slower perfect run edges ahead only under the higher accuracy weight.
+    assert.deepEqual(result.rows.map(r => r.pr), indexVersion === "0.7" ? [3, 1, 2] : [1, 2, 3]);
+    assert.deepEqual(result.rows.map(result.rank), indexVersion === "0.7" ? [1, 2, 2] : [1, 1, 3]);
+  }
   assert.ok(provisionalIndex(a, "0.5").tools > provisionalIndex(b, "0.5").tools);
-  const result = board([late, b, a], defaults);
-  assert.deepEqual(result.rows.map(r => r.pr), [1, 2, 3]);
-  assert.deepEqual(result.rows.map(result.rank), [1, 1, 3]);
 });
 
-test("v0.6 still validates throughput evidence but raw speed, first token and spread earn no points", () => {
+test("full speed credit gives exactly zero change from normalized v0.6 to v0.7", () => {
+  const runs = [98, 99].map(correct => {
+    const run = indexRun(correct, 2);
+    run.evidence.no_think.points.fill(0, correct);
+    run.metrics.tool_eval_hard_score.no_think = Math.round(100 * correct / 109);
+    return run;
+  });
+  const { rows } = scoringPreview(runs).sections[0];
+  assert.deepEqual(rows.map(r => [r.correct, r.delta]), [[99, 0], [98, 0]]);
+});
+
+test("scoring comparison respects listing status and hardware rank boundaries and never mutates inputs", () => {
+  const solo = { ...indexRun(1), hardware: { hardware_class: "spark-1x" } };
+  const runs = [indexRun(3, 17), solo, indexRun(2, 13), timedRun(4),
+    { ...indexRun(5), hidden: true }, { ...indexRun(6), example: true },
+    { ...indexRun(7), cert_level: "submitted" }];
+  const original = structuredClone(runs);
+  const all = scoringPreview(runs);
+  assert.deepEqual([all.count, all.omitted, all.changes], [3, 1, 0]);
+  assert.deepEqual(all.sections[0].rows.map(r => r.run.pr), [1, 2, 3]);
+  const grouped = scoringPreview(runs, true);
+  assert.deepEqual(grouped.sections.map(g => g.rows.map(r => r.rank)), [[1, 2], [null]]);
+  assert.equal(grouped.sections[1].rows[0].previous, null);
+  assert.deepEqual(runs, original);
+});
+
+test("v0.7 and v0.6 still validate throughput evidence but raw speed, first token and spread earn no points", () => {
   const slow = indexRun(1, 10, 19.5), fast = indexRun(2, 10);
   for (const key of loadKeys) {
     const group = slow.evidence.grid[key];
@@ -1038,12 +1080,14 @@ test("v0.6 still validates throughput evidence but raw speed, first token and sp
     slow.metrics[key] = key === "ttft_ms_p50" ? 3000 : slow.metrics[key] / 2;
     slow.repeat_values[key] = slow.repeat_values[key].map(n => key === "ttft_ms_p50" ? 3000 : n / 2);
   }
-  const a = provisionalIndex(slow), b = provisionalIndex(fast);
-  assert.ok(a.spreadPct > b.spreadPct);
-  assert.equal(a.total, b.total);
+  for (const version of ["0.7", "0.6"]) {
+    const a = provisionalIndex(slow, version), b = provisionalIndex(fast, version);
+    assert.ok(a.spreadPct > b.spreadPct);
+    assert.equal(a.total, b.total);
+  }
   assert.ok(provisionalIndex(slow, "0.5").total < provisionalIndex(fast, "0.5").total);
   delete slow.evidence.grid;
-  assert.equal(provisionalIndex(slow), null);
+  for (const version of ["0.7", "0.6"]) assert.equal(provisionalIndex(slow, version), null);
 });
 
 test("v0.5 gives timing credit only for full passes and keeps hard, partial and ungraded denominators fixed", () => {
@@ -1114,7 +1158,53 @@ test("v0.5 changes only four capped throughput terms and retains previous scores
   }
 });
 
-test("archived dual Spark receipts keep v0.4 and v0.5 scores while v0.6 rewards more correct tasks", () => {
+test("v0.7 can favor one extra pass when rescaling v0.6 would preserve the faster run's lead", () => {
+  const fast = indexRun(1, 2), accurate = indexRun(2);
+  fast.evidence.no_think.points.fill(0, 99);
+  fast.metrics.tool_eval_hard_score.no_think = 91;
+  accurate.evidence.no_think.points.fill(0, 100);
+  accurate.evidence.no_think.centiseconds.fill(357);
+  accurate.metrics.tool_eval_hard_score.no_think = 92;
+  const runs = [fast, accurate];
+  const old = board(runs, { ...defaults, indexVersion: "0.6" });
+  const next = board(runs, parseView(new URLSearchParams(), runs));
+  assert.deepEqual(runs.map(old.rank), [1, 2]);
+  assert.deepEqual(runs.map(r => (old.score(r) * 100 / 90).toFixed(2)), ["90.83", "90.78"]);
+  assert.deepEqual(runs.map(next.rank), [2, 1]);
+  assert.deepEqual(runs.map(r => next.score(r).toFixed(2)), ["90.83", "90.87"]);
+  for (const r of runs) {
+    const before = provisionalIndex(r, "0.6"), after = provisionalIndex(r, "0.7");
+    assert.equal(before.timing, after.timing);
+    assert.ok(Math.abs(after.total - before.total - 10 * (after.corePasses + after.hardPasses) / 109) < 1e-12);
+  }
+});
+
+test("v0.7 keeps an exact tie when extra accuracy offsets slower correct answers", () => {
+  const fast = indexRun(1, 2), accurate = indexRun(2, 2);
+  fast.evidence.no_think.points.fill(0, 100);
+  fast.metrics.tool_eval_hard_score.no_think = 92;
+  accurate.evidence.no_think.points.fill(0, 101);
+  accurate.evidence.no_think.centiseconds.fill(1700, 81, 101);
+  accurate.metrics.tool_eval_hard_score.no_think = 93;
+  const runs = [fast, accurate];
+  const result = board(runs, { ...defaults, indexVersion: "0.7" });
+  assert.deepEqual(runs.map(result.score), [10000 / 109, 10000 / 109]);
+  assert.deepEqual(runs.map(result.rank), [1, 1]);
+  assert.deepEqual(scoringPreview(runs).sections[0].rows.map(row => [row.previous, row.rank]), [[1, 1], [2, 1]]);
+});
+
+test("v0.7 and v0.6 break display ties using the unrounded score", () => {
+  const slower = indexRun(1), quicker = indexRun(2);
+  slower.evidence.no_think.centiseconds[0] = 201;
+  for (const indexVersion of ["0.7", "0.6"]) {
+    const view = { ...defaults, indexVersion };
+    const b = board([slower, quicker], view);
+    assert.equal(display(b.score(slower), view), display(b.score(quicker), view));
+    assert.deepEqual([b.rank(slower), b.rank(quicker)], [2, 1]);
+  }
+});
+
+test("archived dual Spark receipts keep v0.4 through v0.6 scores and get independently calculated v0.7 scores", () => {
   const archive = Object.values(JSON.parse(readFileSync(new URL("../lib/archive-evidence.json", import.meta.url), "utf8")));
   // Reconstruct the matching medians from the checked-in repeat grid. No network or live dataset needed.
   function archived(pr, id, grade) {
@@ -1135,11 +1225,17 @@ test("archived dual Spark receipts keep v0.4 and v0.5 scores while v0.6 rewards 
   const glm = archived(11, "9c1dc13a-1b2a-4392-b653-34fd852b9cdf", 91);
   const qwen = archived(12, "d0b3a6dd-930b-434e-a093-4de28cc5c802", 84);
   const runs = [glm, qwen];
+  const preview = scoringPreview(runs);
+  assert.equal(preview.changes, 0);
+  assert.deepEqual(preview.sections[0].rows.map(r => [
+    r.normalized.toFixed(2), r.proposed.total.toFixed(2), r.delta.toFixed(2),
+  ]), [["85.28", "85.46", "0.19"], ["78.65", "78.68", "0.02"]]);
   assert.deepEqual(runs.map(r => totals(r, defaults).met), [95, 86]);
   for (const [indexVersion, scores, leader] of [
     ["0.4", ["74.23", "73.05"], glm],
     ["0.5", ["71.82", "73.05"], qwen],
     ["0.6", ["76.75", "70.79"], glm],
+    ["0.7", ["85.46", "78.68"], glm],
   ]) {
     const view = { ...defaults, indexVersion };
     const results = board(runs, view);
@@ -1150,19 +1246,20 @@ test("archived dual Spark receipts keep v0.4 and v0.5 scores while v0.6 rewards 
   }
 });
 
-test("Live Index visits use v0.6, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
+test("new Index visits use v0.7, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
   const read = q => parseView(new URLSearchParams(q), []);
-  for (const invalid of ["0.3", "0.60", "0.7", 0.6, null, undefined, "constructor"])
+  for (const invalid of ["0.3", "0.60", "0.70", "0.8", "normalized", 0.6, 0.7, null, undefined, "constructor"])
     assert.equal(isIndexVersion(invalid), false);
-  for (const q of ["", "m=index", "v=2&m=timed", "v=2&m=index&indexVersion=0.6", "m=index&indexVersion=bad"])
-    assert.equal(read(q).indexVersion, "0.6");
-  assert.equal(read("v=2&m=index&indexVersion=0.5").indexVersion, "0.5");
+  for (const q of ["", "m=index", "v=2&m=timed", "m=index&indexVersion=bad", "m=index&indexVersion=normalized"])
+    assert.equal(read(q).indexVersion, "0.7");
+  for (const version of INDEX_VERSIONS)
+    assert.equal(read("v=2&m=index&indexVersion=" + version).indexVersion, version);
   const old = read("v=2&m=index&limit=5&set=all&hw=spark-2x&group=1");
   assert.equal(old.indexVersion,"0.4");
   assert.equal(methodHref(old),"/standard#ranking-v04");
   assert.equal(label(old),"ReceiptIndex v0.4 · Provisional");
   assert.deepEqual(read(query(old)),old);
-  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.6");
+  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.7");
   const path = publicReceiptPath(indexRun(1), {...old,m:"balanced",q:"private",pins:"hidden",mode:"think",set:"hard"});
   const params = new URLSearchParams(path.split("?")[1]);
   assert.deepEqual(Object.fromEntries(params), {indexVersion:"0.4",m:"balanced",limit:"5",set:"hard",mode:"think"});
@@ -1172,20 +1269,26 @@ test("versioned receipts, exports, comparison and return links preserve both the
   const a = indexRun(1, 17, 19.5), b = indexRun(2);
   const runs = [a, b];
   const params = path => new URL(path, "https://receiptbench.dev").searchParams;
-  assert.equal(markdownReceipt(a), markdownReceipt(a, "0.6"));
-  assert.equal(postText(a), postText(a, "0.6"));
+  assert.equal(markdownReceipt(a), markdownReceipt(a, "0.7"));
+  assert.equal(postText(a), postText(a, "0.7"));
   for (const [indexVersion, method] of [
-    ["0.6", "/standard#ranking"], ["0.5", "/standard#ranking-v05"], ["0.4", "/standard#ranking-v04"],
+    ["0.7", "/standard#ranking"], ["0.6", "/standard#ranking-v06"],
+    ["0.5", "/standard#ranking-v05"], ["0.4", "/standard#ranking-v04"],
   ]) {
     assert.equal(isIndexVersion(indexVersion), true);
     const view = { ...defaults, indexVersion };
     const index = provisionalIndex(a, indexVersion);
     assert.equal(methodHref(view), method);
+    const current = indexVersion === "0.7";
+    assert.equal(label(view), "ReceiptIndex v" + indexVersion + (current ? "" : " · Provisional"));
     const md = markdownReceipt(a, indexVersion);
     assert.ok(md.includes("https://receiptbench.dev" + method + ")"));
     for (const text of [md, postText(a, indexVersion)]) {
       assert.ok(text.includes("ReceiptIndex v" + indexVersion));
-      assert.ok(text.includes(index.total.toFixed(2) + "/90"));
+      assert.doesNotMatch(text, /v0\.7(?: ·)? preview/i);
+      assert.ok(text.includes(index.total.toFixed(2) + (current ? "/100" : "/90")));
+      assert.equal(/provisional/i.test(text), !current);
+      assert.equal(/pending/i.test(text), !current);
       assert.ok(text.includes("/run/test-1?indexVersion=" + indexVersion));
     }
     const receipt = params(publicReceiptPath(a, view));
@@ -1253,7 +1356,7 @@ test("removed picks never replace live comparisons, even outside the filter", ()
   assert.equal(parseView(new URLSearchParams("sort=c1&tilt=speed"), runs).m, "c1");
 });
 
-test("all provisional versions leave insufficient evidence unranked and preserve exact ties and hardware fallback", () => {
+test("all Index versions leave insufficient evidence unranked and preserve exact ties and hardware fallback", () => {
   const a = indexRun(1), b = indexRun(2), c = indexRun(3, 4), missing = timedRun(4);
   missing.hardware.hardware_class = "spark-2x";
   const runs = [missing, c, a, b];
@@ -1542,7 +1645,7 @@ test("inherited releases are searchable without changing model identities, score
   assert.equal(runTitle(rows[1], modelFamily(rows[1])), "DeepSeek 1214");
   assert.ok(matchesSearch(rows[0], "publisher 1017"));
   assert.ok(!matchesSearch(rows[1], "publisher 1017"));
-  for (const indexVersion of ["0.5", "0.6"]) {
+  for (const indexVersion of INDEX_VERSIONS) {
     const view = { ...defaults, group: true, indexVersion };
     const snapshot = runs => {
       const result = board(runs, view);

@@ -125,19 +125,21 @@ export default function About() {
           </li>
         </ol>
         <div className="rb-card rb-pad rb-stack">
-          <h2>What ReceiptIndex v0.6 measures</h2>
-          <p><strong>80 points for accuracy</strong> and <strong>10 for task speed</strong> make up the
-            provisional score out of 90. All 109 tool tasks count equally with thinking off.
+          <h2>What ReceiptIndex v0.7 measures</h2>
+          <p><strong>90 points for accuracy</strong> and <strong>10 for task speed</strong> make up the
+            default leaderboard score out of 100. All 109 tool tasks count equally with thinking off.
             Only fully correct answers earn points.</p>
           <p>A correct answer in 17 seconds earns full accuracy credit and half its speed credit.
             The deadline you choose changes the on-time count only. Chat speed and shared throughput
             appear separately so you can compare them for your workload.</p>
-          <p>We keep 10 long-prompt points pending for everyone until we can grade understanding.
+          <p>Long-prompt timings are separate because they cannot tell us whether a model understood the document.
             Each tool task runs once per mode. Close results can change on a rerun. This score alone cannot
             predict which model will complete a complex project.</p>
           <div className="rb-row">
             <Link className="rb-btn primary" href="/">Open leaderboard</Link>
-            <Link className="rb-link" href="/standard#ranking">How v0.6 works</Link>
+            <Link className="rb-link" href="/scoring-preview">Scoring comparison</Link>
+            <Link className="rb-link" href="/standard#ranking">How v0.7 works</Link>
+            <Link className="rb-link" href="/standard#ranking-v06">v0.6 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v05">v0.5 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v04">v0.4 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v03">v0.3 presets</Link>

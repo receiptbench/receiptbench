@@ -34,7 +34,7 @@ import { day } from "@/lib/format";
 import { markdownCell } from "@/lib/share";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
-import { INDEX_MAX, indexParts, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
+import { indexMax, indexParts, indexPending, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
@@ -287,12 +287,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const matches = sharedPasses(selected);
   const hardware = compareReadings(rs.map(inventory));
   const indexes = rs.map(r => provisionalIndex(r, s.indexVersion));
+  const maximum = indexMax(s.indexVersion);
+  const pending = indexPending(s.indexVersion);
   const indexTotal = numberRow(
     label({ ...s, m: "index" }),
     indexes.map((index) => index?.total ?? null),
     "higher",
-    " / " + INDEX_MAX,
-    "Thinking off · " + INDEX_PENDING + " long-prompt points pending",
+    " / " + maximum,
+    pending ? `Thinking off · ${pending} long-prompt points pending` : "Thinking off",
     (x) => x.toFixed(2),
   );
   const indexRows =
@@ -762,7 +764,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               </>}
               {s.m === "index" && (
                 <div className="rb-row spread rb-small">
-                  <span>ReceiptIndex v{s.indexVersion} · Provisional</span>
+                  <span>{label(s)}</span>
                   <ScoringVersion version={s.indexVersion} onChange={indexVersion => update(ids, { indexVersion })} />
                 </div>
               )}
@@ -773,7 +775,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 {profile(s) === "custom" && (
                   <p className="rb-small">
                     ReceiptIndex always uses thinking off. Task settings affect the task results only.
-                    {s.m === "index" && " Scores are out of " + INDEX_MAX + " with " + INDEX_PENDING + " long-prompt points pending."}
+                    {s.m === "index" && ` Scores are out of ${maximum}${pending ? " with " + pending + " long-prompt points pending" : ""}.`}
                   </p>
                 )}
                 <Timing s={s} change={(v) => update(ids, v)} />

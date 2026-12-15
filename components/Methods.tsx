@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SpeedExample, TaskSpeedExample } from "./SpeedExample";
 import { HARNESSES } from "@/lib/harnesses";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, indexParts } from "@/lib/receipt-index";
+import { INDEX_MAX, INDEX_PARTS, indexMax, indexParts } from "@/lib/receipt-index";
 import { datasetUrl, SITE } from "@/lib/site";
 
 const references = [
@@ -235,10 +235,35 @@ const earlierMeasures = {
   stability: "How closely repeated speed measurements agree",
 };
 
+function TaskFormula({ version }: { version: "0.7" | "0.6" }) {
+  const [accuracy, speed] = indexParts(version);
+  return (
+    <>
+      <TaskSpeedExample version={version} />
+      <p>
+        Each full pass earns {accuracy.max}/109 points for accuracy and up to {speed.max}/109 for speed.
+        Partial, failed and ungraded tasks earn zero for both. The denominator stays at 109.
+      </p>
+      <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
+        <code>{`For a full pass in t seconds
+speed credit = 15 / (15 + max(0, t − 2))
+
+Accuracy   = ${accuracy.max} × full passes / 109
+Task speed = ${speed.max} × sum of speed credits / 109
+Total      = Accuracy + Task speed`}</code>
+      </pre>
+      <p>
+        We divide the recorded time in hundredths of a second by 100 and use the full task duration
+        across all turns. We add the two components before rounding.
+      </p>
+    </>
+  );
+}
+
 function IndexMethod() {
   return (
     <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
-      <h2 id="ranking">ReceiptIndex v0.6 · Provisional</h2>
+      <h2 id="ranking">ReceiptIndex v0.7 · Default scoring</h2>
       <p>
         <strong>Only fully correct tasks earn points.</strong> The score is out of {INDEX_MAX}.
         All 109 tasks count equally with thinking off.
@@ -255,30 +280,13 @@ function IndexMethod() {
       </dl>
       <p>
         Faster completions can put a run with slightly fewer correct answers ahead.
-        Chat speed, first-token wait, shared throughput and repeat stability earn no points in v0.6.
+        Chat speed, first-token wait, shared throughput and repeat stability earn no points in v0.7.
         The deadline you choose changes only the <a className="rb-link" href="#on-time">on-time count</a>.
       </p>
       <details>
         <summary>Try a task time and see the formula</summary>
         <div className="rb-stack">
-          <TaskSpeedExample />
-          <p>
-            Each full pass earns 80/109 points for accuracy and up to 10/109 for speed.
-            Partial, failed and ungraded tasks earn zero for both. The denominator stays at 109.
-          </p>
-          <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
-            <code>{`For a full pass in t seconds
-speed credit = 15 / (15 + max(0, t − 2))
-
-Accuracy   = 80 × full passes / 109
-Task speed = 10 × sum of speed credits / 109
-Total      = Accuracy + Task speed`}</code>
-          </pre>
-          <p>
-            We divide the recorded time in hundredths of a second by 100 and use the full task duration
-            across all turns. We add the two components before rounding.
-          </p>
-          <a className="rb-link" href={SITE.repo + "/blob/main/lib/receipt-index.ts"}>Read the scoring code</a>
+          <TaskFormula version="0.7" />
         </div>
       </details>
       <details>
@@ -290,11 +298,11 @@ Total      = Accuracy + Task speed`}</code>
             under <Link className="rb-link" href="/compare?m=index&indexVersion=0.5&hw=spark-2x&a=d0b3a6dd-930b-434e-a093-4de28cc5c802&b=9c1dc13a-1b2a-4392-b653-34fd852b9cdf">v0.5</Link>.
           </p>
           <p>
-            In v0.6, Qwen earned more task speed points (7.67 vs 7.02). GLM completed nine more tasks
-            correctly (95 vs 86), enough to lead <strong>76.75 to 70.79</strong>.
+            Qwen earned more task speed points (7.67 vs 7.02). GLM completed nine more tasks correctly
+            (95 vs 86), enough to lead <strong>85.46 to 78.68</strong> in v0.7.
           </p>
-          <Link className="rb-link" href="/compare?m=index&indexVersion=0.6&hw=spark-2x&a=d0b3a6dd-930b-434e-a093-4de28cc5c802&b=9c1dc13a-1b2a-4392-b653-34fd852b9cdf">
-            Compare these two setups in v0.6
+          <Link className="rb-link" href="/compare?m=index&indexVersion=0.7&hw=spark-2x&a=d0b3a6dd-930b-434e-a093-4de28cc5c802&b=9c1dc13a-1b2a-4392-b653-34fd852b9cdf">
+            Compare these two setups in v0.7
           </Link>
           <p className="rb-small">
             Calculated from <a className="rb-link" href="https://huggingface.co/datasets/receiptbench/results/tree/ad19618e2c326f7de2cd24e3d7a8d8016fc92b38">@randomllama’s published receipts</a>{" "}
@@ -322,12 +330,11 @@ Total      = Accuracy + Task speed`}</code>
         </p>
       </details>
       <details>
-        <summary>Why the score is provisional and when a run goes unranked</summary>
+        <summary>Score limits and when a run goes unranked</summary>
         <div className="rb-stack">
           <p>
-            <strong>Long prompts · {INDEX_PENDING} points pending.</strong> Some runs measured waiting time.
-            None graded document understanding. We leave these points out for everyone and keep the maximum at {INDEX_MAX}.
-            The proposed split is 6 for understanding, 2 for the first wait and 2 for the replay.
+            <strong>All {INDEX_MAX} points come from tool tasks.</strong> The long-prompt probe measures waiting
+            time. It cannot tell us whether a model understood the document, so we show those timings separately.
           </p>
           <p>
             We chose the weights after seeing the first results. Each tool task ran once per mode.
@@ -335,7 +342,7 @@ Total      = Accuracy + Task speed`}</code>
             This score alone cannot predict which model will finish a complex project.
           </p>
           <p>
-            Versions 0.6, 0.5 and 0.4 require validated thinking-off task results and times, both single-stream
+            Versions 0.7, 0.6, 0.5 and 0.4 require validated thinking-off task results and times, both single-stream
             rates, both shared rates, the first-token wait and all six sets of repeats. The four rates and
             the wait must match the medians of their repeats to the recorded precision. Missing or inconsistent
             evidence leaves the score unavailable. Certification, signed receipts and Tool-Eval grades stay unchanged.
@@ -347,11 +354,50 @@ Total      = Accuracy + Task speed`}</code>
         </div>
       </details>
       <div className="rb-row">
-        <Link className="rb-btn primary" href="/?m=index&indexVersion=0.6">Open v0.6</Link>
+        <Link className="rb-btn primary" href="/?m=index&indexVersion=0.7">Open v0.7</Link>
+        <Link href="/scoring-preview" className="rb-link">Scoring comparison</Link>
+        <a href="#ranking-v06" className="rb-link">v0.6 scoring</a>
         <a href="#ranking-v05" className="rb-link">v0.5 scoring</a>
         <a href="#ranking-v04" className="rb-link">v0.4 scoring</a>
         <a href="#ranking-v03" className="rb-link">v0.3 presets</a>
         <a href="#attribution" className="rb-link">Measurement credits</a>
+      </div>
+    </section>
+  );
+}
+
+function Version06Method() {
+  return (
+    <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking-v06">
+      <h2 id="ranking-v06">ReceiptIndex v0.6 · Original 90-point score</h2>
+      <p>
+        <strong>80 points for accuracy and 10 for task speed.</strong> Each of the 109 thinking-off tasks
+        counts equally. Only full passes earn points. Versions 0.6, 0.5 and 0.4 capped scores at 90 because
+        the long-prompt probe measured waiting time and could not award the 10 points reserved for comprehension.
+      </p>
+      <details>
+        <summary>Try a task time and see the v0.6 formula</summary>
+        <div className="rb-stack">
+          <TaskFormula version="0.6" />
+          <p>
+            GLM-5.3 Flash (#11) earned 76.75 and Qwen4 35B · Cyber-Frost (#12) earned 70.79 out of {indexMax("0.6")}.
+            On a normalized scale those scores are 85.28 and 78.65 out of 100.
+          </p>
+          <Link className="rb-link" href="/compare?m=index&indexVersion=0.6&hw=spark-2x&a=d0b3a6dd-930b-434e-a093-4de28cc5c802&b=9c1dc13a-1b2a-4392-b653-34fd852b9cdf">
+            Compare these two setups in v0.6
+          </Link>
+        </div>
+      </details>
+      <p>
+        Normalizing multiplies the unrounded v0.6 total by 100/90. It preserves every rank.
+        ReceiptIndex v0.7 raises the maximum for accuracy from 80 to 90 and keeps task speed at 10.
+        That change can reverse a close result.
+        To see the original scores, choose View options → Scoring version → v0.6 → Apply view.
+      </p>
+      <div className="rb-row">
+        <Link className="rb-link" href="/?m=index&indexVersion=0.6">Open v0.6</Link>
+        <Link className="rb-link" href="/scoring-preview">Compare all three scores</Link>
+        <a href="#ranking" className="rb-link">v0.7 scoring</a>
       </div>
     </section>
   );
@@ -362,7 +408,7 @@ function PreviousIndexMethods() {
     <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking-v05">
       <h2 id="ranking-v05">ReceiptIndex v0.5 · Previous scoring</h2>
       <p>
-        Both v0.5 and v0.4 award up to 65 of {INDEX_MAX} points for correct work and completion time.
+        Both v0.5 and v0.4 award up to 65 of {indexMax("0.5")} points for correct work and completion time.
         The remaining 25 reward chat performance, shared throughput and stability.
         Compare scores within the same version.
       </p>
@@ -455,7 +501,8 @@ Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
       <div className="rb-row">
         <Link className="rb-link" href="/?m=index&indexVersion=0.5">Open v0.5</Link>
         <Link className="rb-link" href="/?m=index&indexVersion=0.4">Open v0.4</Link>
-        <a href="#ranking" className="rb-link">Current v0.6 scoring</a>
+        <a href="#ranking-v06" className="rb-link">v0.6 scoring</a>
+        <a href="#ranking" className="rb-link">v0.7 scoring</a>
       </div>
     </section>
   );
@@ -552,7 +599,7 @@ export function Methods() {
       <section className="rb-card rb-pad rb-stack">
         <h2 id="workloads">How places work</h2>
         <p>
-          ReceiptIndex v0.6, v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
+          ReceiptIndex v0.7, v0.6, v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
           place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
           hardware is exploratory.
         </p>
@@ -598,11 +645,12 @@ export function Methods() {
           <p>
             One first request and one replay are observations. Reported length alone cannot prove cache state,
             retrieval quality or repeatability. The legacy 32K field name describes a target. Long prompts
-            are pending in <a href="#ranking" className="rb-link">v0.6, v0.5 and v0.4</a>. Only the{" "}
+            earn no points in v0.7, v0.6, v0.5 or v0.4. Only the{" "}
             <a href="#ranking-v03" className="rb-link">v0.3 presets</a> assign points for the 32K probe.
           </p>
         </details>
       </section>
+      <Version06Method />
       <PreviousIndexMethods />
     </div>
   );
