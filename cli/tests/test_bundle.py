@@ -353,6 +353,40 @@ class BundleTests(unittest.TestCase):
                     self.assertEqual(ctx.exception.code, int(bool(changes)))
                     self.assertEqual(json.loads(out.getvalue())["level"], "submitted" if changes else "valid")
 
+    def test_exact_verification_boundaries_are_inclusive_in_both_directions(self):
+        a = make_bundle(self.tmp / "a.rbz", self.key)
+        b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")
+        for metric, base, minimum, maximum in (
+            ("c1_draftable_toks", 100.8, 95.76, 105.84),
+            ("ttft_ms_p50", 102, 91.8, 112.2),
+            ("quality_score", 63.9, 62.4, 65.4),
+        ):
+            a["metrics"][metric] = base
+            for reading, valid in ((minimum, True), (maximum, True), (minimum - 0.00001, False),
+                                   (maximum + 0.00001, False)):
+                with self.subTest(metric=metric, reading=reading):
+                    b["metrics"][metric] = reading
+                    self.assertEqual(compare(a, b).ok("rank"), valid)
+            b["metrics"][metric] = base
+
+    def test_malformed_hardware_and_clock_evidence_give_json_rank_failures(self):
+        path = self.tmp / "malformed.rbz"
+        for label, kwargs in [
+            ("Hardware class recognized", {"hardware": {"hardware_class": [], "cooling": "air"}}),
+            *[("Thermal clock snapshot readable", {"evidence": {
+                "provenance/thermal.json": b'{"available":true}',
+                "provenance/clocks_" + when + ".json": data,
+            }}) for when, data in (("before", b"{"), ("after", b"[]"))],
+        ]:
+            with self.subTest(label=label):
+                make_bundle(path, self.key, **kwargs)
+                with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ctx:
+                    cli.main(["validate", str(path), "--json"])
+                self.assertEqual(ctx.exception.code, 2)
+                result = json.loads(out.getvalue())
+                self.assertEqual(result["level"], "submitted")
+                self.assertIn(label, [c["label"] for c in result["checks"] if not c["ok"]])
+
     def test_compare_missing_measurements_and_identity_never_pass(self):
         a = make_bundle(self.tmp / "a.rbz", self.key)
         b = make_bundle(self.tmp / "b.rbz", Ed25519PrivateKey.generate(), submitter="bob")

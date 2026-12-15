@@ -1,6 +1,7 @@
 import csv
 import json
 import re
+from decimal import Decimal
 
 from . import bundle
 from .metrics import finite_number, parse_csv, summarize, summarize_thermal, workload_worst_spread
@@ -105,9 +106,10 @@ def check_rank(rep, r, members):
             f"expected clean checkout at {pin['commit'][:12]}")
     add("Model pinned to a commit revision", bool(SHA40.match(_text(r.get("model_revision")))))
     hw = _dict(r.get("hardware", {}))
-    add("Hardware class recognized", hw.get("hardware_class") in HARDWARE_CLASSES)
+    hw_class = _text(hw.get("hardware_class"))
+    add("Hardware class recognized", hw_class in HARDWARE_CLASSES)
     add("Cooling declared", bool(_text(hw.get("cooling")).strip()), "the only field you type by hand")
-    if hw.get("hardware_class") in MULTI_BOX:
+    if hw_class in MULTI_BOX:
         add("Cable declared for a multi-box rig", bool(_text(hw.get("cable")).strip()))
     m = _dict(r.get("metrics", {}))
     engine = _dict(r.get("software")).get("engine")
@@ -118,7 +120,7 @@ def check_rank(rep, r, members):
     p = _dict(r.get("provenance", {}))
     add("Idle-port proof captured", bool(_dict(_dict(p.get("idle", {})).get("listening", {})).get("available")))
     sys_os = str(_dict(hw.get("system", {})).get("os") or "").lower()
-    if requires_nvidia_proof(hw.get("hardware_class"), hw.get("gpus")):
+    if requires_nvidia_proof(hw_class, hw.get("gpus")):
         add("GPU clock snapshots before and after", bool(_dict(p.get("clocks_before", {})).get("available") and _dict(p.get("clocks_after", {})).get("available")))
         if sys_os != "windows":
             k = _dict(p.get("kernel_errors", {}))
@@ -179,9 +181,17 @@ def _check_optional_probes(add, r, metrics, members):
                 except (csv.Error, UnicodeError):
                     pass
             if csv_rows:
-                cb = _dict(json.loads(members["provenance/clocks_before.json"])) if "provenance/clocks_before.json" in members else None
-                ca = _dict(json.loads(members["provenance/clocks_after.json"])) if "provenance/clocks_after.json" in members else None
-                expected_t = summarize_thermal(csv_rows, cb, ca)
+                snapshots = []
+                for path in ("provenance/clocks_before.json", "provenance/clocks_after.json"):
+                    try:
+                        snapshot = json.loads(members.get(path, b"{}"))
+                    except (ValueError, RecursionError):
+                        snapshot = None
+                    if not isinstance(snapshot, dict):
+                        add("Thermal clock snapshot readable", False, path + " must contain a JSON object")
+                        return
+                    snapshots.append(snapshot)
+                expected_t = summarize_thermal(csv_rows, *snapshots)
                 ok = (
                     _matches_number(tprov.get("worst_spread_pct"), expected_t.get("worst_spread_pct"))
                     and (expected_t.get("c1_draft_drift_pct") is None or _matches_number(tprov.get("c1_draft_drift_pct"), expected_t.get("c1_draft_drift_pct")))
@@ -386,12 +396,16 @@ def compare(original, rerun):
             # A zero first-token wait is allowed, but has no relative tolerance.
             rep.add("rank", label, b[key] == 0, "a zero baseline requires an exact match")
         else:
-            delta = abs(b[key] - a[key]) / a[key]
-            rep.add("rank", label, delta <= tol, f"off by {delta:.1%}")
+            # The published tolerances are inclusive. Compare decimal readings
+            # before division so an exact boundary is not rounded out of range.
+            baseline = Decimal(str(a[key]))
+            difference = abs(Decimal(str(b[key])) - baseline)
+            within = difference <= baseline * Decimal(str(tol))
+            rep.add("rank", label, within, f"off by {difference / baseline:.3%}")
     label = f"quality within {QUALITY_TOLERANCE_POINTS} points"
     if measured("quality_score"):
-        d = abs(b["quality_score"] - a["quality_score"])
-        rep.add("rank", label, d <= QUALITY_TOLERANCE_POINTS, f"off by {d:.2f}")
+        d = abs(Decimal(str(b["quality_score"])) - Decimal(str(a["quality_score"])))
+        rep.add("rank", label, d <= Decimal(str(QUALITY_TOLERANCE_POINTS)), f"off by {d:.3f}")
     else:
         rep.add("rank", label, False, "missing or invalid measurement")
     return rep
