@@ -3,7 +3,7 @@ import json
 import re
 from decimal import Decimal
 
-from . import bundle
+from . import bundle, lineage
 from .metrics import finite_number, parse_csv, summarize, summarize_thermal, workload_worst_spread
 from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
                    QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
@@ -75,6 +75,23 @@ def validate_members(members, registered_keys=None):
         return rep, None
     rep.add("integrity", "result.json readable", True)
     rep.add("integrity", "Signer key recorded in result", result.get("signer_key_id") == manifest.get("signer_key_id"))
+    if "model_lineage" in result:
+        label = "Model lineage matches signed observations"
+        try:
+            view = lineage.checked(result)
+            # The CLI signs the weight manifest both inline and as a standalone
+            # file. Do not accept competing accounts of the same observation.
+            raw_weights = members.get("provenance/weights.json")
+            if raw_weights is not None or "hf_base_model" in view["evidence"]:
+                try:
+                    weights = json.loads(raw_weights) if raw_weights is not None else None
+                except (ValueError, RecursionError):
+                    raise ValueError("unreadable weight evidence") from None
+                if not isinstance(weights, dict) or weights != result["provenance"].get("weights"):
+                    raise ValueError("weight evidence differs from result.json")
+            rep.add("integrity", label, True)
+        except (ValueError, RecursionError) as e:
+            rep.add("integrity", label, False, str(e))
     check_rank(rep, result, members)
     return rep, result
 

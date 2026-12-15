@@ -29,7 +29,7 @@ import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
 import { frontierIds, indexBreakdown, overallScore, rankOverallWithTies, type RankTilt } from "@/lib/ranking";
 import { datasetUrl, UVX } from "@/lib/site";
 import { delta, range, reference, repeatRange, type Better } from "@/lib/stats";
-import type { Run } from "@/lib/types";
+import { MODEL_SOURCES, type Run } from "@/lib/types";
 
 export const revalidate = 60;
 
@@ -134,6 +134,47 @@ function HeroTile({ run, pool, t }: { run: Run; pool: Run[]; t: (typeof HERO)[nu
   );
 }
 
+function ModelSource({ run }: { run: Run }) {
+  const lineage = run.model_lineage;
+  const model = modelLabel(run);
+  const hfUrl = "https://huggingface.co/" + run.model_repo + "/tree/" + run.model_revision;
+  const declared = <p className="wrap-anywhere text-sm">
+    Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}
+  </p>;
+  const recipe = model.source && <p className="text-sm">
+    The <a className="prose-link" href={model.source}>published recipe</a> identifies this declared revision as {model.release}.
+  </p>;
+  if (!lineage) return <>{declared}{recipe}</>;
+
+  const { status, release, base_model, evidence } = lineage;
+  const badge = {
+    verified: { text: "Verified", style: "bg-panel2 text-[color:var(--success)]" },
+    detected: { text: "Detected", style: "bg-[var(--rb-soft)] text-gold" },
+    unknown: { text: "Unknown", style: "bg-panel2 text-muted" },
+  }[status];
+  const explanation = status === "verified" ? "The source matches the declared revision."
+    : status === "detected" ? "The source was inferred from the available evidence."
+    : evidence.includes("conflict") ? "The sources disagree, so the release is unknown."
+    : "There wasn’t enough evidence to identify the release or base model.";
+  return (
+    <section aria-labelledby="model-source" className="card space-y-2 wrap-anywhere text-sm">
+      <h2 id="model-source" className="flex flex-wrap items-center gap-2 text-base font-semibold">
+        Model source
+        <span className={"badge text-xs " + badge.style}>{badge.text}</span>
+        {release && <span className="font-mono text-sm">Release {release}</span>}
+      </h2>
+      {declared}
+      {base_model && <p>Base model · {run.example ? base_model :
+        <a className="prose-link" href={"https://huggingface.co/" + base_model}>{base_model}</a>}</p>}
+      {recipe}
+      {evidence.length > 0 && <p>Evidence · {evidence.map(token => MODEL_SOURCES[token]).join(" · ")}</p>}
+      <p className="text-muted">
+        {explanation} This label is separate from run certification and cannot prove which weights the server loaded.
+      </p>
+    </section>
+  );
+}
+
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const run = await getRun((await params).id);
   if (!run) notFound();
@@ -149,7 +190,6 @@ async function RunDetails({run}: {run: Run}) {
   const m = run.metrics;
   const hw = run.hardware;
   const sw = run.software;
-  const hfUrl = "https://huggingface.co/" + run.model_repo + "/tree/" + run.model_revision;
   const bundleUrl = run.example
     ? null
     : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
@@ -196,6 +236,7 @@ async function RunDetails({run}: {run: Run}) {
       harnesses: run.harnesses ?? null,
       model_repo: run.model_repo,
       model_revision: run.model_revision,
+      model_lineage: run.model_lineage,
       quant: run.quant,
       fidelity_tier: run.fidelity_tier ?? null,
       hardware: run.hardware,
@@ -290,13 +331,9 @@ async function RunDetails({run}: {run: Run}) {
   ];
 
   const setup = <LocalRun key={run.run_id} run={run} />;
-  const model = modelLabel(run);
   const evidence = (
     <div className="space-y-4">
-      <p className="wrap-anywhere text-sm">Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}</p>
-      {model.source && <p className="text-sm">
-        The <a className="prose-link" href={model.source}>published recipe</a> identifies this declared revision as {model.release}.
-      </p>}
+      <ModelSource run={run} />
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">

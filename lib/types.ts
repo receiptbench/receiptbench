@@ -2,6 +2,23 @@ export type Level = "submitted" | "valid" | "verified" | "reference";
 export type FidelityTier = "lossless" | "calibrated" | "lossy";
 export type StartState = "cold" | "warm";
 
+export const MODEL_SOURCES = {
+  repository: "Repository name",
+  local_metadata: "Local model metadata",
+  local_snapshot: "Server snapshot",
+  hf_base_model: "Hugging Face model card",
+  revision_record: "Revision record",
+  user_confirmed: "Submitter confirmation",
+  conflict: "Conflicting sources",
+  hub_verified: "Hugging Face revision check",
+} as const;
+export type ModelLineage = {
+  status: "verified" | "detected" | "unknown";
+  release: string | null;
+  base_model: string | null;
+  evidence: (keyof typeof MODEL_SOURCES)[];
+};
+
 export type ThermalSeries = {
   workload: "draftable" | "adversarial";
   concurrency: number;
@@ -83,6 +100,7 @@ export type Run = {
   harnesses?: Record<string, { head: string; tree_sha256?: string }>;
   model_repo: string;
   model_revision: string;
+  model_lineage?: ModelLineage;
   quant: string;
   fidelity_tier?: FidelityTier | null;
   inferred_fidelity?: FidelityTier;

@@ -2,6 +2,8 @@
  * Strict checks for rows from the public results dataset. Anyone can open a pull request there, so
  * every field is treated as untrusted. A row that fails is skipped instead of crashing a page.
  */
+import { MODEL_SOURCES, type ModelLineage } from "./types.ts";
+
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TEST_ID = /^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
 const EXAMPLE_ID = /^example-[a-z0-9-]{1,40}$/;
@@ -46,6 +48,72 @@ export function validRunId(id: unknown, example = false): boolean {
   return UUID4.test(id) || TEST_ID.test(id) || (example && EXAMPLE_ID.test(id));
 }
 
+// The only source we can verify on-site independently of a Hub check.
+export function revisionRecord(repo: string, revision: string) {
+  if (repo !== "Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw" ||
+      revision !== "c5534b90602b4090980a1c3ded1eb3b4d99a38d5") return null;
+  return {
+    release: "pre-1017",
+    source: "https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe/blob/5cce55e0343b7c7ca2e0a6be74894d69cfee4284/README.md#L75-L88",
+  };
+}
+
+// Match the CLI's narrower allowlist for IDs discovered in third-party model metadata.
+function publicModelId(value: unknown): value is string {
+  if (typeof value !== "string" || !REPO_RE.test(value) || !/\/[A-Za-z0-9]/.test(value) ||
+      /[.-](?:\/|$)|\.\.|--|\.git$|^localhost\//i.test(value)) return false;
+  return !/(?:^|[./_-])(?:hf_|github_pat_|gh[pousr]_|sk-)[A-Za-z0-9_-]{12,}/i.test(value) &&
+    !/(?:^|\/)(?:hf_|sk[-_]|gh[pos]_|github_pat_|xox[abprs]-|AKIA|AIza|glpat-)[A-Za-z0-9_-]{8,}(?:\/|$)/.test(value) &&
+    !/(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/.test(value) &&
+    !/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i.test(value) &&
+    !/\b(?:[A-Za-z0-9-]+\.)+(?:ts\.net|ngrok\.io|ngrok-free\.app|ngrok-free\.dev|ngrok\.app|ngrok\.dev|ngrok\.pizza|trycloudflare\.com|loca\.lt|localtunnel\.me|localhost|local|lan|internal|intranet|home|corp|arpa)(?:\.[A-Za-z0-9-]+)*\b\.?/i.test(value);
+}
+
+// Date formats in cli/receiptbench/lineage.py. Only recognize dates at a known model boundary.
+export function repositoryDate(repo: string): string | null {
+  const name = repo.split("/").pop() ?? "";
+  const month = /^(?:Qwen\d|Mistral[-_]).*[-_](?:Instruct|Thinking)[-_](2\d(?:0[1-9]|1[0-2]))(?=[-_]|$)/i.exec(name);
+  const tag = month ?? /^(?:DeepSeek[-_][VR]|GLM[-_])\d+(?:\.\d+)*(?:[-_](?:Flash|Pro|\d+B))?[-_](\d{2})(\d{2})(?=[-_]|$)/i.exec(name);
+  if (!tag || /^[-_](?:ctx|context|tokens?)(?:[-_]|$)/i.test(name.slice(tag[0].length))) return null;
+  if (month) return month[1];
+  const days = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const day = Number(tag[2]);
+  return day > 0 && day <= days[Number(tag[1])] ? tag[1] + tag[2] : null;
+}
+
+function validLineage(value: unknown, repo: string, revision: string): value is ModelLineage {
+  if (!isObj(value) || Object.keys(value).length !== 4) return false;
+  const { status, release, base_model, evidence } = value;
+  if (status !== "verified" && status !== "detected" && status !== "unknown") return false;
+  if (release !== null && (typeof release !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(release))) return false;
+  if (base_model !== null && (!publicModelId(base_model) || base_model.toLowerCase() === repo.toLowerCase())) return false;
+  if (!Array.isArray(evidence) || evidence.length > Object.keys(MODEL_SOURCES).length ||
+      !evidence.every(token => typeof token === "string" && Object.hasOwn(MODEL_SOURCES, token)) ||
+      new Set(evidence).size !== evidence.length) return false;
+  const record = revisionRecord(repo, revision);
+  if (evidence.includes("revision_record")) {
+    return status === "verified" && evidence.length === 1 && record?.release === release && base_model === null;
+  }
+  if ((status === "verified") !== evidence.includes("hub_verified")) return false;
+  if (status === "unknown") return release === null && base_model === null;
+  if (record || evidence.includes("conflict") || !evidence.length || (!release && !base_model)) return false;
+  const hasBase = evidence.includes("local_metadata") || evidence.includes("hf_base_model");
+  if (hasBase !== (base_model !== null)) return false;
+  const inherited = base_model ? repositoryDate(base_model) : null;
+  const date = repositoryDate(repo);
+  if (status === "detected") {
+    // An explicit choice resolves ambiguity. A served alias alone is never a release source.
+    if (evidence.includes("user_confirmed")) return hasBase && release === inherited;
+    if (inherited && release !== inherited) return false;
+    return evidence.includes("repository") ? !date || release === date : hasBase;
+  }
+  // Match the publication bot's corroboration requirements at the exact declared revision.
+  return revision !== "0".repeat(40) && publicModelId(repo) && base_model !== null &&
+    evidence.includes("hf_base_model") && !evidence.includes("user_confirmed") &&
+    (evidence.includes("local_metadata") || evidence.includes("local_snapshot")) &&
+    release === inherited && (!date || date === release);
+}
+
 /** Returns true only for rows whose fields have the types and formats the pages rely on. */
 export function checkRow(x: unknown): boolean {
   if (!isObj(x)) return false;
@@ -60,6 +128,7 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.submitted_at !== "string" || !ISO.test(x.submitted_at) || Number.isNaN(Date.parse(x.submitted_at))) return false;
   if (typeof x.model_repo !== "string" || !REPO_RE.test(x.model_repo)) return false;
   if (typeof x.model_revision !== "string" || !SHA40_RE.test(x.model_revision)) return false;
+  if (x.model_lineage !== undefined && !validLineage(x.model_lineage, x.model_repo, x.model_revision)) return false;
   if (x.draft_model_repo != null && (typeof x.draft_model_repo !== "string" || !REPO_RE.test(x.draft_model_repo))) return false;
   if (x.draft_model_revision != null && (typeof x.draft_model_revision !== "string" || !SHA40_RE.test(x.draft_model_revision))) return false;
   if (!isAscii(x.signer_key_id, 32)) return false;

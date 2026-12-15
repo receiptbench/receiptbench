@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__, bundle, capture, fidelity, harness, hub, prefix_replay, retok, rows as row_schema
+from . import __version__, bundle, capture, fidelity, harness, hub, lineage, prefix_replay, retok, rows as row_schema
 from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
 from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
@@ -113,6 +113,8 @@ def _fill_run_args(args, ask=input, interactive=None):
     _sanitize_run_args(args)
     is_tty = sys.stdin.isatty() if interactive is None else interactive
     is_quick = bool(getattr(args, "quick", False))
+    declared_repo = bool(args.model_repo)
+    local_proc = {}
     detected_models = []
     detected_model_repo = None
     detected_revision = None
@@ -178,6 +180,7 @@ def _fill_run_args(args, ask=input, interactive=None):
             resolved_port = _server_port(args.base_url)
             if proc.get("ports") != [resolved_port] or "engine" not in proc:
                 proc = capture.inspect_local_processes(port=resolved_port)
+            local_proc = proc
             detected_model_repo = detected_model_repo or proc.get("model_repo")
             if proc.get("model_repo") == detected_model_repo:
                 detected_revision = detected_revision or proc.get("model_revision")
@@ -282,6 +285,35 @@ def _fill_run_args(args, ask=input, interactive=None):
             except RuntimeError as e:
                 sys.exit(str(e))
             print(f"Resolved {args.model_repo} HEAD revision: {args.revision}", file=sys.stderr)
+
+    # Only consider the selected model. Never follow a server-provided file path.
+    observations = [(detected_model_repo, detected_revision),
+                    (local_proc.get("model_repo"), local_proc.get("model_revision"))]
+    mismatch = any(repo and (repo != args.model_repo or (rev and rev != args.revision and not is_quick))
+                   for repo, rev in observations)
+    matched = not is_quick and (args.model_repo, args.revision) in observations
+    bases = local_proc.get("lineage_bases", []) if not mismatch else []
+    if matched and not mismatch and _is_loopback(args.base_url):
+        cached = capture.cached_lineage_bases(args.model_repo, args.revision)
+        bases = list(dict.fromkeys(bases + cached))
+    if len(bases) > lineage.MAX_BASES:
+        mismatch, bases = True, []
+    args._lineage = {
+        "local_bases": bases,
+        "snapshot": "mismatch" if mismatch else "matched" if matched else None,
+        "alias": not (declared_repo or detected_model_repo) and args.model_repo == selected,
+    }
+
+
+def _choose_base(candidates):
+    print("Model metadata disagrees. Which upstream model did you use?", file=sys.stderr)
+    for i, repo in enumerate(candidates, 1):
+        print(f"  [{i}] {repo}", file=sys.stderr)
+    try:
+        answer = input("Number, or Enter to leave Unknown: ").strip()
+    except EOFError:
+        return None
+    return next((repo for i, repo in enumerate(candidates, 1) if str(i) == answer), None)
 
 
 def _fmt_elapsed(seconds):
@@ -561,6 +593,15 @@ def cmd_run(args):
         print(f"Weight manifest preflight OK ({len(preflight_weights['files'])} files hashed)", file=sys.stderr, flush=True)
     else:
         preflight_weights = None
+    model_lineage = None
+    if not args.dry_run:
+        model_lineage = lineage.resolve(
+            args.model_repo, args.revision, preflight_weights, **getattr(args, "_lineage", {}),
+            choose=_choose_base if is_tty and not is_quick else None,
+        )
+        print(f"Model lineage: {lineage.summary(model_lineage)}", file=sys.stderr)
+        if model_lineage["observations"]["snapshot"] == "mismatch":
+            print("Check --model-repo and --revision against the selected server snapshot.", file=sys.stderr)
     key = bundle.keygen(args.key)
     signer = bundle.key_id(bundle.raw_public(key))
     started = capture.now()
@@ -729,6 +770,8 @@ def cmd_run(args):
         "provenance": prov,
         "notes": args.notes,
     }
+    if model_lineage is not None:
+        result["model_lineage"] = model_lineage
     files["result.json"] = json.dumps(result, indent=2).encode()
     for name, value in prov.items():
         files[f"provenance/{name}.json"] = json.dumps(value, indent=2).encode()
@@ -780,10 +823,12 @@ def cmd_validate(args):
         keys = set(Path(args.keys).read_text(encoding="utf-8").split()) if args.keys else None
     except (OSError, UnicodeError) as e:
         _input_failure("Signer registry readable", e, args.json)
-    rep, _ = validate_members(members, keys)
+    rep, result = validate_members(members, keys)
     _print_report(rep, args.json)
     if rep.level == "rejected":
         sys.exit(1)
+    if not args.json and result.get("model_lineage"):
+        print(f"Signed model lineage: {lineage.summary(result['model_lineage'])}")
     if rep.level != "valid" and not args.integrity_only:
         sys.exit(2)
 
@@ -917,6 +962,8 @@ def submit_bundle(path, dataset=hub.DATASET, check_only=False, yes=False):
         sys.exit(f"Bundle would be rejected by the ReceiptBench bot: {e}. Nothing was uploaded.")
     if check_only:
         _print_report(rep)
+        if result.get("model_lineage"):
+            print(f"Signed model lineage: {lineage.summary(result['model_lineage'])}")
         saved_user = ""
         try:
             if hub.current_token():

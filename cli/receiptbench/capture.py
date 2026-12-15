@@ -5,7 +5,8 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
-from . import __version__
+from . import __version__, lineage
+from .local_lineage import cached_lineage_bases, local_model_metadata
 from .pins import HARDWARE_CLASSES, UNKNOWN_GPU_NAMES
 from .redact import kernel_line, process_name, scrub_text
 from .util import sh
@@ -442,7 +443,16 @@ def hf_weight_hashes(repo, revision, timeout=20):
     except Exception as e:
         return unavailable(f"hf api: {type(e).__name__}")
     files = {s["rfilename"]: s["lfs"]["sha256"] for s in data.get("siblings", []) if s.get("lfs")}
-    return {"available": True, "source": "hf-api", "sha": data.get("sha"), "files": files}
+    result = {"available": True, "source": "hf-api", "sha": data.get("sha"), "files": files}
+    # The weight lookup already has the revision-bound card. Never use a HEAD
+    # lookup, private repo, or redirected repo's card as evidence for this run.
+    if (lineage.valid_repo(repo) and isinstance(revision, str) and re.fullmatch(r"[0-9a-fA-F]{40}", revision)
+            and data.get("sha") == revision.lower() and not data.get("private")
+            and all(data.get(key, repo) == repo for key in ("id", "modelId"))):
+        bases = lineage.card_bases(data)
+        if bases:
+            result["base_models"] = bases
+    return result
 
 
 def resolve_hf_revision(repo, timeout=20):
@@ -542,8 +552,6 @@ _GGUF_FILE_TYPES = {
     36: "TQ1_0", 37: "TQ2_0", 38: "MXFP4",
 }
 
-_GGUF_SCALAR_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
-
 
 def infer_quant(*texts):
     """Extract a normalized quantization label from model IDs, filenames, flags, or repo names."""
@@ -563,44 +571,8 @@ def infer_quant(*texts):
 
 def read_gguf_quant(path):
     """Read general.file_type from a local GGUF file header (pure Python, reads only metadata header)."""
-    import struct
-    try:
-        with open(path, "rb") as f:
-            if f.read(4) != b"GGUF":
-                return None
-            version, _n_tensors, n_kv = struct.unpack("<IQQ", f.read(20))
-            if version not in (2, 3) or n_kv > 2048:
-                return None
-
-            def skip_val(vtype):
-                if vtype in _GGUF_SCALAR_SIZES:
-                    f.seek(_GGUF_SCALAR_SIZES[vtype], 1)
-                elif vtype == 8:  # string
-                    n = struct.unpack("<Q", f.read(8))[0]
-                    f.seek(n, 1)
-                elif vtype == 9:  # array
-                    et, n = struct.unpack("<IQ", f.read(12))
-                    if et in _GGUF_SCALAR_SIZES:
-                        f.seek(_GGUF_SCALAR_SIZES[et] * n, 1)
-                    else:
-                        for _ in range(min(n, 100000)):
-                            skip_val(et)
-                else:
-                    raise ValueError("unknown gguf type")
-
-            for _ in range(n_kv):
-                klen = struct.unpack("<Q", f.read(8))[0]
-                if klen > 512:
-                    return None
-                key = f.read(klen).decode("utf-8", errors="ignore")
-                vtype = struct.unpack("<I", f.read(4))[0]
-                if key == "general.file_type" and vtype == 4:
-                    ft = struct.unpack("<I", f.read(4))[0]
-                    return _GGUF_FILE_TYPES.get(ft)
-                skip_val(vtype)
-    except Exception:
-        return None
-    return None
+    file_type, _ = local_model_metadata(path, explicit_gguf=True)
+    return _GGUF_FILE_TYPES.get(file_type)
 
 
 def _split_cmdline(cmdline):
@@ -611,24 +583,26 @@ def _split_cmdline(cmdline):
         return cmdline.split()
 
 
-_HF_CACHE_RE = re.compile(
-    r"models--([A-Za-z0-9][A-Za-z0-9._-]*)--([A-Za-z0-9._-]+)(?:[\\/]snapshots[\\/]([0-9a-f]{40}))?",
-    re.I,
-)
-
-
 def parse_hf_cache_path(text):
     """Extract (org/repo, revision_sha_or_none) from a standard Hugging Face Hub cache path."""
-    if not isinstance(text, str) or "models--" not in text:
+    if not isinstance(text, str) or "models--" not in text or "://" in text:
         return None, None
-    m = _HF_CACHE_RE.search(text)
-    if not m:
+    parts = text.replace("\\", "/").split("/")
+    markers = [i for i, part in enumerate(parts) if part.startswith("models--")]
+    if len(markers) != 1 or ".." in parts:
         return None, None
-    org, repo, rev = m.group(1), m.group(2), m.group(3)
-    return f"{org}/{repo}", (rev.lower() if rev else None)
+    i = markers[0]
+    repo = parts[i].removeprefix("models--").replace("--", "/")
+    if not lineage.valid_repo(repo):
+        return None, None
+    if parts[i + 1:i + 2] != ["snapshots"]:
+        return repo, None
+    if len(parts) <= i + 2 or not re.fullmatch(r"[0-9a-fA-F]{40}", parts[i + 2]):
+        return None, None
+    return repo, parts[i + 2].lower()
 
 
-def _parse_engine_cmdline(args_list, allow_generic_hf=False):
+def _parse_engine_cmdline(args_list, allow_generic_hf=False, *, discover_only=False):
     """Extract safe metadata (ports, engine, model_repo, revision, quant, ctx, tp, spec, launch_args) from a local engine command line."""
     import os
     from .redact import ALLOWED_FLAGS, redact_args
@@ -655,7 +629,7 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
         return {}
 
     ports = []
-    model_path = None
+    model_paths = set()
     quant = None
     ctx = None
     tp = None
@@ -676,11 +650,11 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
             if m:
                 ports.append(int(m.group(1)))
         elif flag in ("--model", "--model-path", "--model-dir", "serve") and nxt:
-            model_path = nxt
+            model_paths.add(nxt)
         elif flag == "-m" and nxt and not (i == 1 and exe.startswith("python")):
-            model_path = nxt
+            model_paths.add(nxt)
         elif i == 1 and not a.startswith("-") and parse_hf_cache_path(a)[0]:
-            model_path = a
+            model_paths.add(a)
         elif flag in ("--quantization", "-q", "--dtype") and nxt:
             quant = infer_quant(nxt) or quant
         elif flag in ("-c", "--ctx-size", "--max-model-len", "--context-length", "--context") and nxt.isdigit():
@@ -704,17 +678,21 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
 
     # Draft weights, adapters and tokenizers may have their own cache paths.
     # Only a primary model argument can identify the benchmarked snapshot.
+    model_path = next(iter(model_paths)) if len(model_paths) == 1 else None
+    if model_path and model_path.startswith('"') and model_path.endswith('"'):
+        model_path = model_path[1:-1]  # Windows shlex retains enclosing quotes.
     hf_repo, hf_rev = parse_hf_cache_path(model_path)
     if not engine:
         if not ports or not hf_repo:
             return {}
         engine = "other"
+    if discover_only:
+        return {"ports": ports}
 
+    file_type, bases = local_model_metadata(model_path) if model_path else (None, [])
     if not quant and model_path:
         base = os.path.basename(model_path)
-        quant = infer_quant(base)
-        if not quant and model_path.lower().endswith(".gguf") and os.path.isfile(model_path):
-            quant = read_gguf_quant(model_path)
+        quant = infer_quant(base) or _GGUF_FILE_TYPES.get(file_type)
         if not quant and base.lower().endswith(".gguf"):
             # Fallback for custom mix filenames like Foo-Mix-33G.gguf
             stem = re.sub(r"\.gguf$", "", base, flags=re.I)
@@ -760,6 +738,7 @@ def _parse_engine_cmdline(args_list, allow_generic_hf=False):
         "parallelism": tp,
         "spec_decoding": spec,
         "launch_args": clean_launch,
+        **({"lineage_bases": bases} if bases else {}),
     }
 
 
@@ -783,19 +762,20 @@ def inspect_local_processes(port=None):
                 if is_known or is_hf_srv:
                     cmdlines.append(line.strip())
 
-    parsed_list = []
+    ports = []
+    matches = []
     for cl in cmdlines:
-        parsed = _parse_engine_cmdline(_split_cmdline(cl), allow_generic_hf=True)
+        args = _split_cmdline(cl)
+        parsed = _parse_engine_cmdline(args, allow_generic_hf=True, discover_only=True)
         if parsed:
-            parsed_list.append(parsed)
+            ports.extend(parsed["ports"])
+            if port in parsed["ports"]:
+                matches.append(args)
 
-    # The unscoped call is for port discovery only. Never combine two servers' settings.
+    # Discovery never opens model files. Only inspect the selected, unambiguous server.
     if port is not None:
-        matches = [p for p in parsed_list if port in p["ports"]]
-        return matches[0] if len(matches) == 1 else {}
-    if len(parsed_list) == 1:
-        return parsed_list[0]
-    return {"ports": list(dict.fromkeys(port for p in parsed_list for port in p["ports"]))}
+        return _parse_engine_cmdline(matches[0], allow_generic_hf=True) if len(matches) == 1 else {}
+    return {"ports": list(dict.fromkeys(ports))}
 
 
 def _get_json(url, timeout=1.5):
@@ -1113,6 +1093,7 @@ def format_markdown_receipt(result):
     lines = [
         title,
         "",
+        *([f"Model lineage · {lineage.summary(result['model_lineage'])}", ""] if result.get("model_lineage") else []),
         "| Hardware | Engine | C1 tok/s | C4 tok/s | TTFT ms | Tool-Eval |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
         f"| `{hw.get('hardware_class') or 'unclassified'}` | `{sw.get('engine', '')}` | {fmt(m.get('c1_draftable_toks'), 1)} | {fmt(m.get('c4_agg_toks'), 1)} | {fmt(m.get('ttft_ms_p50'), 0)} | {fmt(m.get('quality_score'), 1)} |",

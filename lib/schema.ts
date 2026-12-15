@@ -12,6 +12,10 @@ export const SCHEMA: Record<string, PublishedField[]> = {
   Model: [
     ["model_repo", "Hugging Face repository ID", "Declared model · required"],
     ["model_revision", "40-character Git SHA", "Declared model revision · required"],
+    ["model_lineage.status", "verified, detected or unknown", "Optional · confidence in the declared model source, separate from run certification"],
+    ["model_lineage.release", "Release ID or null", "Model version when identified"],
+    ["model_lineage.base_model", "Hugging Face repository ID or null", "Upstream base model when identified"],
+    ["model_lineage.evidence", "Array of source identifiers", "Evidence used to determine the model source"],
     ["quant", "String", "Declared quantization · required"],
     ["fidelity_tier", "One of lossless, calibrated, lossy", "CLI v0.3+ · declared or inferred from quant + KV"],
     ["context_window", "Integer, in tokens", "CLI · present when known"],
