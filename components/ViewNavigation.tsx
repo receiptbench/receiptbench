@@ -19,30 +19,32 @@ export function SkipToContent() {
   );
 }
 
-const ActiveReceipt = createContext<string | null>(null);
-const SetActiveReceipt = createContext<(id: string | null) => void>(() => {});
+type ActiveView = { path: string; search?: string };
+const Active = createContext<ActiveView | null>(null);
+const SetActive = createContext<(view: ActiveView | null) => void>(() => {});
 
 export function ReceiptNavigationProvider({ children }: { children: ReactNode }) {
-  const [active, setActive] = useState<string | null>(null);
-  return <SetActiveReceipt.Provider value={setActive}>
-    <ActiveReceipt.Provider value={active}>{children}</ActiveReceipt.Provider>
-  </SetActiveReceipt.Provider>;
+  const [active, setActive] = useState<ActiveView | null>(null);
+  return <SetActive.Provider value={setActive}>
+    <Active.Provider value={active}>{children}</Active.Provider>
+  </SetActive.Provider>;
 }
 
-export function useRankedReceipt(id: string | null) {
-  const setActive = useContext(SetActiveReceipt);
+export function useActiveView(path: string | null, search?: string) {
+  const setActive = useContext(SetActive);
   useEffect(() => {
-    setActive(id);
+    setActive(path ? { path, search } : null);
     return () => setActive(null);
-  }, [id, setActive]);
+  }, [path, search, setActive]);
 }
 
 /** Retain the comparison while moving between the board, a receipt and Compare. */
 export function useViewNavigation() {
   const params = useSearchParams(),
     path = usePathname(),
-    active = useContext(ActiveReceipt);
+    active = useContext(Active);
   // The header can render before the receipt has loaded or even on a 404.
-  const source = path.startsWith("/run/") && path !== "/run/" + active ? "/" : path;
-  return (href: string) => viewHref(source, href, new URLSearchParams(params));
+  const source = path.startsWith("/run/") && path !== active?.path ? "/" : path;
+  const search = active?.path === path ? active.search : undefined;
+  return (href: string) => viewHref(source, href, new URLSearchParams(search ?? params));
 }

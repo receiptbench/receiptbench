@@ -22,6 +22,7 @@ import {
   type View,
 } from "@/lib/board";
 import { hardwareKey, hardwareLabel } from "@/lib/hardware";
+import { useActiveView } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
 import {
   chips,
@@ -217,6 +218,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
   const params = useSearchParams();
   const s = parseView(new URLSearchParams(params), runs);
   if (s.m === "index" && s.table) s.set = "all";
+  // Hardware and grouping defaults depend on the loaded, eligible receipts.
+  useActiveView("/", query(s));
   const [undo, setUndo] = useState<View | null>(null);
   const c = board(runs, s),
     { pool, measured, excluded, pick, pins } = c;

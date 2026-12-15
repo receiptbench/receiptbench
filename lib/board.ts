@@ -280,7 +280,8 @@ export function viewHref(path: string, href: string, params: URLSearchParams) {
   if (href !== "/compare" && href !== "/") return href;
   const current = path.startsWith("/run/") ? path.split("/")[2] : "";
   const compare = path === "/compare";
-  if (!current && !compare && !["v", "indexVersion", "m", "sort", "tilt"].some((key) => params.has(key))) return href;
+  if (!current && !compare && !(path === "/" && params.size) &&
+      !["v", "indexVersion", "m", "sort", "tilt"].some((key) => params.has(key))) return href;
   if (compare && href === "/compare") return params.size ? "/compare?" + params : href;
   const s = parseView(params, []);
   if (href === "/compare") return receiptCompareHref(current, s);

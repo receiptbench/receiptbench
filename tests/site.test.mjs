@@ -850,6 +850,12 @@ test("compare and receipt navigation retain formula, columns and their order, in
   assert.equal(params(compareHref([b, a], s)).get("pins"), "test-2,test-1");
   assert.equal(viewHref("/", "/submit", back), "/submit");
   assert.equal(viewHref("/", "/compare", new URLSearchParams()), "/compare");
+  assert.equal(params(viewHref("/", "/compare", new URLSearchParams("hw=spark-1x"))).get("hw"), "spark-1x");
+  a.hardware.hardware_class = "spark-2x";
+  const resolved = parseView(new URLSearchParams("m=index&indexVersion=0.4"), [a]);
+  const header = params(viewHref("/", "/compare", new URLSearchParams(query(resolved))));
+  assert.equal(header.get("hw"), "spark-2x");
+  assert.equal(header.get("indexVersion"), "0.4");
 });
 
 test("v0.5 leaves insufficient evidence unranked and preserves exact ties and hardware fallback", () => {
