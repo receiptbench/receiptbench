@@ -18,8 +18,8 @@ export function datasetUrl(id: string = datasetId()): string {
   return "https://huggingface.co/datasets/" + id;
 }
 
-// The one place to bump the CLI version the site tells people to install. Must be a tag or a full commit SHA,
-// never a branch. Keep it equal to CLI_REF in cli/receiptbench/hub.py.
+// Promote a CLI here only after its wheel is available and verified on PyPI.
+// The installed package derives its own Hub fallback tag from its package version.
 export const CLI_VERSION = "0.3.0";
 export const CLI_REF = "cli-v" + CLI_VERSION;
 export const GIT_SOURCE = "git+https://github.com/receiptbench/receiptbench@" + CLI_REF + "#subdirectory=cli";

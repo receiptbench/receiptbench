@@ -433,17 +433,27 @@ class TransientErrorTests(SentinelReauditTests):
         self.run_prod()
         self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid])
 
-    def test_http_5xx_and_429_are_retried_not_rejected(self):
-        for status in (500, 502, 503, 429):
-            self.setUp()
-            rid = self.legit_prod_pr()
+    def _assert_http_retry(self, status):
+        rid = self.legit_prod_pr()
 
-            def bad(*a, status=status):
-                raise _FakeHTTPError(status)
-            self.run_prod(model_exists=bad)
-            self.assert_open_and_unpublished()
-            self.run_prod()
-            self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid], status)
+        def bad(*a):
+            raise _FakeHTTPError(status)
+        self.run_prod(model_exists=bad)
+        self.assert_open_and_unpublished()
+        self.run_prod()
+        self.assertEqual([r["run_id"] for r in rows_of(self.prod)], [rid], status)
+
+    def test_retry_http_500(self):
+        self._assert_http_retry(500)
+
+    def test_retry_http_502(self):
+        self._assert_http_retry(502)
+
+    def test_retry_http_503(self):
+        self._assert_http_retry(503)
+
+    def test_retry_http_429(self):
+        self._assert_http_retry(429)
 
     def test_repeated_transient_errors_never_strike_or_close_the_pr(self):
         rid = self.legit_prod_pr()

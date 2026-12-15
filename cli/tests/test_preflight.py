@@ -280,6 +280,14 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         self.assertIn("88.4", md)
         self.assertIn("https://receiptbench.dev/run/test-123", md)
 
+    def test_quick_receipt_and_dependency_help_pin_the_running_version(self):
+        md = capture.format_markdown_receipt({"quick": True})
+        target = f"receiptbench[hub]=={cli.__version__}"
+        self.assertIn(f'uvx --from "{target}" receiptbench run --submit', md)
+        with patch.dict("sys.modules", {"tokenizers": None}):
+            _, _, error = cli.retok._tokenizer("org/model", "main")
+        self.assertIn(f'python -m pip install "{target}"', error)
+
     def test_detect_hardware_class_multigpu_amd_and_custom(self):
         for names in (["RTX 5090", "RTX 4090"], ["RTX 4090"] * 3, ["RTX 3090"] * 8,
                       ["RTX 5080"] * 2, ["RTX PRO BLACKWELL"] * 4):

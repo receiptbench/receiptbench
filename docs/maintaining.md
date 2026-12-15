@@ -34,7 +34,7 @@ The bot is scheduled at minutes 20 and 50 of each UTC hour to avoid the top-of-h
 
 Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with beastllama as a required reviewer (it allows `cli-v*` tags only, not the `main` branch), and PyPI must have a trusted publisher for this repository, workflow `release.yml`, environment `pypi`. The publish job waits for the required reviewer after the wheel smoke tests pass.
 
-Keep the package version in `cli/pyproject.toml` and `cli/receiptbench/__init__.py` aligned. Keep `lib/site.ts` and the install fallback in `cli/receiptbench/hub.py` on a published release. Verify the wheel before updating pinned commands. The site’s private package version, benchmark spec, harness version, bundle format and ReceiptIndex formulas have separate version histories.
+Keep the package version in `cli/pyproject.toml` and `cli/receiptbench/__init__.py` aligned. The Hub install fallback uses that package’s own release tag. Update the CLI README before building because PyPI displays it. Keep `lib/site.ts`, `AGENTS.md` and the top-level README on the previous public release until you verify the new wheel from PyPI. Then update all three together and check the generated commands. The site’s private package version, benchmark spec, harness version, bundle format and ReceiptIndex formulas have separate version histories.
 
 ## Actions allowed by the organization
 
