@@ -15,9 +15,12 @@ uvx --from "receiptbench[hub]==0.3.0" receiptbench --version
 Check which local OpenAI-compatible server is running (the CLI auto-probes ports `8000`, `8080`, `11434`, `1234`, `30000` and reads `/v1/models` to auto-detect `--served-model`), and confirm with the person you are helping:
 
 - the server URL (optional if running on a standard local port)
-- the Hugging Face model repo (optional `--revision`; omit to auto-resolve HEAD)
+- the exact ID from `/v1/models` for aliases or multi-model servers (pass it with `--served-model`)
+- the Hugging Face model repo and revision (a single-model server can omit `--revision` to auto-resolve HEAD)
 - the engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`) and the quant (optional `--fidelity-tier lossless|calibrated|lossy` if you want to override auto-inference)
 - their cooling, and on multi-box rigs their cable
+
+On multi-model servers, pin `--revision` and verify `--context-window` for the selected model because CLI 0.3.0 can read metadata from the first model.
 
 Never ask for, read or print tokens or keys.
 
