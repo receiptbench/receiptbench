@@ -30,6 +30,7 @@ import {
 } from "@/lib/board";
 import { engineFullLabel, hardwareKey } from "@/lib/hardware";
 import { day } from "@/lib/format";
+import { markdownCell } from "@/lib/share";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
@@ -571,14 +572,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
         (r) =>
           (r.example ? "Example " : "") + identify(r) + " · " + r.quant + " · " + rig(r) + " · " + ref(r),
       ),
-    ].join(" | "),
+    ].map(markdownCell).join(" | "),
     ["---", ...rs.map(() => "---")].join(" | "),
     ["Difference", ...deltas].join(" | "),
     ...[...overview, ...indexRows, ...tasks, ...grades, ...speed].map((row) => {
       const scope = indexRows.includes(row)
         ? "ReceiptIndex v" + s.indexVersion + " points"
         : grades.includes(row) && !row.title.startsWith("ReceiptIndex") ? "All 109 tasks" : "";
-      return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].join(" | ");
+      return [[row.title, scope, row.hint].filter(Boolean).join(" · "), ...row.text].map(markdownCell).join(" | ");
     }),
     "",
     ...rs.map(

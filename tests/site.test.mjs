@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
+import { markdownCell, markdownReceipt, postText } from "../lib/share.ts";
 import { reference, range } from "../lib/stats.ts";
 import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
 import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, maxDeviationPct, provisionalIndex, speedCredit } from "../lib/receipt-index.ts";
@@ -933,6 +934,16 @@ test("custom GPU inventories distinguish mixed and unknown hardware across label
   assert.equal(board(runs, { ...defaults, ids: mixed.run_id }).rankCount, 2);
   assert.equal(reference(mixed, runs, "c1_draftable_toks").value, null);
   assert.equal(range(pair, runs, "c1_draftable_toks"), null);
+});
+
+test("custom hardware survives sharing without splitting Markdown rows", () => {
+  const r = indexRun(1);
+  r.hardware = { hardware_class: "custom", gpus: ["Prototype | Board", "NVIDIA RTX 4090"] };
+  assert.ok(postText(r).includes("Prototype | Board + RTX 4090"));
+  const md = markdownReceipt(r, "0.4");
+  assert.ok(md.includes("Prototype \\| Board + RTX 4090"));
+  assert.ok(md.includes("ReceiptIndex v0.4"));
+  assert.equal(markdownCell("One\r\nTwo | Three"), "One Two \\| Three");
 });
 
 test("Index filtering preserves rig rank and ties, and the chart, overview and exports share that pool", () => {
