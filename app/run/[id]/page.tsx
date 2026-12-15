@@ -215,7 +215,7 @@ async function RunDetails({run}: {run: Run}) {
   );
   const verifyCmd = bundleUrl
     ? `${UVX} receiptbench validate ${run.run_id}.rbz`
-    : `${UVX} receiptbench validate <bundle>.rbz`;
+    : null;
   const mdText = markdownReceipt(run);
   const oneLinePost = postText(run);
 
