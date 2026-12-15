@@ -12,11 +12,31 @@ from urllib.parse import urlparse
 from . import __version__, bundle, capture, fidelity, harness, hub, prefix_replay, retok, rows as row_schema
 from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
-from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
+from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
 from .util import sha256_bytes
 from .validate import Report, check_dataset_rows, compare, validate_members
 
 DATASET = hub.PROD
+
+
+def cmd_versions(args):
+    """Report this installation's benchmark contract without accessing a server."""
+    versions = {
+        "cli_version": __version__, "spec_version": SPEC_VERSION,
+        "harness_version": HARNESS_VERSION, "bundle_format": BUNDLE_FORMAT,
+        "harnesses": {
+            name: {key: pin[key] for key in ("repo", "commit", "tag") if key in pin}
+            for name, pin in HARNESSES.items()
+        },
+    }
+    if args.json:
+        print(json.dumps(versions, sort_keys=True))
+        return
+    print(f"ReceiptBench CLI {__version__}")
+    print(f"Spec {SPEC_VERSION} | Harness {HARNESS_VERSION} | Bundle {BUNDLE_FORMAT}")
+    for name, pin in versions["harnesses"].items():
+        tag = " " + pin["tag"] if "tag" in pin else ""
+        print(f"{name}{tag}  {pin['commit']}")
 
 
 def cmd_keygen(args):
@@ -1004,6 +1024,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="receiptbench", description="Comparable numbers. Actual receipts.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    versions = sub.add_parser("versions", help="show the installed CLI, spec, bundle format and benchmark commits offline")
+    versions.add_argument("--json", action="store_true", help="print machine-readable version metadata")
+    versions.set_defaults(fn=cmd_versions)
 
     k = sub.add_parser("keygen", help="create your ed25519 signing key")
     k.add_argument("--key")
