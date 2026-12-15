@@ -73,7 +73,7 @@ export function TrustLadderInteractive() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" role="tablist" aria-label="Certification stages">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" role="group" aria-label="Certification stages">
         {LEVEL_ORDER.map((lvl, i) => {
           const active = lvl === selected;
           const passed = i <= idx;
@@ -82,8 +82,7 @@ export function TrustLadderInteractive() {
             <button
               key={lvl}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => setSelected(lvl)}
               className="ladder-node text-left"
               data-active={active}
@@ -143,11 +142,10 @@ export function PrivacyInspector() {
             These examples illustrate selected redactions. Raw Tool-Eval reports may include hostnames, local addresses, paths and prompts. Large files can be truncated in the preview. Review the full archive before consenting to a public upload.
           </p>
         </div>
-        <div className="grid w-full grid-cols-2 gap-2 sm:inline-flex sm:w-auto" role="tablist" aria-label="Privacy views">
+        <div className="grid w-full grid-cols-2 gap-2 sm:inline-flex sm:w-auto" role="group" aria-label="Privacy views">
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === "scrub"}
+            aria-pressed={tab === "scrub"}
             data-active={tab === "scrub"}
             onClick={() => setTab("scrub")}
             className="quickpick justify-center"
@@ -156,8 +154,7 @@ export function PrivacyInspector() {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === "network"}
+            aria-pressed={tab === "network"}
             data-active={tab === "network"}
             onClick={() => setTab("network")}
             className="quickpick justify-center"
