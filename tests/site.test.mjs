@@ -898,6 +898,18 @@ test("Index filtering preserves rig rank and ties, and the chart, overview and e
   assert.equal(highlights(runs.map(peer), {...defaults,limit:0})(c).marks.met, undefined);
 });
 
+test("rig and per-model highlights skip tied places and omit unscored rows", () => {
+  const a = indexRun(1), b = indexRun(2), c = indexRun(3, 12), other = indexRun(4), missing = timedRun(5);
+  other.model_repo = "org/GLM-5.3-Flash";
+  const summary = highlights([c, missing, b, other, a].map(peer), defaults);
+  for (const [run, place, position, tied] of [
+    [a, 1, 1, true], [b, 1, 1, true], [c, 4, 3, false], [other, 1, null, true], [missing, null, null, false],
+  ]) {
+    const v = summary(run);
+    assert.deepEqual([v.place, v.position, v.tied, v.rigCount], [place, position, tied, 4]);
+  }
+});
+
 test("Board color thresholds count full passes, never partial credit or missing observations", () => {
   const a = indexRun(1), b = indexRun(2);
   const summarize = () => highlights([peer(a),peer(b)], defaults)(b);
