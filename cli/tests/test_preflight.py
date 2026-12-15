@@ -324,6 +324,13 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             self.assertEqual(len(cards), 2)
             self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
 
+    def test_indexed_device_with_missing_series_remains_in_inventory(self):
+        products = "GPU[0] : Card series : Radeon RX 7900 XTX\nGPU[1] : Card model : Unknown"
+        with patch.object(capture, "sh", side_effect=[None, products]):
+            cards = capture.gpus()
+        self.assertEqual([card["name"] for card in cards], ["Radeon RX 7900 XTX", "Unknown"])
+        self.assertEqual(capture.detect_hardware_class(1, cards), "custom")
+
     def test_listening_ports_falls_back_to_windows_netstat(self):
         sample = "  TCP    0.0.0.0:8000           0.0.0.0:0              LISTENING       1234\n  TCP    127.0.0.1:11434        0.0.0.0:0              LISTENING       5678\n"
         def fake_sh(cmd):
@@ -844,6 +851,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
         )
         row_schema.validate_run_metadata(**base)  # must not raise
         row_schema.validate_run_metadata(**base, launch_args=["x" * 300] * 64)
+        row_schema.validate_run_metadata(**base, gpus=["RTX 5090"] * 16)
 
         for bad_field, bad_val in (
             ("quant", "EXL3 4bpw"),
@@ -852,6 +860,7 @@ class PreflightAndZeroFormTests(unittest.TestCase):
             ("engine_version", "x" * 101),
             ("model_repo", "no-slash-repo"),
             ("launch_args", ["x" * 301]),
+            ("gpus", ["RTX 4090"] + ["AMD MI300X"] * 16),
         ):
             bad = dict(base)
             bad[bad_field] = bad_val

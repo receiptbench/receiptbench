@@ -467,6 +467,7 @@ def cmd_run(args):
                 quant=args.quant,
                 engine=args.engine,
                 hardware_class=hw_class,
+                gpus=gpu_names,
                 submitter=(args.submitter or "").strip(),
                 context_window=getattr(args, "context_window", None),
                 draft_model_repo=getattr(args, "draft_model_repo", None),

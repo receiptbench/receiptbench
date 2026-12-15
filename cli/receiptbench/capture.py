@@ -40,9 +40,12 @@ def gpus():
     products = sh(["rocm-smi", "--showproductname"]) or ""
     cards = {}
     for line in products.splitlines():
-        match = re.match(r"^\s*GPU\[(\d+)\]\s*:\s*Card series\s*:\s*(.*?)\s*$", line, re.I)
+        match = re.match(r"^\s*GPU\[(\d+)\]\s*:\s*(.*)$", line, re.I)
         if match:
-            cards[match[1]] = match[2] or "Unknown"
+            cards.setdefault(match[1], "Unknown")
+            series = re.fullmatch(r"Card series\s*:\s*(.+?)\s*", match[2], re.I)
+            if series and series[1].strip():
+                cards[match[1]] = series[1].strip()
     rows.extend({"name": name, "driver": None, "power_limit_w": None, "max_sm_mhz": None} for name in cards.values())
     return rows
 
