@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { UVX } from "@/lib/site";
 import { Command } from "./Command";
 import { CopyButton } from "./CopyButton";
@@ -50,10 +50,20 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
   const [mode, setMode] = useState<"terminal" | "agent">("terminal");
   const [values, setValues] = useState<RunFields>(EMPTY_FIELDS);
   const [showFlags, setShowFlags] = useState(false);
+  const builder = useRef<HTMLDivElement>(null);
+  const focusProblem = useRef(false);
+  useEffect(() => {
+    if (!focusProblem.current || !builder.current) return;
+    focusProblem.current = false;
+    const field = builder.current.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      builder.current.querySelector<HTMLElement>(":required:invalid");
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "center" });
+  }, [mode, showFlags]);
 
   const hasAny = Object.values(values).some((v) => v.trim().length > 0);
   const oneLineCmd = `${UVX} receiptbench run --submit${dsFlag}`;
-  const { ok, missing } = runFieldStatus(values, true);
+  const { ok, missing, invalid } = runFieldStatus(values, true);
   const agentPrompt = hasAny && (!ok || missing.length) ? null : buildAgentPrompt(values, dsFlag, hasAny);
   const extra = dsFlag ? [dsFlag.trim()] : [];
 
@@ -148,7 +158,7 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
               </button>
 
               {showFlags ? (
-                <div className="mt-4 space-y-3 rounded-xl border border-line bg-panel2/50 p-4">
+                <div ref={builder} className="mt-4 space-y-3 rounded-xl border border-line bg-panel2/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm text-muted">Build a command with explicit flags. Leave Revision blank to auto-resolve HF HEAD. Upload still requires confirmation.</p>
                     <div className="flex items-center gap-2">
@@ -179,9 +189,13 @@ export function SubmitFlow({ dsFlag }: { dsFlag: string }) {
           </div>
         ) : !agentPrompt ? (
           <div className="space-y-3">
-            <p role="status">{!ok ? "Correct the highlighted flags before copying an agent prompt." : "Complete the remaining fields for your agent prompt. Missing " + missing.join(", ") + "."}</p>
+            <p role="status">
+              {invalid.length > 0 && "Check " + invalid.map(f => f.label).join(", ") + ". "}
+              {missing.length > 0 && "Fill in " + missing.join(", ") + ". "}
+              Then you can copy the agent prompt.
+            </p>
             <div className="flex flex-wrap gap-2">
-              <button className="btn-primary" onClick={() => { setShowFlags(true); setMode("terminal"); }}>Edit flags</button>
+              <button className="btn-primary" onClick={() => { focusProblem.current = true; setShowFlags(true); setMode("terminal"); }}>Edit flags</button>
               <button className="btn-secondary" onClick={() => setValues(EMPTY_FIELDS)}>Clear flags and use auto-detection</button>
             </div>
           </div>

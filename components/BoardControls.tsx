@@ -161,7 +161,10 @@ export function Pop({
         className="rb-dialog"
         ref={dialog}
         aria-label={title}
-        onClose={() => setShown(false)}
+        onClose={(event) => {
+          // Closing a nested manual-copy dialog also dispatches a React close event here.
+          if (event.target === event.currentTarget) setShown(false);
+        }}
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current.close();
         }}

@@ -62,13 +62,14 @@ function fieldError(key: keyof RunFields, value: string): string | null {
 export function runFieldStatus(values: RunFields, submit: boolean) {
   const visibleFields = submit ? FIELDS : FIELDS.filter((f) => f.key !== "cooling");
   const missing = visibleFields.filter((f) => !f.optional && !values[f.key].trim()).map((f) => f.label.toLowerCase());
-  const ok = !visibleFields.some((f) => fieldError(f.key, values[f.key])) && commandValuesOk({
+  const invalid = visibleFields.filter(f => fieldError(f.key, values[f.key]));
+  const ok = !invalid.length && commandValuesOk({
     modelRepo: values.modelRepo.trim(),
     revision: values.revision.trim(),
     engine: values.engine.trim(),
     quant: values.quant.trim(),
   });
-  return { visibleFields, missing, ok };
+  return { visibleFields, missing, invalid, ok };
 }
 
 export function RunCommand({
@@ -126,13 +127,14 @@ export function RunCommand({
                 {f.hint ? <span className="font-normal text-muted"> ({f.hint})</span> : null}
               </label>
               {f.key === "engine" ? (
-                <select id={inputId} value={values.engine} onChange={(e) => set("engine", e.target.value)} className="sort-select mt-1 w-full">
+                <select id={inputId} required value={values.engine} onChange={(e) => set("engine", e.target.value)} className="sort-select mt-1 w-full">
                   <option value="">Choose an engine</option>
                   {ENGINES.map((e) => <option key={e} value={e}>{e}</option>)}
                 </select>
               ) : (
                 <input
                   id={inputId}
+                  required={!f.optional}
                   value={values[f.key]}
                   onChange={(e) => set(f.key, e.target.value)}
                   placeholder={f.placeholder}
