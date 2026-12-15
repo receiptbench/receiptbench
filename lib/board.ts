@@ -4,7 +4,7 @@ import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { validRunId } from "./rowcheck.ts";
 import { overallScore } from "./ranking.ts";
-import { CURRENT_INDEX, INDEX_MAX, indexMethod, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
+import { CURRENT_INDEX, INDEX_MAX, indexMethod, isIndexVersion, provisionalIndex, type IndexVersion } from "./receipt-index.ts";
 import type { Mode, Run } from "./types";
 
 export const workloads = {
@@ -28,7 +28,7 @@ export const labels = {
   cold: "First request",
   prefill: "Prefill speed",
   strict: "Exactly 32,768 tokens",
-  index: "Balanced · v0.5 provisional",
+  index: "ReceiptIndex v" + CURRENT_INDEX,
   balanced: "Balanced",
   speed: "Speed",
   quality: "Quality",
@@ -174,13 +174,16 @@ export function label(s: View) {
   return profile(s) === "custom" ? "ReceiptIndex v0.3 · " + labels[s.m] : labels[s.m];
 }
 
-export function parseView(p: URLSearchParams, runs: Run[]): View {
-  const s = { ...defaults };
+export function viewIndexVersion(p: Pick<URLSearchParams, "get">): IndexVersion {
   // v=2 describes the URL schema. Before indexVersion, saved Index views used v0.4.
   // Plain / and ?m=index are live entry points. Generated links always pin their formula.
   const version = p.get("indexVersion");
-  if (version === "0.4" || (version == null && p.get("m") === "index" && p.get("v") === "2"))
-    s.indexVersion = "0.4";
+  if (isIndexVersion(version)) return version;
+  return version == null && p.get("m") === "index" && p.get("v") === "2" ? "0.4" : CURRENT_INDEX;
+}
+
+export function parseView(p: URLSearchParams, runs: Run[]): View {
+  const s = { ...defaults, indexVersion: viewIndexVersion(p) };
   const old = p.get("sort");
   const alias: Record<string, string> = {
     overall: p.get("tilt") || "balanced",

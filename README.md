@@ -86,23 +86,26 @@ The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for b
 
 ## How ReceiptIndex ranks runs
 
-The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.5 · Provisional**. The score is out of **90 points**, with 10 long-prompt points pending for every run.
+The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.6 · Provisional**. The score is out of **90 points**, with 10 long-prompt points pending for every run. All 109 Tool-Eval tasks count equally with thinking off.
 
 | Component | Points | What earns credit |
 | --- | ---: | --- |
-| Tool use | 50 | Full passes on 69 core and 40 hard tasks with thinking off |
-| On time | 15 | Faster completion of those full passes, independent of the selected deadline |
-| One user | 10 | First-token wait and both single-stream output rates |
-| Shared server | 10 | Combined output rates at four and eight concurrent requests |
-| Stability | 5 | Consistency across repeats in all six throughput groups |
+| Accuracy | 80 | Each fully correct task earns 80/109 points. |
+| Task speed | 10 | Each fully correct task earns up to 10/109 more points based on its completion time. |
 
-v0.5 awards throughput points in proportion to the square root of the rate divided by its fixed target, capped at 100%. Single-stream draftable and adversarial targets are 100 and 80 tokens/s (2.5 points each). Four- and eight-stream total targets are 200 and 300 tokens/s (5 points each). The first-token wait still accounts for 5 points. [v0.4](https://receiptbench.dev/standard#ranking-v04) keeps the previous logarithmic rule. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
+For a correct task completed in `t` seconds, speed credit is `15 / (15 + max(0, t − 2))`. It stays at 100% through 2 seconds and falls to 50% at 17 seconds. Partial, failed and ungraded tasks earn zero in both categories. The denominator stays at 109.
 
-The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Filters previews the matching runs. Clear filters keeps the selected hardware. View options controls grouping and the scoring version. Both 90-point versions preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
+`v0.6 = (80 × full passes + 10 × sum of speed credits) / 109`
+
+Rank uses the unrounded score. Speed can change the order of runs with similar accuracy. The selected deadline affects only the on-time count. Chat speed, first-token wait, shared throughput and repeat stability remain separate measurements.
+
+The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Filters previews the matching runs. Clear filters keeps the selected hardware. View options controls grouping and the scoring version. All three 90-point versions preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
 
 Expand a recipe and choose **Copy setup** to copy the reported configuration. **Run locally** opens the receipt's Setup section with the original model, revision, engine and quantization. Start a compatible server first. A **Partial setup** label means the contributor supplied no startup guide. Choose a quick local check or the full benchmark, review the settings, then copy the command or agent prompt. Both stay local. Publishing is a separate action.
 
-Each hard task counts about 1.51 times as much as a core task. Partial, failed and ungraded tasks remain in the denominator and earn zero. Runs missing required evidence for any of the five components show an unavailable score. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
+The same evidence checks apply across v0.6, v0.5 and v0.4. A score requires valid task results and times, all six sets of repeat measurements and matching medians for the four throughput rates and first-token wait. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
+
+**Earlier scores.** [v0.5](https://receiptbench.dev/standard#ranking-v05) and [v0.4](https://receiptbench.dev/standard#ranking-v04) give hard tasks more weight and include points for throughput, first-token wait and stability. v0.5 uses a square-root curve for throughput and v0.4 uses a logarithmic curve. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
 
 Long-prompt timings cover only some runs, and the current probe does not grade document understanding. The planned 6 points for understanding and 2 each for initial and replay waits are excluded from both the score and its maximum. We chose weights and targets after seeing initial results. Independent validation is still needed.
 

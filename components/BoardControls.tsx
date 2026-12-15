@@ -12,7 +12,7 @@ import {
   type View,
 } from "@/lib/board";
 import { independentChecks } from "@/lib/levels";
-import { INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
+import { CURRENT_INDEX, INDEX_MAX, INDEX_PENDING, INDEX_VERSIONS, isIndexVersion, type IndexVersion } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
 const paths = {
@@ -104,6 +104,24 @@ export function Select({
     </select>
   );
 }
+export function ScoringVersion({ version, onChange, inForm = false }: {
+  version: IndexVersion;
+  onChange: (version: IndexVersion) => void;
+  inForm?: boolean;
+}) {
+  return (
+    <select aria-label="Scoring version" name="indexVersion" className={inForm ? "rb-input" : "rb-btn"}
+      value={version} onChange={event => {
+        const next = event.target.value;
+        if (isIndexVersion(next)) onChange(next);
+      }}>
+      {INDEX_VERSIONS.map(v => (
+        <option key={v} value={v}>v{v}{v === CURRENT_INDEX ? " · Current" : ""}</option>
+      ))}
+    </select>
+  );
+}
+
 export function Toggle({
   title,
   options,
@@ -410,7 +428,9 @@ export function Workload({ s, change }: Controls) {
                     : "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
                   : s.m === "index" ? (
                     <>
-                      <strong>Correct tool use and timing earn up to 65 of {INDEX_MAX} points.</strong>{" "}
+                      <strong>{s.indexVersion === "0.6"
+                        ? "Up to 80 points for accuracy and 10 for speed on correct tasks."
+                        : `Correct tool use and timing earn up to 65 of ${INDEX_MAX} points.`}</strong>{" "}
                       The {INDEX_PENDING} points for long prompts are pending for every run.
                     </>
                   ) : "Previous scoring · v0.3 combines tool grades, fidelity, speed and wait time out of 100."}
@@ -424,14 +444,15 @@ export function Workload({ s, change }: Controls) {
             <Select
               title="Rank by"
               options={kind === "custom" ? {
-                index: labels.index, previous: "Balanced · v0.4 provisional",
+                ...Object.fromEntries(INDEX_VERSIONS.map(v => [v, "ReceiptIndex v" + v])),
                 balanced: "Balanced · v0.3", speed: "Speed · v0.3", quality: "Quality · v0.3",
               } : Object.fromEntries(workloads[kind][2].map(m=>[m, labels[m]]))}
-              value={s.m === "index" && s.indexVersion === "0.4" ? "previous" : s.m}
+              value={s.m === "index" ? s.indexVersion : s.m}
               onChange={(choice) => {
-                const m = choice === "previous" ? "index" : choice as View["m"];
+                const m = isIndexVersion(choice) ? "index" : choice as View["m"];
                 change({m, sel: "", wait: 0, sort:"rank", reverse:false,
-                  ...(kind==="custom" ? {table:m!=="index", indexVersion:choice==="previous"?"0.4":"0.5"} : {})});
+                  ...(kind === "custom" ? { table: m !== "index" } : {}),
+                  ...(isIndexVersion(choice) ? { indexVersion: choice } : {})});
               }}
             />
             {mix(s) && (

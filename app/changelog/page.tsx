@@ -10,6 +10,27 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "receiptindex-v06",
+    version: "ReceiptIndex v0.6",
+    date: "2026-12-15",
+    title: "Accuracy carries 80 of 90 points",
+    scopes: ["site", "standard"],
+    items: [
+      {
+        scope: "standard",
+        text: "All 109 tool tasks count equally with thinking off. Fully correct answers earn accuracy points and up to 10 points in total for task speed. Speed credit decreases gradually after two seconds.",
+      },
+      {
+        scope: "site",
+        text: "The leaderboard opens on v0.6. Chat speed, shared throughput and repeat stability remain available as separate measurements. Use View options to compare runs under v0.5 or v0.4.",
+      },
+      {
+        scope: "standard",
+        text: "The score remains provisional with 10 long-prompt points pending. Signed measurements, evidence requirements, certification and Tool-Eval grades stay the same.",
+      },
+    ],
+  },
+  {
     id: "receiptindex-v05",
     version: "ReceiptIndex v0.5",
     date: "2026-12-13",

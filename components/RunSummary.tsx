@@ -1,5 +1,5 @@
 import type { Summary } from "@/lib/highlights";
-import { INDEX_PARTS } from "@/lib/receipt-index";
+import { scoredParts } from "@/lib/receipt-index";
 import { Pop, Select, type Controls } from "./BoardControls";
 
 export function Limit({ s, change }: Controls) {
@@ -49,27 +49,28 @@ export function Tags({ data, summary = false }: { data: Summary; summary?: boole
     </span>
   );
 }
+export function ScoredTasks({ index }: { index: Summary["index"] }) {
+  return index && <p className="rb-small">Scored with thinking off · {index.corePasses + index.hardPasses} of 109 correct</p>;
+}
+
 export function Breakdown({ data }: { data: Summary }) {
   const index = data.index;
   if (!index)
     return <p>Scoring needs validated task times and repeated speed results for 1, 4 and 8 streams.</p>;
   return (
-    <dl className="score-lines">
-      {INDEX_PARTS.map(({ key, label, max }) => (
+    <dl className="score-lines" data-version={index.version}>
+      {scoredParts(index).map(({ key, label, max, value }) => (
         <div key={key} data-key={key}>
           <dt>
-            {
-              { tools: label, timing: "Timing", solo: "Single chat", shared: "Shared speed", stability: label }[
-                key
-              ]
-            }
+            {index.version === "0.6" ? label :
+              { tools: label, timing: "Timing", solo: "Single chat", shared: "Shared speed", stability: label }[key]}
           </dt>
           <dd>
             <span className="result-bar" aria-hidden="true">
-              <i style={{ width: (index[key] / max) * 100 + "%" }} />
+              <i style={{ width: (value / max) * 100 + "%" }} />
             </span>
             <b>
-              {index[key].toFixed(2)} <small>/ {max}</small>
+              {value.toFixed(2)} <small>/ {max}</small>
             </b>
           </dd>
         </div>

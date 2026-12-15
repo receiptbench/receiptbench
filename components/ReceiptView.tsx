@@ -5,16 +5,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { livePins, outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
-import { ReceiptVersion } from "./RunProofTabs";
 import { maxDeviationPct, indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 import { isRanked } from "@/lib/levels";
 import { useActiveView, useViewFragment } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
-import { Breakdown, Tags, Limit } from "./RunSummary";
+import { Breakdown, Tags, Limit, ScoredTasks } from "./RunSummary";
 import { TaskEvidence } from "./TaskEvidence";
-import { Select, type Controls } from "./BoardControls";
+import { ScoringVersion, Select, type Controls } from "./BoardControls";
 
 type Props = {
   r: Run;
@@ -329,7 +328,12 @@ export function ReceiptView({
     <div className="receipt-view space-y-4">
       <div className="rb rb-stack">
         <div className="rb-row spread run-context">
-          <div className="rb-row"><span className="rb-small">ReceiptIndex v{s.indexVersion} · Tasks with thinking {s.mode === "think"?"on":"off"}</span><Tags data={data} /></div>
+          <div className="rb-row">
+            <span className="rb-small">ReceiptIndex v{s.indexVersion} · {s.mode === "think"
+              ? "Overall uses thinking off · Task counts use thinking on"
+              : "Thinking off"}</span>
+            <Tags data={data} />
+          </div>
           <div className="rb-row">
             {place != null && (
               <strong>
@@ -379,6 +383,7 @@ export function ReceiptView({
                   )}
                 </strong>
               </div>
+              {s.mode === "think" && <ScoredTasks index={index} />}
               <Breakdown data={data} />
               <p className="rb-small">
                 {INDEX_PENDING} long-prompt points pending for everyone. The time filter changes the task count
@@ -386,9 +391,7 @@ export function ReceiptView({
               </p>
               <div className="rb-row spread">
                 <Link href={indexMethod(s.indexVersion)} className="rb-link">How scoring works →</Link>
-                <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
-                  {s.indexVersion==="0.4"?"Use v0.5":"View v0.4"}
-                </button>
+                <ScoringVersion version={s.indexVersion} onChange={indexVersion => change({ indexVersion })} />
               </div>
             </section>
             <TaskMap {...{ r, s, change }} />
@@ -402,7 +405,7 @@ export function ReceiptView({
       {view === "warnings" && <TaskEvidence r={r} bundleUrl={bundleUrl} warnings />}
       <div id="setup" tabIndex={-1} hidden={view !== "setup"}>{setup}</div>
       <div hidden={view !== "evidence"} className="space-y-4">
-        <ReceiptVersion.Provider value={s.indexVersion}>{evidence}</ReceiptVersion.Provider>
+        {evidence}
       </div>
     </div>
   );

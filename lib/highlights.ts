@@ -25,7 +25,11 @@ export function peer(r: Run) {
   return {
     id: r.run_id,
     model: modelKey(r),
-    totals: { "0.4": provisionalIndex(r,"0.4")?.total ?? null, "0.5": provisionalIndex(r,"0.5")?.total ?? null },
+    totals: {
+      "0.6": provisionalIndex(r, "0.6")?.total ?? null,
+      "0.5": provisionalIndex(r, "0.5")?.total ?? null,
+      "0.4": provisionalIndex(r, "0.4")?.total ?? null,
+    },
     solo: r.metrics.c1_draftable_toks ?? null,
     first: r.metrics.ttft_ms_p50 ?? null,
     eight: r.metrics.c8_agg_toks ?? null,

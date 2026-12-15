@@ -1,7 +1,42 @@
 "use client";
 
 import { useState } from "react";
-import { speedCredit } from "@/lib/receipt-index";
+import { INDEX_MAX, INDEX_PARTS, speedCredit, timingCredit } from "@/lib/receipt-index";
+
+export function TaskSpeedExample() {
+  const [seconds, setSeconds] = useState(17);
+  const credit = timingCredit(seconds);
+  const points = (INDEX_PARTS[0].max + INDEX_PARTS[1].max * credit) / 109;
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-panel2 p-4">
+      <label htmlFor="task-time-example" className="rb-row spread">
+        <strong>Time for one fully correct task</strong>
+        <span className="font-mono">{seconds} s</span>
+      </label>
+      <input id="task-time-example" className="block min-h-9 w-full" type="range"
+        min={1} max={60} step={1} value={seconds}
+        aria-valuetext={seconds === 1 ? "1 second" : seconds + " seconds"}
+        onChange={e => setSeconds(e.currentTarget.valueAsNumber)} />
+      <div role="status" className="space-y-2 text-sm">
+        {INDEX_PARTS.map(({ key, label }) => {
+          const percent = key === "tools" ? 100 : credit * 100;
+          return (
+            <div key={key} className="grid grid-cols-[6rem_1fr_3rem] items-center gap-2">
+              <span>{label}</span>
+              <span className="h-2 bg-line" aria-hidden="true">
+                <span className={"block h-full " + (key === "tools" ? "bg-gold" : "bg-(--rb-pass)")}
+                  style={{ width: percent + "%" }} />
+              </span>
+              <span className="text-right font-mono">{Math.round(percent)}%</span>
+            </div>
+          );
+        })}
+        <p>This task adds <strong className="font-mono">{points.toFixed(3)}</strong> of a possible{" "}
+          {(INDEX_MAX / 109).toFixed(3)} points.</p>
+      </div>
+    </div>
+  );
+}
 
 export function SpeedExample() {
   const [rate, setRate] = useState(50);

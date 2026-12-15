@@ -27,9 +27,10 @@ import {
 import { day } from "@/lib/format";
 import { engineLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
+import { INDEX_MAX, INDEX_PENDING, provisionalIndex, scoredParts } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
+import { ScoredTasks } from "./RunSummary";
 
 type Chart = Controls & { c: Result };
 const colors = ["var(--rb-pass)", "var(--rb-accent)", "var(--rb-caution)", "var(--muted)"];
@@ -627,11 +628,12 @@ export function Ticket({ s, c, change }: Chart) {
       {index && (
         <details>
           <summary className="rb-link cursor-pointer">How the score adds up</summary>
+          {(s.mode === "think" || s.set !== "all") && <ScoredTasks index={index} />}
           <dl className="mt-2 tabular-nums">
-            {INDEX_PARTS.map(({ key, label, max }) => (
+            {scoredParts(index).map(({ key, label, max, value }) => (
               <div key={key} className="rb-row spread">
                 <dt>{label}</dt>
-                <dd>{index[key].toFixed(2)} / {max}</dd>
+                <dd>{value.toFixed(2)} / {max}</dd>
               </div>
             ))}
             <div className="rb-row spread">

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { SpeedExample } from "./SpeedExample";
+import { SpeedExample, TaskSpeedExample } from "./SpeedExample";
 import { HARNESSES } from "@/lib/harnesses";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING } from "@/lib/receipt-index";
+import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, indexParts } from "@/lib/receipt-index";
 import { datasetUrl, SITE } from "@/lib/site";
 
 const references = [
@@ -148,8 +148,8 @@ export function Attribution() {
         MIT.
       </p>
       <p>
-        ReceiptBench signs and checks receipts. We chose the ReceiptIndex weights, speed targets and timing
-        rules, including the v0.5 square-root curve. We also chose the deadlines for the on-time pilot. Our results do not imply upstream endorsement
+        ReceiptBench signs and checks receipts. We chose the ReceiptIndex weights and timing rules,
+        the throughput targets in earlier versions and the deadlines for the on-time pilot. Our results do not imply upstream endorsement
         or certification by another benchmark.
       </p>
       <p>
@@ -227,7 +227,7 @@ export function References() {
   );
 }
 
-const indexMeasures = {
+const earlierMeasures = {
   tools: "Fully correct tool tasks, with more weight on hard tasks",
   timing: "How quickly the run finished those correct tasks",
   solo: "Time to the first token and output speed in one conversation",
@@ -238,24 +238,82 @@ const indexMeasures = {
 function IndexMethod() {
   return (
     <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
-      <h2 id="ranking">ReceiptIndex v0.5 · Provisional</h2>
+      <h2 id="ranking">ReceiptIndex v0.6 · Provisional</h2>
       <p>
-        The default score gives <strong>65 of {INDEX_MAX} points</strong> for completing tool tasks
-        correctly and quickly. A fast mistake earns no task points. Compare setups on the same hardware.
+        <strong>Only fully correct tasks earn points.</strong> The score is out of {INDEX_MAX}.
+        All 109 tasks count equally with thinking off.
       </p>
+      <dl className="divide-y divide-line">
+        {INDEX_PARTS.map(({ key, label, max }) => (
+          <div key={key} className="grid gap-1 py-2 sm:grid-cols-[13rem_1fr]">
+            <dt className="font-semibold">{label} · {max} pts</dt>
+            <dd className="text-muted">{key === "tools"
+              ? "Each full pass earns the same credit, however long it takes."
+              : "A full pass earns all its speed credit through 2 seconds. At 17 seconds it earns half."}</dd>
+          </div>
+        ))}
+      </dl>
       <p>
-        <strong>Read the board.</strong> A check marks a leading measurement on that hardware, including ties.
-        Yellow means one or two fewer full passes than the leader in that column. An orange warning opens the
-        flagged tasks. A dash means a measurement or rank is unavailable. Labels add no points. The time selector
-        changes the on-time count, while ReceiptIndex always uses the full suite with thinking off.
+        Faster completions can put a run with slightly fewer correct answers ahead.
+        Chat speed, first-token wait, shared throughput and repeat stability earn no points in v0.6.
+        The deadline you choose changes only the <a className="rb-link" href="#on-time">on-time count</a>.
       </p>
       <details>
-        <summary>Why show both hardware and same-model ranks?</summary>
+        <summary>Try a task time and see the formula</summary>
+        <div className="rb-stack">
+          <TaskSpeedExample />
+          <p>
+            Each full pass earns 80/109 points for accuracy and up to 10/109 for speed.
+            Partial, failed and ungraded tasks earn zero for both. The denominator stays at 109.
+          </p>
+          <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
+            <code>{`For a full pass in t seconds
+speed credit = 15 / (15 + max(0, t − 2))
+
+Accuracy   = 80 × full passes / 109
+Task speed = 10 × sum of speed credits / 109
+Total      = Accuracy + Task speed`}</code>
+          </pre>
+          <p>
+            We divide the recorded time in hundredths of a second by 100 and use the full task duration
+            across all turns. We add the two components before rounding.
+          </p>
+          <a className="rb-link" href={SITE.repo + "/blob/main/lib/receipt-index.ts"}>Read the scoring code</a>
+        </div>
+      </details>
+      <details>
+        <summary>Why can a slower chat score higher?</summary>
+        <div className="rb-stack">
+          <p>
+            On two DGX Sparks, Qwen4 35B · Cyber-Frost (#12) generated 156.6 tokens/s in one chat.
+            GLM-5.3 Flash (#11) generated 69.7. Qwen led on shared throughput too, which helped it lead
+            under <Link className="rb-link" href="/compare?m=index&indexVersion=0.5&hw=spark-2x&a=d0b3a6dd-930b-434e-a093-4de28cc5c802&b=9c1dc13a-1b2a-4392-b653-34fd852b9cdf">v0.5</Link>.
+          </p>
+          <p>
+            In v0.6, Qwen earned more task speed points (7.67 vs 7.02). GLM completed nine more tasks
+            correctly (95 vs 86), enough to lead <strong>76.75 to 70.79</strong>.
+          </p>
+          <Link className="rb-link" href="/compare?m=index&indexVersion=0.6&hw=spark-2x&a=d0b3a6dd-930b-434e-a093-4de28cc5c802&b=9c1dc13a-1b2a-4392-b653-34fd852b9cdf">
+            Compare these two setups in v0.6
+          </Link>
+          <p className="rb-small">
+            Calculated from <a className="rb-link" href="https://huggingface.co/datasets/receiptbench/results/tree/ad19618e2c326f7de2cd24e3d7a8d8016fc92b38">@randomllama’s published receipts</a>{" "}
+            under <a className="rb-link" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+          </p>
+        </div>
+      </details>
+      <details>
+        <summary>How to read ranks and tags</summary>
+        <p>
+          A check marks a leading measurement on that hardware, including ties. Yellow means one or two fewer
+          full passes than the leader in that column. An orange warning opens the flagged tasks.
+          A dash means a measurement or rank is unavailable. Labels add no points.
+        </p>
         <p>
           Which setup completes these tasks best on my hardware? Use rig rank. Already picked a model?
           Expand a recipe to see its place among scored runs of that model on the same hardware.
           Check parallelism, revision and precision in Evidence before attributing differences to the engine.
-          Each receipt counts separately. Scores use fixed targets so a new submission cannot change an existing score.
+          Each receipt counts separately. New submissions can change ranks while existing scores stay fixed.
         </p>
         <p>
           Our model grouping and leader highlights draw on{" "}
@@ -263,32 +321,71 @@ function IndexMethod() {
           SparkIndex compares packages within model and hardware tiers. ReceiptBench uses its own scoring and tests.
         </p>
       </details>
+      <details>
+        <summary>Why the score is provisional and when a run goes unranked</summary>
+        <div className="rb-stack">
+          <p>
+            <strong>Long prompts · {INDEX_PENDING} points pending.</strong> Some runs measured waiting time.
+            None graded document understanding. We leave these points out for everyone and keep the maximum at {INDEX_MAX}.
+            The proposed split is 6 for understanding, 2 for the first wait and 2 for the replay.
+          </p>
+          <p>
+            We chose the weights after seeing the first results. Each tool task ran once per mode.
+            Close ranks can change on a rerun. Fresh tasks and independent trials are still needed.
+            This score alone cannot predict which model will finish a complex project.
+          </p>
+          <p>
+            Versions 0.6, 0.5 and 0.4 require validated thinking-off task results and times, both single-stream
+            rates, both shared rates, the first-token wait and all six sets of repeats. The four rates and
+            the wait must match the medians of their repeats to the recorded precision. Missing or inconsistent
+            evidence leaves the score unavailable. Certification, signed receipts and Tool-Eval grades stay unchanged.
+          </p>
+          <p>
+            We rank runs on the same hardware by unrounded total. Filters preserve that place. Exact ties share
+            a place. At least two scored runs are needed for a rank.
+          </p>
+        </div>
+      </details>
+      <div className="rb-row">
+        <Link className="rb-btn primary" href="/?m=index&indexVersion=0.6">Open v0.6</Link>
+        <a href="#ranking-v05" className="rb-link">v0.5 scoring</a>
+        <a href="#ranking-v04" className="rb-link">v0.4 scoring</a>
+        <a href="#ranking-v03" className="rb-link">v0.3 presets</a>
+        <a href="#attribution" className="rb-link">Measurement credits</a>
+      </div>
+    </section>
+  );
+}
+
+function PreviousIndexMethods() {
+  return (
+    <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking-v05">
+      <h2 id="ranking-v05">ReceiptIndex v0.5 · Previous scoring</h2>
+      <p>
+        Both v0.5 and v0.4 award up to 65 of {INDEX_MAX} points for correct work and completion time.
+        The remaining 25 reward chat performance, shared throughput and stability.
+        Compare scores within the same version.
+      </p>
       <dl className="divide-y divide-line">
-        {INDEX_PARTS.map(({ key, label, max }) => (
+        {indexParts("0.5").map(({ key, label, max }) => (
           <div key={key} className="grid gap-1 py-2 sm:grid-cols-[13rem_1fr]">
             <dt className="font-semibold">{label} · {max} pts</dt>
-            <dd className="text-muted">{indexMeasures[key]}</dd>
+            <dd className="text-muted">{earlierMeasures[key]}</dd>
           </div>
         ))}
       </dl>
-      <p>
-        <strong>Long prompts · {INDEX_PENDING} points pending.</strong> Some runs measured waiting time. None
-        graded how well the model understood the document. We leave these points out for everyone and keep
-        the score out of {INDEX_MAX}. The proposed split is 6 for understanding, 2 for the first wait and 2 for the replay.
-      </p>
-      <div className="space-y-2">
-        <h3>Why speed matters more in v0.5</h3>
+      <details>
+        <summary>How throughput credit changed from v0.4 to v0.5</summary>
         <p>
-          The previous curve gave a run at half speed about 85–88% of the available throughput points.
-          Now half the target earns 70.7% and a quarter earns 50%. This makes differences below the
-          target easier to see while keeping a cap on the value of raw speed.
+          At half the target speed, v0.4 awards about 85–88% of the available throughput points.
+          The square-root curve in v0.5 awards 70.7% at half the target and 50% at a quarter of the target.
         </p>
         <p>
-          Only 15 points use the new rule. Two single-chat tests earn 2.5 each. Four and eight
-          simultaneous chats earn 5 each. The first-token wait still earns up to 5 points separately.
+          The curve applies to 15 points. Two single-chat tests earn 2.5 each.
+          Four and eight simultaneous chats earn 5 each. First-token wait earns up to 5 points separately.
         </p>
-      </div>
-      <SpeedExample />
+        <SpeedExample />
+      </details>
       <details>
         <summary>Worked example · Why the faster DeepSeek run scored slightly lower</summary>
         <div className="rb-stack">
@@ -305,7 +402,7 @@ function IndexMethod() {
         </div>
       </details>
       <details>
-        <summary>How we calculate each score</summary>
+        <summary>How we calculate the v0.5 score</summary>
         <div className="rb-stack">
           <p>
             We use all 109 Tool-Eval tasks with thinking off. Only full passes earn task points.
@@ -349,38 +446,16 @@ Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
           <a className="rb-link" href={SITE.repo + "/blob/main/lib/receipt-index.ts"}>Read the scoring code</a>
         </div>
       </details>
-      <details>
-        <summary>Why the score is provisional and when a run goes unranked</summary>
-        <div className="rb-stack">
-          <p>
-            ReceiptBench chose these weights and targets after seeing the initial results. Each tool task ran
-            once per mode. Close ranks can change on a rerun. The choices still need testing on fresh tasks and independent runs. A higher score
-            describes this workload and hardware. It cannot establish which model will finish a complex project.
-          </p>
-          <p>
-            A score requires validated thinking-off task results and times, both single-stream rates,
-            both shared rates, the first-token wait and all six sets of repeats. The five reported rates and waits
-            must match the medians of their repeats to the recorded precision. Missing or inconsistent evidence
-            leaves the score unavailable. Certification, the signed receipt and the published Tool-Eval grade stay unchanged.
-          </p>
-          <p>
-            We rank scored runs on the same hardware by unrounded total. Filters preserve that place. Exact ties share a place. At least two scored runs
-            are needed for a rank.
-          </p>
-        </div>
-      </details>
       <div className="space-y-2">
         <h3 id="ranking-v04">ReceiptIndex v0.4 · Previous speed rule</h3>
-        <p>Use the same formula and targets above, replacing S with{" "}
+        <p>Use the v0.5 formula and targets above, replacing S with{" "}
           <code className="wrap-anywhere">clamp(ln(1 + rate) / ln(1 + target))</code>.
-          Both versions use 90 measured points. Compare runs within one version. Use the version
-          switch on the leaderboard, in Compare or on a receipt to see the difference.</p>
+          Change the version on the leaderboard, in Compare or on a receipt to see the difference.</p>
       </div>
       <div className="rb-row">
-        <Link className="rb-link" href="/">Open v0.5</Link>
-        <Link className="rb-link" href="/?m=index&indexVersion=0.4&group=1">Open v0.4</Link>
-        <a href="#ranking-v03" className="rb-link">Previous v0.3 scores</a>
-        <a href="#attribution" className="rb-link">Measurement credits</a>
+        <Link className="rb-link" href="/?m=index&indexVersion=0.5">Open v0.5</Link>
+        <Link className="rb-link" href="/?m=index&indexVersion=0.4">Open v0.4</Link>
+        <a href="#ranking" className="rb-link">Current v0.6 scoring</a>
       </div>
     </section>
   );
@@ -477,7 +552,7 @@ export function Methods() {
       <section className="rb-card rb-pad rb-stack">
         <h2 id="workloads">How places work</h2>
         <p>
-          ReceiptIndex v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
+          ReceiptIndex v0.6, v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
           place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
           hardware is exploratory.
         </p>
@@ -523,11 +598,12 @@ export function Methods() {
           <p>
             One first request and one replay are observations. Reported length alone cannot prove cache state,
             retrieval quality or repeatability. The legacy 32K field name describes a target. Long prompts
-            are pending in <a href="#ranking" className="rb-link">v0.5 and v0.4</a>. Only the{" "}
+            are pending in <a href="#ranking" className="rb-link">v0.6, v0.5 and v0.4</a>. Only the{" "}
             <a href="#ranking-v03" className="rb-link">v0.3 presets</a> assign points for the 32K probe.
           </p>
         </details>
       </section>
+      <PreviousIndexMethods />
     </div>
   );
 }

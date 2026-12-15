@@ -12,12 +12,13 @@ import { datasetUrl } from "@/lib/site";
 export const metadata: Metadata = { title: "The standard" };
 
 const SECTION_JUMPS = [
-  { href: "#ranking", label: "ReceiptIndex" },
+  { href: "#ranking", label: "ReceiptIndex v0.6" },
   { href: "#on-time", label: "On-time pilot" },
   { href: "#attribution", label: "Who built what" },
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
+  { href: "#ranking-v05", label: "v0.5 scoring" },
   { href: "#ranking-v04", label: "v0.4 scoring" },
   { href: "#ranking-v03", label: "v0.3 presets" },
   { href: "#tol", label: "Tolerances" },
@@ -183,7 +184,8 @@ export default function Standard() {
             How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            ReceiptIndex v0.5 scores the work a setup completed and how quickly it served requests. The benchmark procedure is still Spec v0.1. Updating the score leaves the signed measurements and validation status intact.
+            ReceiptIndex v0.6 rewards correct tool tasks and how quickly the setup completes them.
+            The benchmark still follows Spec v0.1. Signed measurements and validation status stay the same.
           </p>
 
           <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
@@ -215,7 +217,7 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default view" v="ReceiptIndex v0.5" />
+              <ReceiptRow k="Default view" v="ReceiptIndex v0.6" />
               <ReceiptRow k="Provisional" v="90 points · 10 pending" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
@@ -306,7 +308,7 @@ export default function Standard() {
         </ol>
 
         <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
-          C4 and C8 use an aggregate estimate based on the median per-stream throughput from API usage, multiplied by concurrency. The score averages the two workloads for each repeat and reports the median across repeats. Older receipts may use the harness’s window aggregate.
+          C4 and C8 use an aggregate estimate based on the median per-stream throughput from API usage, multiplied by concurrency. ReceiptBench averages the two workloads for each repeat and reports the median across repeats. Older receipts may use the harness’s window aggregate.
           <p className="mt-2">
             Try the <a className="prose-link" href="/dual-spark">Dual Spark calculator</a> to compare eight-stream targets
             with the latest public C8 result for any listed model family on two DGX Sparks. Its example rounds have no effect on rankings.
@@ -359,13 +361,13 @@ export default function Standard() {
             <Link href="/?m=speed" className="prose-link">Speed</Link> and{" "}
             <Link href="/?m=quality" className="prose-link">Quality</Link> still use the original 100-point scale.
             These presets use the published thinking-off grade, fixed targets and the full reference pool even when you filter.
-            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.5 works</a>.
+            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.6 works</a>.
           </p>
         </div>
 
         <p className="text-sm text-muted">
-          <strong>Why two percentages can differ.</strong> Certification and v0.5 measure the largest distance
-          from the average within each workload. The v0.3 presets use that recorded summary when available.
+          <strong>Why two percentages can differ.</strong> Certification, v0.4 and v0.5 measure the largest distance
+          from the average within each workload. In v0.6 this spread earns no points. The v0.3 presets use that recorded summary when available.
           Without it, they use the widest range (fastest minus slowest, divided by the mean) across the
           available single-chat and combined throughput series. A range above 10% can still pass the
           certification check. For example, <Link href="/run/d0b3a6dd-930b-434e-a093-4de28cc5c802" className="prose-link">receipt #12</Link>{" "}

@@ -217,8 +217,6 @@ async function RunDetails({run}: {run: Run}) {
   const verifyCmd = bundleUrl
     ? `${UVX} receiptbench validate ${run.run_id}.rbz`
     : null;
-  const mdText = markdownReceipt(run);
-  const oneLinePost = postText(run);
 
   const grid=run.evidence?.grid;
   const repeats = grid ? loadKeys.map(key=>({
@@ -383,7 +381,7 @@ async function RunDetails({run}: {run: Run}) {
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. ReceiptIndex v0.5 and v0.4 measure stability from throughput variation. In v0.3, thermal slowdown halves the stability points."
+                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. Stability is reported separately in v0.6. Versions 0.5 and 0.4 score throughput variation. In v0.3, thermal slowdown halves the stability points."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -473,15 +471,16 @@ async function RunDetails({run}: {run: Run}) {
         </section>
       ) : null}
 
-      <RunProofTabs
+      <Suspense fallback={null}><RunProofTabs
         receiptJson={receiptJson}
         messages={{
-          "0.5": {markdown: mdText, post: oneLinePost},
+          "0.6": {markdown: markdownReceipt(run, "0.6"), post: postText(run, "0.6")},
+          "0.5": {markdown: markdownReceipt(run, "0.5"), post: postText(run, "0.5")},
           "0.4": {markdown: markdownReceipt(run, "0.4"), post: postText(run, "0.4")},
         }}
         verifyCmd={verifyCmd}
         bundleUrl={bundleUrl}
-      />
+      /></Suspense>
 
     </div>
   );

@@ -90,6 +90,12 @@ try {
     assert.ok(home.text.includes("Submit your run"));
     const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([a-z]+)"/g), match => match[1]);
     assert.deepEqual(metricKeys(home.text), ["rank", "correct", "solo"]);
+    for (const [url, version] of [["/", "0.6"], ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"]]) {
+      const page = url === "/" ? home : await get(url);
+      const html = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "");
+      assert.ok(html.includes("Guide · v" + version), "expected scoring method v" + version + " at " + url);
+      assert.equal(html.includes("80 accuracy + 10 task speed"), version === "0.6");
+    }
     assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
     const full = await get("/?full=1");
     assert.equal(full.status, 200);

@@ -33,11 +33,11 @@ import { day } from "@/lib/format";
 import { markdownCell } from "@/lib/share";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
-import { INDEX_MAX, INDEX_PARTS, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
+import { INDEX_MAX, indexParts, INDEX_PENDING, provisionalIndex } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
-import { Mark, Timing, RunSource, taskCount, seconds } from "./BoardControls";
+import { Mark, Timing, RunSource, ScoringVersion, taskCount, seconds } from "./BoardControls";
 import { RunPicker, column } from "./RunPicker";
 import { detail } from "./BoardCharts";
 import { Share } from "./BoardShare";
@@ -296,7 +296,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   );
   const indexRows =
     s.m === "index"
-      ? INDEX_PARTS.map(({ key, label, max }) =>
+      ? indexParts(s.indexVersion).map(({ key, label, max }) =>
           numberRow(
             label,
             indexes.map((index) => index?.[key] ?? null),
@@ -523,7 +523,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       ? [{
           id: "index",
           title: "Index points",
-          hint: "v" + s.indexVersion + " · Totals use unrounded points",
+          hint: "v" + s.indexVersion + (s.mode === "think" || s.set !== "all" ? " · All 109 tasks · Thinking off" : "") + " · Totals use unrounded points",
           rows: indexRows,
         }]
       : []),
@@ -762,9 +762,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               {s.m === "index" && (
                 <div className="rb-row spread rb-small">
                   <span>ReceiptIndex v{s.indexVersion} · Provisional</span>
-                  <button className="rb-link" onClick={() => update(ids, { indexVersion: s.indexVersion === "0.4" ? "0.5" : "0.4" })}>
-                    {s.indexVersion === "0.4" ? "Use v0.5" : "View v0.4"}
-                  </button>
+                  <ScoringVersion version={s.indexVersion} onChange={indexVersion => update(ids, { indexVersion })} />
                 </div>
               )}
               <details>

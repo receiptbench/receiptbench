@@ -307,6 +307,9 @@
   grid-template-columns: repeat(5, 1fr);
   margin-top: 12px;
 }
+.result-expanded .score-lines:where([data-version="0.6"]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .result-expanded .score-lines > div {
   display: block;
 }
@@ -452,7 +455,9 @@
 .rate > b,
 .run-strip [data-key="solo"],
 .score-lines :is([data-key="solo"], [data-key="shared"]),
-.score-lines :is([data-key="solo"], [data-key="shared"]) i {
+.score-lines :is([data-key="solo"], [data-key="shared"]) i,
+.score-lines[data-version="0.6"] [data-key="timing"],
+.score-lines[data-version="0.6"] [data-key="timing"] i {
   color: var(--speed);
 }
 .task-map {

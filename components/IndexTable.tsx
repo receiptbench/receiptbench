@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import {
   engineId,
   name,
@@ -12,35 +12,41 @@ import { engineLabel, hardwareKey } from "@/lib/hardware";
 import { highlights, peer, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
 import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
-import { Mark, Pop, Toggle, type Controls } from "./BoardControls";
+import { Mark, Pop, ScoringVersion, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
-import { Breakdown, Limit, Tags } from "./RunSummary";
+import { Breakdown, Limit, ScoredTasks, Tags } from "./RunSummary";
 import { setupText } from "@/lib/local-run";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 
 type Props = Controls & { c: Result; runs: Run[] };
 type Metric = keyof Summary["metrics"];
+function ViewForm({ s, change }: Controls) {
+  const [version, setVersion] = useState(s.indexVersion);
+  return (
+    <form method="dialog" className="rb-stack" onSubmit={e => {
+      change({ group: new FormData(e.currentTarget).has("group"), indexVersion: version });
+    }}>
+      <label className="filter-check">
+        <input type="checkbox" name="group" defaultChecked={s.group} />
+        Group by model
+      </label>
+      <label>Scoring version
+        <ScoringVersion version={version} onChange={setVersion} inForm />
+      </label>
+      <p className="rb-small">{version === "0.6"
+        ? "80 points for accuracy and 10 for speed on correct tasks. All 109 tasks count equally."
+        : "Includes chat speed, shared throughput and stability. Hard tasks carry more weight."}</p>
+      <Link className="rb-link" href={indexMethod(version)}>How v{version} works →</Link>
+      <button className="rb-btn primary">Apply view</button>
+    </form>
+  );
+}
+
 function ViewOptions({ s, change }: Controls) {
   return (
     <Pop title="View options" button={<>View options <Mark k="down" size={15} /></>} style="rb-btn result-options">
-      <form method="dialog" className="rb-stack" onSubmit={e => {
-        const data = new FormData(e.currentTarget);
-        change({ group: data.has("group"), indexVersion: data.get("indexVersion") === "0.4" ? "0.4" : "0.5" });
-      }}>
-        <label className="filter-check">
-          <input type="checkbox" name="group" defaultChecked={s.group} />
-          Group by model
-        </label>
-        <label>Scoring version
-          <select className="rb-input" name="indexVersion" defaultValue={s.indexVersion}>
-            <option value="0.5">v0.5 · Current</option>
-            <option value="0.4">v0.4 · Previous</option>
-          </select>
-        </label>
-        <Link className="rb-link" href="/standard#ranking">How scoring works →</Link>
-        <button className="rb-btn primary">Apply view</button>
-      </form>
+      <ViewForm s={s} change={change} />
     </Pop>
   );
 }
@@ -122,10 +128,12 @@ export function IndexTable({ s, c, change, runs }: Props) {
           ))}
         </select>
         <ViewOptions s={s} change={change} />
-        <span className="result-scale">ReceiptIndex · Provisional · {INDEX_MAX} points · Thinking off</span>
+        <span className="result-scale">ReceiptIndex v{s.indexVersion} · Provisional · {s.indexVersion === "0.6" ? "80 accuracy + 10 task speed" : INDEX_MAX + " points"} · Thinking off</span>
         <Pop title={"Guide · v" + s.indexVersion} button={"Guide · v" + s.indexVersion} style="rb-link">
           <Link href={indexMethod(s.indexVersion)} className="rb-link">ReceiptIndex v{s.indexVersion} scoring method →</Link>
-          <p>Overall is the provisional ReceiptIndex out of {INDEX_MAX}. It combines tool use, timing, speed and stability with thinking off. The {INDEX_PENDING} long-prompt points are pending for everyone.</p>
+          <p>Overall is the provisional ReceiptIndex out of {INDEX_MAX}, with thinking off. The {INDEX_PENDING} long-prompt points are pending for everyone.</p>
+          {s.indexVersion === "0.6" ? <p>Each fully correct answer earns the same accuracy credit. Only correct answers earn task speed points. They get full speed credit through 2 seconds and half at 17 seconds. Chat speed is shown separately.</p>
+            : <p>Hard tasks carry extra weight. The score also includes first-token wait, chat speed, shared throughput and stability.</p>}
           <p>Accuracy counts fully correct answers on 109 tool tasks. Chat speed measures tokens per second for one draftable stream. The time limit only changes the on-time count in All metrics.</p>
           <p>Rig rank compares scored runs on the same hardware, even when filtered. A check marks the best value, including ties. A minus sign shows a gap of one or two tasks. A dash means no measurement.</p>
           <p>Expand a model to copy its setup or run it locally. Select the overall score for its receipt or a warning count to review flagged tasks. Pick up to three runs to compare.</p>
@@ -295,6 +303,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                             </Link>
                           </div>
                         </div>
+                        {s.mode === "think" && <ScoredTasks index={data.index} />}
                         <Breakdown data={data} />
                       </td>
                     </tr>
