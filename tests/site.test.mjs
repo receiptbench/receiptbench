@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelOptions, modelRelease, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, totals, value } from "../lib/board.ts";
+import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelLabel, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
 import { markdownCell, markdownReceipt, postText } from "../lib/share.ts";
@@ -1440,15 +1440,56 @@ test("release labels distinguish DeepSeek runs without changing groups, search, 
   assert.match(grouped.variant(a), /^rev /);
 });
 
-test("only explicit model release tags appear, never codes from an owner, quant, revision or another model", () => {
+test("a documented checkpoint label requires the exact repository and full revision", () => {
+  const run = { ...timedRun(6), model_repo: "Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw",
+    model_revision: "c5534b90602b4090980a1c3ded1eb3b4d99a38d5" };
+  for (const quant of ["EAQ-2.16bpw", "EXL3-Adaptive-Hot64-Attn5b"]) {
+    const r = { ...run, quant };
+    assert.equal(runTitle(r), "DeepSeek-V4.1 Flash pre-1017");
+    assert.equal(runTitle(r, modelFamily(r)), "DeepSeek pre-1017");
+    assert.match(modelLabel(r).source, /^https:\/\/github\.com\/random-llama\/.*\/blob\/[a-f0-9]{40}\//);
+    assert.ok(matchesSearch(r, "DeepSeek pre-1017"));
+    assert.equal(matchesSearch(r, "1017"), false);
+  }
+  for (const diff of [
+    { model_repo: run.model_repo.replace("Mia-AiLab", "fork") },
+    { model_revision: run.model_revision.slice(0, 8) + "0".repeat(32) },
+    { model_revision: run.model_revision.slice(0, 8) },
+  ]) assert.equal(modelLabel({ ...run, ...diff }).release, "");
+});
+
+test("known month and day suffixes remain visible once, with unchanged model keys", () => {
+  for (const [model_repo, release] of [
+    ["zai-org/GLM-4-32B-0414", "0414"],
+    ["org/DeepSeek-V4.1-Flash-1024-EXL3", "1024"],
+    ["org/GLM-4-9B-0414-GGUF", "0414"],
+    ["Qwen/Qwen3-235B-A22B-Instruct-2507", "2507"],
+    ["org/Qwen3-30B-A3B-Thinking-2507-FP8", "2507"],
+    ["mistralai/Mistral-Small-3.2-24B-Instruct-2506", "2506"],
+  ]) {
+    const r = { ...timedRun(1), model_repo };
+    assert.equal(modelLabel(r).release, release);
+    assert.ok(!modelLabel(r).title.includes(release));
+    for (const title of [runTitle(r), runTitle(r, modelFamily(r))]) {
+      assert.ok(title.endsWith(" " + release));
+      assert.equal(title.split(release).length, 2);
+    }
+    assert.equal(board([r], { ...defaults, m: "timed", group: true }).sections[0].title, name(r));
+  }
+});
+
+test("no release codes from the owner, quantization, unrelated revisions or context sizes", () => {
   const run = { ...timedRun(1), model_revision: "1214" + "a".repeat(36) };
-  const tagged = repo => modelRelease({ ...run, model_repo: repo });
+  const tagged = repo => modelLabel({ ...run, model_repo: repo }).release;
   assert.equal(tagged("org/DeepSeek-R1-0528"), "0528");
   assert.equal(tagged("org/deepseek_v4.1_flash_1017_exl3"), "1017");
   for (const model_repo of [
     "owner-1214/DeepSeek-V4.1-Flash-EXL3-3.0bpw", "org/DeepSeek-V4.1-Flash-EXL3-1214",
     "org/DeepSeek-V4.1-Flash-12145", "org/DeepSeek-V4.1-Flash-1017x", "org/other-1024",
     "org/DeepSeek-V4.1-Flash-0230", "org/DeepSeek-V4.1-Flash-1301", "org/DeepSeek-R1-0000",
+    "org/DeepSeek-R1-1024-tokens", "org/GLM-5.3-Flash-EXL3-4bpw", "org/Qwen3-Instruct-2513",
+    "org/DeepSeek-V4.1-Flash-1024-ctx", "org/GLM-4-9B-1024-context-FP8",
+    "org/Llama-3.1-70B-Instruct", "org/Qwen3-32B-EXL3-2507", "org/Mistral-7B-Instruct-v0.3",
   ]) {
     assert.equal(tagged(model_repo), "", model_repo);
     assert.equal(runTitle({ ...run, model_repo }), name({ ...run, model_repo }));

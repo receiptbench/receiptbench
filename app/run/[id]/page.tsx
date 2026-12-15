@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
-import { ref, runTitle } from "@/lib/board";
+import { modelLabel, ref, runTitle } from "@/lib/board";
 import { peer } from "@/lib/highlights";
 import { ReceiptNav, ReceiptView } from "@/components/ReceiptView";
 import { LocalRun } from "@/components/LocalRun";
@@ -290,9 +290,13 @@ async function RunDetails({run}: {run: Run}) {
   ];
 
   const setup = <LocalRun key={run.run_id} run={run} />;
+  const model = modelLabel(run);
   const evidence = (
     <div className="space-y-4">
       <p className="wrap-anywhere text-sm">Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}</p>
+      {model.source && <p className="text-sm">
+        The <a className="prose-link" href={model.source}>published recipe</a> identifies this declared revision as {model.release}.
+      </p>}
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
