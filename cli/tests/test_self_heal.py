@@ -192,6 +192,7 @@ class SelfHealingRetokTests(unittest.TestCase):
         self.assertEqual(res["samples"][0]["recounted"], 90)
 
 
+@patch.object(capture, "active_external_clients", new=lambda port: 0)
 class FailFastAndWarmupTests(unittest.TestCase):
     def test_submit_fails_fast_when_retok_mismatches_before_sparklab(self):
         mismatch = {
@@ -269,6 +270,10 @@ class FailFastAndWarmupTests(unittest.TestCase):
 
     def _enter_certified_mocks(self, stack, tmp, **overrides):
         defaults = [
+            patch.object(cli.sys, "stdin", io.StringIO()),
+            patch.object(cli.hub, "current_token", return_value=None),
+            patch.object(cli.fidelity, "probe_teacher_forced_nll", return_value={"available": False}),
+            patch.object(cli.prefix_replay, "probe_prefix_replay", return_value={"available": False}),
             patch.object(capture, "inspect_local_processes", return_value={}),
             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8000/v1/models", "model_ids": ["org/model"]}),
             patch.object(capture, "detect_cluster_info", return_value={}),

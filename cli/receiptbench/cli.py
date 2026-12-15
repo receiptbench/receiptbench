@@ -87,10 +87,11 @@ def _fill_run_args(args, ask=input, interactive=None):
     detected_spec = None
     detected_launch = []
 
-    proc = capture.inspect_local_processes() if not args.dry_run else {}
+    proc = {}
 
     if not args.base_url:
         if not args.dry_run:
+            proc = capture.inspect_local_processes()
             found_url, detected_models = capture.discover_local_server(extra_ports=proc.get("ports", ()))
             if found_url:
                 args.base_url = found_url
@@ -104,9 +105,12 @@ def _fill_run_args(args, ask=input, interactive=None):
 
     if not args.dry_run:
         try:
-            info = capture.inspect_openai_endpoint(args.base_url)
-            if info["model_ids"]:
-                detected_models = info["model_ids"]
+            info = capture.inspect_openai_endpoint(args.base_url, served_model=args.served_model, model_repo=args.model_repo)
+            detected_models = info["model_ids"]
+            if (len(detected_models) > 1 and args.model_repo and not args.served_model
+                    and args.model_repo not in detected_models):
+                sys.exit("Multiple models are available and none matches --model-repo. "
+                         "Use --served-model with the intended ID from /v1/models.")
             detected_model_repo = info.get("model_repo")
             detected_revision = info.get("model_revision")
             detected_engine = info.get("engine")
@@ -118,15 +122,12 @@ def _fill_run_args(args, ask=input, interactive=None):
         except RuntimeError as e:
             sys.exit(str(e))
 
-        if _is_loopback(args.base_url):
+        if _is_loopback(args.base_url) and info.get("single_model", True):
             resolved_port = urlparse(args.base_url).port
-            ports_found = proc.get("ports") or ()
-            if resolved_port is not None and (len(ports_found) > 1 or resolved_port not in ports_found):
-                try:
-                    proc = capture.inspect_local_processes(port=resolved_port) or proc
-                except TypeError:
-                    pass
-        if _is_loopback(args.base_url) and proc:
+            if resolved_port is None:
+                resolved_port = 443 if urlparse(args.base_url).scheme == "https" else 80
+            if proc.get("ports") != [resolved_port] or "engine" not in proc:
+                proc = capture.inspect_local_processes(port=resolved_port)
             detected_model_repo = detected_model_repo or proc.get("model_repo")
             detected_revision = detected_revision or proc.get("model_revision")
             detected_engine = detected_engine or proc.get("engine")
@@ -152,18 +153,19 @@ def _fill_run_args(args, ask=input, interactive=None):
         args.launch_args = detected_launch
         print(f"Auto-detected redacted --launch-args ({len(detected_launch)} tokens)", file=sys.stderr)
 
-    served_repo = detected_models[0] if detected_models and "/" in detected_models[0] else ""
+    selected = args.served_model or (detected_models[0] if detected_models else "")
+    served_repo = selected if "/" in selected else ""
     default_repo = served_repo or detected_model_repo or ""
     if not args.model_repo:
         if is_quick:
-            args.model_repo = default_repo or (detected_models[0] if detected_models else "local-model")
+            args.model_repo = default_repo or selected or "local-model"
         elif is_tty:
             suggestions = []
-            if not default_repo and detected_models:
-                suggestions = capture.search_hf_models(detected_models[0], limit=3)
+            if not default_repo and selected:
+                suggestions = capture.search_hf_models(selected, limit=3)
                 if suggestions:
                     default_repo = suggestions[0]
-                    print(f"Top Hugging Face matches for '{detected_models[0]}':", file=sys.stderr)
+                    print(f"Top Hugging Face matches for '{selected}':", file=sys.stderr)
                     for idx, rid in enumerate(suggestions, 1):
                         print(f"  [{idx}] {rid}", file=sys.stderr)
             picked = _prompt_value("Hugging Face model repo (org/model, or 1-3)", default=default_repo, ask=ask)
@@ -391,8 +393,6 @@ def cmd_run(args):
     fidelity_tier_source = "declared" if explicit_fidelity else "inferred"
     if not is_quick and not args.dry_run:
         print(f"Fidelity tier: {fidelity_tier} ({fidelity_tier_source})", file=sys.stderr, flush=True)
-    key = bundle.keygen(args.key)
-    signer = bundle.key_id(bundle.raw_public(key))
     hw_class = args.hardware_class or capture.detect_hardware_class(nodes)
     if hw_class and hw_class not in HARDWARE_CLASSES:
         sys.exit(f"unknown --hardware-class {hw_class}. Pick one of: {', '.join(HARDWARE_CLASSES)}")
@@ -503,6 +503,8 @@ def cmd_run(args):
         print(f"Weight manifest preflight OK ({len(preflight_weights['files'])} files hashed)", file=sys.stderr, flush=True)
     else:
         preflight_weights = None
+    key = bundle.keygen(args.key)
+    signer = bundle.key_id(bundle.raw_public(key))
     started = capture.now()
     if is_quick:
         print("Starting ReceiptBench Quick Check (Tier 1, unranked, ~2-3 min: C1/C4 x 15s window).", file=sys.stderr, flush=True)
