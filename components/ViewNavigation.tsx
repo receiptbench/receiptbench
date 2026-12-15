@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useSearchParams, usePathname } from "next/navigation";
 import { viewHref } from "@/lib/board";
 
@@ -38,11 +38,18 @@ export function useActiveView(path: string | null, search?: string) {
   }, [path, search, setActive]);
 }
 
+// The board may mount before the header's Suspense boundary hydrates. Keep
+// the first header render identical to its server markup, then update hrefs.
+const subscribe = () => () => {};
+const client = () => true;
+const server = () => false;
+
 /** Retain the comparison while moving between the board, a receipt and Compare. */
 export function useViewNavigation() {
   const params = useSearchParams(),
     path = usePathname(),
-    active = useContext(Active);
+    view = useContext(Active),
+    active = useSyncExternalStore(subscribe, client, server) ? view : null;
   // The header can render before the receipt has loaded or even on a 404.
   const source = path.startsWith("/run/") && path !== active?.path ? "/" : path;
   const search = active?.path === path ? active.search : undefined;
