@@ -185,6 +185,9 @@ def _fill_run_args(args, ask=input, interactive=None):
     if not getattr(args, "launch_args", None) and detected_launch:
         args.launch_args = detected_launch
         print(f"Auto-detected redacted --launch-args ({len(detected_launch)} tokens)", file=sys.stderr)
+    if not (args.dry_run or is_quick or getattr(args, "launch_args", None)):
+        print("Server launch flags unavailable. Check cache precision before publishing. "
+              "Use --launch-args -- followed by the server flags to record them.", file=sys.stderr)
 
     selected = args.served_model or (detected_models[0] if detected_models else "")
     served_repo = selected if "/" in selected else ""

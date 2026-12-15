@@ -143,8 +143,10 @@ class PreflightAndZeroFormTests(unittest.TestCase):
              patch.object(capture, "discover_local_server", return_value=("http://127.0.0.1:8080", ["qwen3-32b.gguf"])), \
              patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8080/v1/models", "model_ids": ["qwen3-32b.gguf"], "engine": "llamacpp", "context_window": 32768}), \
              patch.object(capture, "search_hf_models", return_value=["Qwen/Qwen3-32B", "unsloth/Qwen3-32B-GGUF"]), \
-             patch.object(capture, "resolve_hf_revision", return_value=sha):
+             patch.object(capture, "resolve_hf_revision", return_value=sha), \
+             patch.object(cli.sys, "stderr", io.StringIO()) as stderr:
             cli._fill_run_args(args, ask=lambda _p: next(answers), interactive=True)
+        self.assertIn("--launch-args --", stderr.getvalue())
         self.assertEqual(args.base_url, "http://127.0.0.1:8080/v1")
         self.assertEqual(args.model_repo, "Qwen/Qwen3-32B")
         self.assertEqual(args.served_model, "qwen3-32b.gguf")
