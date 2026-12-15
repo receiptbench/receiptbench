@@ -11,7 +11,7 @@ import {
   isCyberFrost,
   low,
   methodHref,
-  name,
+  runTitle,
   parseView,
   query,
   ref,
@@ -132,16 +132,16 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
                     <td>
                       <button
                         className={"rb-row rb-model-select" + (s.group ? " min-w-0! text-left" : "")}
-                        title={s.group ? name(r) + " · " + r.quant : name(r)}
+                        title={s.group ? runTitle(r) + " · " + r.quant : runTitle(r)}
                         aria-pressed={r === c.pick}
-                        aria-label={name(r) + (s.group ? " · " + r.quant : "") + " · Receipt " + ref(r)}
+                        aria-label={runTitle(r) + (s.group ? " · " + r.quant : "") + " · Receipt " + ref(r)}
                         onClick={() => change({ sel: r.run_id })}
                       >
                         {r === c.pick ? <Mark k="tick" /> : <Glyph r={r} />}
                         {s.group ? (
-                          <span className="whitespace-normal! [overflow-wrap:anywhere]">{r.quant}</span>
+                          <span className="whitespace-normal! [overflow-wrap:anywhere]">{runTitle(r, r.quant)}</span>
                         ) : (
-                          <span>{isCyberFrost(r) ? "Qwen4 35B" : name(r)}</span>
+                          <span>{isCyberFrost(r) ? "Qwen4 35B" : runTitle(r)}</span>
                         )}
                       </button>
                       <small>
@@ -264,7 +264,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
       {excluded.map(({ r, why }) => (
         <div key={r.run_id}>
           <Link className="rb-link" href={detail(r, s)}>
-            {ref(r)} {name(r)}
+            {ref(r)} {runTitle(r)}
           </Link>{" "}
           · {why.join(" · ")}
         </div>
@@ -384,10 +384,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
                     .join(","),
                 })
               }
-              aria-label={"Unpin " + name(r) + " · " + c.variant(r) + " · " + ref(r)}
+              aria-label={"Unpin " + runTitle(r) + " · " + c.variant(r) + " · " + ref(r)}
             >
               <Mark k="pin" size={14} />
-              {ref(r)} <span className="rb-pin-name">{name(r)} · {c.variant(r)}</span>{" "}
+              {ref(r)} <span className="rb-pin-name">{runTitle(r)} · {c.variant(r)}</span>{" "}
               {!c.rows.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
             </button>
           ))}

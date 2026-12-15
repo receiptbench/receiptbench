@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { HARDWARE, hardwareLabel } from "@/lib/hardware";
-import { name, ref, rig, engine } from "@/lib/board";
+import { name, runTitle, ref, rig, engine } from "@/lib/board";
 import type { Run } from "@/lib/types";
 import { Glyph, Mark, Select } from "./BoardControls";
 
@@ -41,7 +41,7 @@ export function HardwareGuide({ runs }: { runs: Run[] }) {
               <Link className="rb-row spread rb-note" key={r.run_id} href={"/run/" + r.run_id + "?hw=" + hw}>
                 <span className="rb-row">
                   <Glyph r={r} />
-                  <strong>{name(r)}</strong>
+                  <strong>{runTitle(r)}</strong>
                   {ref(r)}
                 </span>
                 <span>

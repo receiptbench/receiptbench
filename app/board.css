@@ -397,6 +397,11 @@ button.rb-link {
 .rb-run-name small {
   font-size: 12px;
 }
+.rb-bar .rb-run-label {
+  font-variant-numeric: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .rb-run-identity > svg,
 [aria-pressed="true"] .rb-run-identity {
   color: var(--rb-accent);
@@ -459,9 +464,6 @@ button.rb-link {
   .rb-bar .rb-run-identity {
     grid-column: 1;
     gap: 6px;
-  }
-  .rb-bar .rb-run-label {
-    white-space: normal;
   }
   .rb-bar-value {
     grid-column: 2;
@@ -1537,7 +1539,10 @@ button.rb-link {
   justify-content: center;
   gap: 6px;
 }
-.rb-change-run > span > span:not(.sr-only),
+.rb-change-run > span > span:not(.sr-only) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .rb-matrix .rb-change-run small {
   overflow: hidden;
   white-space: nowrap;
@@ -1586,7 +1591,7 @@ button.rb-link {
     display: none;
   }
 }
-@container (max-width: 226px) {
+@container (max-width: 240px) {
   .rb-matrix .rb-change-run .rb-full-name {
     display: none;
   }
@@ -1919,6 +1924,10 @@ button.rb-link {
 @media (max-width: 900px) {
   .rb-receipts tr td {
     padding: 0;
+  }
+  .rb-receipts .rb-model-select span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 /* Give dense plots more vertical separation without shifting measured values. */

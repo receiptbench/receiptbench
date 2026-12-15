@@ -10,7 +10,7 @@ import {
   isCyberFrost,
   low,
   methodHref,
-  name,
+  runTitle,
   outcomes,
   profile,
   query,
@@ -55,7 +55,7 @@ function RunLabel({ r, c }: { r: Run; c: Result }) {
         <span className="rb-place"><span className="sr-only">Rank </span>{rank ?? "—"}</span>
       )}
       <span className="rb-run-name">
-        <span className="rb-run-label" title={name(r)}>{name(r)}</span>
+        <span className="rb-run-label" title={runTitle(r)}>{runTitle(r)}</span>
         <small>{r.example && "Example · "}{c.variant(r)} · {ref(r)}</small>
       </span>
       {r === c.pick && <Mark k="tick" size={16} />}
@@ -297,12 +297,12 @@ function Tasks({ s, c, change }: Chart) {
         ) : (
           <>
             <strong>
-              {name(a)} (receipt {ref(a)}){" "}
+              {runTitle(a)} (receipt {ref(a)}){" "}
               {tie ? "shares the lead" : s.limit ? "leads at " + deadline(s) : "has the most full passes"}.
             </strong>{" "}
             {best !== a && (
               <>
-                Without a time limit, {name(best)} (receipt {ref(best)}) passed {overall(best) - overall(a)} more tasks.{" "}
+                Without a time limit, {runTitle(best)} (receipt {ref(best)}) passed {overall(best) - overall(a)} more tasks.{" "}
               </>
             )}
             <Link className="rb-link rb-compare-pair" href={compareHref([a, other], s)}>
@@ -393,7 +393,7 @@ function Frontier({ s, c, change }: Chart) {
   );
   const active = points.find(({ r }) => r === c.pick);
   const describe = (p: (typeof points)[number]) =>
-    name(p.r) + " Receipt " + ref(p.r) + " · " + xTitle + " " + display(p.x, xView) +
+    runTitle(p.r) + " Receipt " + ref(p.r) + " · " + xTitle + " " + display(p.x, xView) +
     " · " + yTitle + " " + display(p.y, yView) + (edge.includes(p) ? " · Best tradeoff" : "");
   return (
     <>
@@ -414,7 +414,7 @@ function Frontier({ s, c, change }: Chart) {
             >
               <Glyph r={p.r} />
               <span className="rb-point-label" aria-hidden="true">
-                {name(p.r)}{" "}
+                {runTitle(p.r)}{" "}
                 <span>Receipt {ref(p.r)}</span>
               </span>
             </button>
@@ -429,7 +429,7 @@ function Frontier({ s, c, change }: Chart) {
       <div className="rb-plot-reading" role="status">
         {active ? (
           <>
-            <b>{c.rank(active.r) != null && "Rank " + c.rank(active.r) + " · "}{name(active.r)} · Receipt {ref(active.r)}</b>
+            <b>{c.rank(active.r) != null && "Rank " + c.rank(active.r) + " · "}{runTitle(active.r)} · Receipt {ref(active.r)}</b>
             <span>{display(active.x, xView)} · {display(active.y, yView)} {yTitle.toLowerCase()}</span>
           </>
         ) : "The selected receipt is missing a measurement."}
@@ -515,7 +515,7 @@ function Measurements({ s, c, change }: Chart) {
         return (
           <div key={r.run_id} className="rb-measure rb-row spread" data-active={r === c.pick}>
             <button className="rb-row" aria-pressed={r === c.pick} onClick={() => change({ sel: r.run_id })}>
-              {long ? <span>{name(r)} · Receipt {ref(r)}</span> : <RunLabel r={r} c={c} />}
+              {long ? <span>{runTitle(r)} · Receipt {ref(r)}</span> : <RunLabel r={r} c={c} />}
             </button>
             {long ? (
               <span>
@@ -574,7 +574,7 @@ export function Ticket({ s, c, change }: Chart) {
         </span>
       </div>
       <div>
-        <h2>{name(r)}</h2>
+        <h2>{runTitle(r)}</h2>
         {isCyberFrost(r) && (
           <p>
             <a href={"https://huggingface.co/" + r.model_repo + "/tree/" + r.model_revision}>

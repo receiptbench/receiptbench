@@ -25,7 +25,7 @@ const base = (id, extra = {}) => ({
   metrics: { c1_draftable_toks: 100, c4_agg_toks: 300, ttft_ms_p50: 120, quality_score: 70, repeats: 3, error_count: 0 }, ...extra,
 });
 const rows = [
-  base(A, { pr: 1, notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
+  base(A, { pr: 1, model_repo: "org/DeepSeek-V4.1-Flash-1017-EXL3", notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
   base(B, { pr: 2, cert_level: "submitted", model_repo: "org/submitted-only" }),
   base(C, { pr: 3, hidden: true, model_repo: "org/hidden-one" }),
   base("6a2b8c1e-6a4d-4f7b-9c2e-1d5a7b8c9d0e", { submitted_at: 123, model_repo: "org/wrong-type" }),
@@ -126,8 +126,14 @@ try {
     assert.ok(!full.text.includes("submitted-only") && !full.text.includes("hidden-one"));
     assert.ok(home.text.includes('href="https://huggingface.co/receiptbench"'));
     assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
-    assert.ok(home.text.includes("model-8B"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
+    assert.ok(home.text.includes("DeepSeek-V4.1 Flash"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
     for (const bad of ["submitted-only", "hidden-one", "wrong-type", "rm -rf", "bad-verif", "DUPLICATE-HIJACK", "XSSNOTE", "COOLINGXSS"]) assert.ok(!home.text.includes(bad), "home must not contain " + bad);
+    for (const mode of [home, full, await get("/?group=1")]) {
+      const row = mode.text.match(/<button class="result-recipe"[^>]*>([\s\S]*?)<\/button>/)?.[1];
+      assert.ok(row?.includes('class="result-release"'), "show the release directly on the recipe");
+      assert.equal(row.replace(/<[^>]+>/g, "").match(/1017/g)?.length, 1, "render the release exactly once");
+      assert.match(mode.text, /aria-label="Compare DeepSeek-V4\.1 Flash 1017 /);
+    }
     const checkInstaller = (text) => {
       const pins = [...text.matchAll(/receiptbench\[hub\]==([0-9.]+)/g)].map(m => m[1]);
       assert.deepEqual([...new Set(pins)], [CLI_VERSION], "all commands must use the published CLI pin");

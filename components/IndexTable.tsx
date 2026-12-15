@@ -2,9 +2,10 @@ import Link from "next/link";
 import { Fragment, useState } from "react";
 import {
   engineId,
-  name,
+  modelLabel,
   ref,
   rig,
+  runTitle,
   type Result,
   type View,
 } from "@/lib/board";
@@ -242,7 +243,8 @@ export function IndexTable({ s, c, change, runs }: Props) {
                 url = detail(r, s),
                 pinned = c.pins.includes(r),
                 expanded = s.sel === r.run_id;
-              const label = name(r) + " · " + r.quant + " · " + ref(r);
+              const { title: model, release, source } = modelLabel(r);
+              const label = runTitle(r) + " · " + r.quant + " · " + ref(r);
               const warnings = data.metrics.warnings;
               const warningLabel = warnings == null ? "Warnings unknown" : warnings === 0 ? "No warnings"
                 : warnings + (warnings === 1 ? " warning" : " warnings");
@@ -279,7 +281,14 @@ export function IndexTable({ s, c, change, runs }: Props) {
                         <Mark k={expanded ? "down" : "right"} />
                         <span>
                           {r.example && "Example · "}
-                          {s.group ? r.quant : name(r)}
+                          {s.group ? r.quant : model}
+                          {release && (
+                            <span className="result-release" title={source
+                              ? "Declared checkpoint " + r.model_revision.slice(0, 8) + " · See source in receipt evidence"
+                              : "Model release from " + r.model_repo}>
+                              <span className="sr-only"> Release </span>{release}
+                            </span>
+                          )}
                           <small>
                             {!s.group && r.quant + " · "}
                             {(mixed || r.hardware.hardware_class === "custom") && rig(r) + " · "}
@@ -287,7 +296,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                             {c.variant(r) !== r.quant && " · rev " + r.model_revision.slice(0, 8)}
                           </small>
                           {s.full && <Tags data={data} />}
-                          <span className="sr-only"> Breakdown for {name(r)}, receipt {ref(r)}</span>
+                          <span className="sr-only"> Breakdown for {model}, receipt {ref(r)}</span>
                         </span>
                       </button>
                       {!s.full && (

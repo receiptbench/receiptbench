@@ -6,7 +6,7 @@ import {
   measures,
   methodHref,
   modeName,
-  name,
+  runTitle,
   outcomes,
   profile,
   publicReceiptPath,
@@ -120,7 +120,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
         const url = "https://receiptbench.dev" + publicReceiptPath(r,s);
         const row = [
           "Receipt " + ref(r),
-          name(r).slice(0, 40),
+          runTitle(r).slice(0, 40),
           rig(r).slice(0, 32),
           display(score(r), s),
           (totals(r, s)?.warnings ?? "?") + " warnings",

@@ -124,6 +124,45 @@ export const isCyberFrost = (r: Run) =>
   modelBaseFamily(r.model_repo)?.baseModel === "Qwen/Qwen4-35B-A3B";
 export const name = (r: Run) =>
   isCyberFrost(r) ? "Qwen4 35B · Cyber-Frost" : modelFamilyTitle(r.model_repo).replace(/-(Flash|\d+B)$/i, " $1");
+
+// A release describes the declared checkpoint. Never infer it from a server
+// alias, a contributor's free text, a short hash or the date of a run.
+export function modelLabel(r: Run): { title: string; release: string; source?: string } {
+  const title = name(r);
+  if (r.model_repo === "Mia-AiLab/DeepSeek-V4.1-Flash-EXL3-3.0bpw" &&
+      r.model_revision === "c5534b90602b4090980a1c3ded1eb3b4d99a38d5") {
+    return {
+      title,
+      release: "pre-1017",
+      source: "https://github.com/random-llama/dgx-spark-dsv41-1000gbs-recipe/blob/5cce55e0343b7c7ca2e0a6be74894d69cfee4284/README.md#L75-L88",
+    };
+  }
+
+  // These instruct/thinking releases use YYMM. Move the existing suffix
+  // into the badge, leaving the canonical title and model key alone.
+  const month = /^(?:Qwen\d|Mistral[-_]).*[-_](?:Instruct|Thinking)[-_](2\d(?:0[1-9]|1[0-2]))$/i.exec(title);
+  if (month) return { title: title.slice(0, -5), release: month[1] };
+
+  // The family normalizer already removes MMDD. Only recover a date at a
+  // known model boundary, before serving/quantization details.
+  const repo = r.model_repo.split("/").pop() ?? "";
+  const tag = /^(?:DeepSeek[-_][VR]|GLM[-_])\d+(?:\.\d+)*(?:[-_](?:Flash|Pro|\d+B))?[-_](\d{2})(\d{2})(?=[-_]|$)/i.exec(repo);
+  if (!tag || /^[-_](?:ctx|context|tokens?)(?:[-_]|$)/i.test(repo.slice(tag[0].length))) {
+    return { title, release: "" };
+  }
+  const days = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const day = Number(tag[2]);
+  const release = day > 0 && day <= days[Number(tag[1])] ? tag[1] + tag[2] : "";
+  return { title, release };
+}
+
+// Display only. Keep name() stable for grouping, recipe matching and sorting.
+export function runTitle(r: Run, shortTitle?: string) {
+  const { title, release } = modelLabel(r);
+  const base = shortTitle && shortTitle !== name(r) ? shortTitle : title;
+  return release ? base + " " + release : base;
+}
+
 // Browsing spans versions. Ranking, grouping and fidelity still use the exact tested model.
 export function modelFamily(r: Run) {
   const title = name(r);
@@ -470,7 +509,11 @@ export function matchesSearch(r: Run, search: string) {
     h === "spark-2x" ? "dual two sparks 2 sparks 2x" : h === "spark-1x" ? "single 1x" : "",
   ].join(" ").toLowerCase();
   return search.trim().toLowerCase().split(/\s+/)
-    .every((q) => /^#\d+$/.test(q) ? ref(r) === q : hay.includes(q));
+    .every((q) => {
+      if (/^#\d+$/.test(q)) return ref(r) === q;
+      if (q === "pre-1017" || q === "pre1017") return modelLabel(r).release === "pre-1017" || hay.includes(q);
+      return hay.includes(q);
+    });
 }
 
 export function measures(r: Run, s: View) {

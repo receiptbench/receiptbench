@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
-import { name, ref } from "@/lib/board";
+import { modelLabel, ref, runTitle } from "@/lib/board";
 import { peer } from "@/lib/highlights";
 import { ReceiptNav, ReceiptView } from "@/components/ReceiptView";
 import { LocalRun } from "@/components/LocalRun";
@@ -290,9 +290,13 @@ async function RunDetails({run}: {run: Run}) {
   ];
 
   const setup = <LocalRun key={run.run_id} run={run} />;
+  const model = modelLabel(run);
   const evidence = (
     <div className="space-y-4">
       <p className="wrap-anywhere text-sm">Declared model · {run.example ? run.model_repo : <a href={hfUrl} className="prose-link">{run.model_repo}</a>} · revision {shortSha(run.model_revision, 12)}</p>
+      {model.source && <p className="text-sm">
+        The <a className="prose-link" href={model.source}>published recipe</a> identifies this declared revision as {model.release}.
+      </p>}
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -488,13 +492,13 @@ async function RunDetails({run}: {run: Run}) {
     <article className="rb-detail space-y-4">
       <Suspense fallback={<Link href="/">← Leaderboard</Link>}>
         <ReceiptNav r={run} options={Object.fromEntries(pool.map(r=>[r.run_id,
-          name(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
+          runTitle(r)+" · "+r.quant+" · "+hardwareLabel(r.hardware.hardware_class, r.hardware.gpus)+" · "+shortSha(r.model_revision,8)+" · "+ref(r)]))}/>
       </Suspense>
 
       <header className="grid gap-4 lg:grid-cols-12 lg:items-end">
         <div className="min-w-0 space-y-2 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-balance break-words text-[28px] font-bold tracking-tight lg:text-[34px]">{name(run)}</h1>
+            <h1 className="text-balance break-words text-[28px] font-bold tracking-tight lg:text-[34px]">{runTitle(run)}</h1>
             {base ? (
               <span
                 className="rounded border border-line bg-panel2 px-2 py-0.5 font-mono text-xs text-muted"

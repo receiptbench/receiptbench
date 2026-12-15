@@ -7,7 +7,7 @@ import {
   deadline,
   display,
   livePins,
-  name,
+  runTitle,
   outcomes,
   parseView,
   query,
@@ -225,11 +225,11 @@ export function CaseList({ rs, s, initial = "all" }: { rs: Run[]; s: View; initi
                     <th scope="col" key={r.run_id}>
                       {comparing ? (
                         <>
-                          {"ABC"[i]} · {name(r)}
+                          {"ABC"[i]} · {runTitle(r)}
                           <small>Receipt {ref(r)}</small>
                         </>
                       ) : (
-                        ref(r) + " " + name(r)
+                        ref(r) + " " + runTitle(r)
                       )}
                     </th>
                   ))}
