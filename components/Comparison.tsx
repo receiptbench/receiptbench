@@ -19,7 +19,6 @@ import {
   reasons,
   ref,
   rig,
-  runVariants,
   setName,
   totals,
   value,
@@ -240,7 +239,9 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
     });
     window.history.replaceState(null, "", "/compare?" + p);
   };
-  const variant = runVariants(runs);
+  // Label the selected recipes consistently, independent of unselected runs.
+  const recipe = (r: Run) => rs.some(other => other !== r && name(other) === name(r) && other.quant === r.quant)
+    ? r.quant + " · rev " + r.model_revision.slice(0, 8) : r.quant;
   const changeRun = (id: string) => {
     if (slot === null) return;
     changedSlot.current = slot;
@@ -319,8 +320,11 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const leader = summary.leaders.length === 1 ? rs[summary.leaders[0]] : null;
   const overview = [
     primary,
-    ...(s.m === "timed" ? [] : [correct(!!s.limit)]),
-    ...(s.limit ? [correct(false)] : []),
+    ...(s.m !== "timed" || s.limit ? [correct(false)] : []),
+    ...(s.m === "index" ? [
+      numberRow("Chat speed", rs.map(r => r.metrics.c1_draftable_toks ?? null), "higher", " tok/s", "One draftable stream"),
+    ] : []),
+    ...(s.m !== "timed" && s.limit ? [correct(true)] : []),
     ...(s.set === "hard"
       ? []
       : [
@@ -453,7 +457,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
         ]
       : []),
     ...(["c1", "adv", "c4", "c8"] as const)
-      .filter((m) => m !== s.m || ((m === "c4" || m === "c8") && s.corpus !== "both"))
+      .filter((m) => !(s.m === "index" && m === "c1") &&
+        (m !== s.m || ((m === "c4" || m === "c8") && s.corpus !== "both")))
       .map((m) => {
         const view: View = { ...s, m, corpus: "both" };
         return numberRow(
@@ -592,7 +597,8 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       dataset +
       " · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · https://receiptbench.dev" + explain,
   ].join("\n");
-  const leadName = leader && identify(leader);
+  const leadName = leader && identify(leader) +
+    (rs.some(r => r !== leader && name(r) === name(leader)) ? " · " + recipe(leader) : "");
   const result = summary.incomplete
     ? "Some results are missing. Compare the reported values below."
     : summary.same
@@ -608,7 +614,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
           : leadName + (low(s) ? " had the shortest wait." : " had the highest result.")
         : summary.leaders.map((i) => identify(rs[i])).join(" and ") + " tied for the top result.";
   return (
-    <article className="rb rb-stack rb-home rb-compare">
+    <article className="rb rb-stack rb-home rb-compare" data-summary={!s.full}>
       <div className="rb-row spread rb-intro">
         <div>
           <h1>Compare runs</h1>
@@ -781,7 +787,11 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
               </p>
             )}
             <div className="rb-row spread">
-              <nav className="rb-row rb-skip" aria-label="Comparison sections">
+              <button className="rb-btn" aria-expanded={s.full} onClick={() => update(ids, { full: !s.full })}>
+                <Mark k={s.full ? "down" : "right"} />
+                {s.full ? "Key results only" : "All metrics, setup and tasks"}
+              </button>
+              {s.full && <nav className="rb-row rb-skip" aria-label="Comparison sections">
                 {groups.slice(1).map((group) => (
                   <a key={group.id} href={"#" + group.id} className="rb-link">
                     {group.id === "performance" ? "Speed" : group.title}
@@ -790,7 +800,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 <a href="#evidence" className="rb-link">
                   Task list
                 </a>
-              </nav>
+              </nav>}
               <label className="rb-row rb-difference-filter">
                 <input type="checkbox" checked={diffsOnly} onChange={(e) => setDiffsOnly(e.target.checked)} />
                 Hide matching rows
@@ -820,22 +830,12 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                             <Mark k="down" size={15} />
                           </span>
                           <small className="rb-full-name">
-                            {variant(r)}
+                            {recipe(r)}
                             <span className="rb-header-rig"> · {rig(r)}</span>
                           </small>
                           <small className="rb-short-name">
-                            {rs.some((other) => other !== r && modelFamily(other) === modelFamily(r)) ? (
-                              r.metrics.c1_draftable_toks != null ? (
-                                <>
-                                  <span className="sr-only">One user </span>
-                                  {r.metrics.c1_draftable_toks} tok/s
-                                </>
-                              ) : (
-                                "rev " + r.model_revision.slice(0, 7)
-                              )
-                            ) : (
-                              rig(r)
-                            )}
+                            {rs.some(other => other !== r && modelFamily(other) === modelFamily(r))
+                              ? recipe(r) : rig(r)}
                           </small>
                         </button>
                         <Link className="rb-link" href={detail(r, s)}>
@@ -864,7 +864,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                   <Mark k="warn" size={16} /> Tool warnings need review
                 </span>
               </p>
-              <CopyButton label="Copy Markdown" text={md} />
+              <CopyButton label="Copy all metrics as Markdown" text={md} />
               <a href="#rb-conclusion" className="rb-link">
                 Back to key results
               </a>

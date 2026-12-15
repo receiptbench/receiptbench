@@ -1513,6 +1513,13 @@ button.rb-link {
   font-weight: 450;
   margin-inline-start: 12px;
 }
+/* Keep direct links to comparison sections readable in either view. */
+.rb-compare[data-summary="true"] :is(.rb-matrix tbody:not(#results), #evidence):not(:target) {
+  display: none;
+}
+.rb-compare .rb-matrix tbody {
+  scroll-margin-top: 120px;
+}
 .rb-matrix thead th:first-child small {
   justify-content: flex-start;
 }

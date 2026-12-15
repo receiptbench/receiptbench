@@ -87,6 +87,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
 
 function TaskMap({ r, s, change }: { r: Run } & Controls) {
   const t = outcomes(r, { ...s, set: "all" });
+  const groups = t ? [t.items.slice(0, 69), t.items.slice(69)] : [];
   const taskLink = (s.set === "all" ? "" : "?" + query({ ...s, set: "all" })) + "#tasks-";
   return (
     <section className="run-panel task-panel">
@@ -102,30 +103,42 @@ function TaskMap({ r, s, change }: { r: Run } & Controls) {
             </strong>{" "}
             · {t.met + t.late} correct overall · Thinking {s.mode === "think" ? "on" : "off"}
           </p>
-          {[t.items.slice(0, 69), t.items.slice(69)].map((group, i) => (
-            <div key={i}>
-              <div className="rb-row spread">
-                <strong>{i ? "Hard" : "Core"} tasks</strong>
-                <b>
-                  {group.filter((x) => x.score === 2).length} / {group.length} passed
-                </b>
+          {groups.map((group, i) => {
+            const passed = group.filter(x => x.score === 2).length;
+            return (
+              <div className="task-total" key={i}>
+                <div className="rb-row spread">
+                  <strong>{i ? "Hard" : "Core"} tasks</strong>
+                  <b>{passed} / {group.length} passed</b>
+                </div>
+                <span className="result-bar" aria-hidden="true">
+                  <i style={{ width: 100 * passed / group.length + "%" }} />
+                </span>
               </div>
-              <div className="task-map" data-hard={!!i} aria-hidden="true">
-                {group.map((x) => {
-                  const [symbol, key] = states[x.status as keyof typeof states];
-                  return (
-                    <span
-                      key={x.id}
-                      data-state={key}
-                      title={x.id + " · " + x.status + " · " + (x.time / 100).toFixed(2) + " s"}
-                    >
-                      {symbol}
-                    </span>
-                  );
-                })}
+            );
+          })}
+          <details>
+            <summary>Task map · {t.total} results</summary>
+            {groups.map((group, i) => (
+              <div key={i}>
+                <small>{i ? "Hard" : "Core"} tasks</small>
+                <div className="task-map" data-hard={!!i} aria-hidden="true">
+                  {group.map((x) => {
+                    const [symbol, key] = states[x.status as keyof typeof states];
+                    return (
+                      <span
+                        key={x.id}
+                        data-state={key}
+                        title={x.id + " · " + x.status + " · " + (x.time / 100).toFixed(2) + " s"}
+                      >
+                        {symbol}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </details>
           <div className="task-legend">
             {Object.entries(states).map(([status, [icon, key]]) => {
               const n = t.items.filter((x) => x.status === status).length;
@@ -255,11 +268,11 @@ function Measurements({ r }: { r: Run }) {
 }
 function Strip({ s, data }: { s: View; data: Summary }) {
   const labels = [
-    ["rank", "Index", "/ " + INDEX_MAX],
-    ["correct", "Correct", "/ 109"],
+    ["rank", "Overall", "/ " + INDEX_MAX],
+    ["correct", "Accuracy", "/ 109"],
+    ["solo", "Chat speed", "tok/s"],
     ["hard", "Hard", "/ 40"],
     ["met", s.limit ? "≤ " + s.limit + " s" : "Any time", "/ 109"],
-    ["solo", "1 chat", "tok/s"],
   ] as const;
   return (
     <dl className="run-strip">
@@ -343,7 +356,12 @@ export function ReceiptView({
           {tabs.map((key) => (
             <a key={key} aria-current={view === key ? "location" : undefined} href={"#" + key}>
               {key[0].toUpperCase() + key.slice(1)}
-              {key === "warnings" && <b className="rb-warning"> {metrics.warnings ?? "?"}</b>}
+              {key === "warnings" && (
+                <b className={metrics.warnings == null ? "result-unknown" : metrics.warnings ? "rb-warning" : "result-best"}>
+                  {metrics.warnings == null ? <> ?<span className="sr-only"> Unknown</span></> :
+                    metrics.warnings ? " " + metrics.warnings : " ✓ 0"}
+                </b>
+              )}
             </a>
           ))}
         </nav>

@@ -392,6 +392,21 @@
 .task-panel {
   background: color-mix(in srgb, var(--task) 7%, var(--panel));
 }
+.task-total .result-bar i {
+  background: var(--task);
+}
+.task-total .result-bar {
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.task-panel details > summary {
+  color: var(--task);
+  font-weight: 600;
+}
+.task-panel details > div {
+  margin-top: 8px;
+}
 .task-panel h2,
 .run-strip :is([data-key="hard"], [data-key="correct"], [data-key="met"]),
 .score-lines :is([data-key="tools"], [data-key="timing"]),
