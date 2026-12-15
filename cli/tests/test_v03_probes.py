@@ -101,7 +101,7 @@ class PrefixReplayTests(unittest.TestCase):
 
     def test_happy_path_cold_and_warm_replay(self):
         prompts = []
-        times = iter([100.0, 106.0, 106.05, 106.1, 200.0, 200.08, 200.09, 200.1])
+        times = iter([100.0, 106.0, 106.05, 200.0, 200.08, 200.09])
 
         def fake_urlopen(req, timeout=180):
             body = json.loads(req.data.decode("utf-8"))
@@ -129,6 +129,26 @@ class PrefixReplayTests(unittest.TestCase):
         self.assertAlmostEqual(res["replay_ttft_ms"], 80.0, places=1)
         self.assertAlmostEqual(res["replay_speedup_x"], 75.0, places=1)
         self.assertGreater(res["prefill_32k_toks"], 5000.0)
+
+    def test_both_passes_require_real_tokens_and_no_stream_errors(self):
+        ok = b'data: {"choices":[{"delta":{"content":"OK"}}]}\n'
+        for bad in (b"", b"data: [DONE]\n", b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n',
+                    b'data: {"choices":[{"delta":{"content":true}}]}\n',
+                    ok + b'data: {"error":{"message":"server details"}}\n'):
+            for pair in ((bad, ok), (ok, bad)):
+                with self.subTest(pair=pair), mock.patch("urllib.request.urlopen", side_effect=map(_FakeHTTPResp, pair)):
+                    result = prefix_replay.probe_prefix_replay("http://mock.invalid", "test", target_chars=1000)
+                    self.assertFalse(result["available"])
+                    self.assertNotIn("server details", result["reason"])
+                    self.assertNotIn("prefill_32k_toks", result)
+
+    def test_role_is_ignored_and_reasoning_counts(self):
+        data = (b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n'
+                b'data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n')
+        with mock.patch("urllib.request.urlopen", return_value=_FakeHTTPResp(data)), \
+             mock.patch("time.monotonic", side_effect=[0.0, 0.001, 0.25]):
+            elapsed, _ = prefix_replay._stream_once("http://mock.invalid", "test", [])
+        self.assertEqual(elapsed, 250)
 
     def test_graceful_fallback_on_server_error(self):
         def fake_urlopen(req, timeout=180):
