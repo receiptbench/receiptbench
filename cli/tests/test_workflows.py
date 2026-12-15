@@ -31,9 +31,20 @@ class WorkflowTests(unittest.TestCase):
         package = (root / "cli/pyproject.toml").read_text(encoding="utf-8")
         site = (root / "lib/site.ts").read_text(encoding="utf-8")
         self.assertIn(f'version = "{cli.__version__}"', package.splitlines())
-        # Installation instructions may intentionally lag an unreleased CLI.
+        self.assertEqual(hub.CLI_REF, "cli-v" + cli.__version__)
+        # The site can lag a pending release. CI installs its pin directly from PyPI.
         release = re.search(r'export const CLI_VERSION = "([^"]+)"', site).group(1)
-        self.assertEqual(hub.CLI_REF, "cli-v" + release)
+        self.assertRegex(release, r"^\d+\.\d+\.\d+$")
+        self.assertLessEqual(tuple(map(int, release.split("."))), tuple(map(int, cli.__version__.split("."))))
+        for filename in ("AGENTS.md", "README.md"):
+            docs = (root / filename).read_text(encoding="utf-8")
+            pins_in_docs = set(re.findall(r'receiptbench\[hub\]==([0-9.]+)', docs))
+            self.assertEqual(pins_in_docs, {release}, filename)
+
+    def test_missing_hub_suggests_installed_version(self):
+        with patch.dict("sys.modules", {"huggingface_hub": None}), self.assertRaises(SystemExit) as error:
+            hub._hub()
+        self.assertIn(f"@cli-v{cli.__version__}#subdirectory=cli", str(error.exception))
 
     def test_offline_versions_and_site_benchmark_pins(self):
         buf = io.StringIO()

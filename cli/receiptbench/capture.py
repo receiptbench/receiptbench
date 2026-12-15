@@ -5,6 +5,7 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
+from . import __version__
 from .pins import HARDWARE_CLASSES, UNKNOWN_GPU_NAMES
 from .redact import kernel_line, process_name, scrub_text
 from .util import sh
@@ -1093,7 +1094,8 @@ def format_markdown_receipt(result):
         else f"### ReceiptBench Receipt — `{result.get('model_repo', '')}` ({result.get('quant', '')})"
     )
     footer = (
-        'Tier 1 local dev check (unranked, 15s window). For a Certified ranked run (~20-25 min): `uvx --from "receiptbench[hub]" receiptbench run --submit`'
+        'Tier 1 local check (unranked, 15s window). To run Certified and review a public submission '
+        f'(20–35 min or more), use `uvx --from "receiptbench[hub]=={__version__}" receiptbench run --submit`'
         if is_quick
         else f"Revision: `{(result.get('model_revision') or '')[:12]}` · Receipt: {url}"
     )

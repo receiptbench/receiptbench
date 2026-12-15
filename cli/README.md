@@ -1,7 +1,8 @@
 # receiptbench CLI
 
 ```
-pip install "receiptbench[hub]"
+python -m pip install --upgrade "receiptbench[hub]==0.3.1"
+receiptbench versions
 receiptbench run --submit
 ```
 
@@ -9,19 +10,20 @@ Certified runs require Python 3.11 or later. Use `receiptbench run --quick` for 
 
 With no flags, `receiptbench run --submit` auto-probes common local OpenAI-compatible ports (`8000`, `8080`, `11434`, `1234`, `30000`), detects the served model ID and Hugging Face HEAD commit, and prompts only for missing fields.
 
-Use `receiptbench --version` for the installed package version. This checkout also supports `receiptbench versions` and `receiptbench versions --json` offline. They report the CLI, spec, harness version, archive format and exact benchmark commits. The website’s ReceiptIndex scoring version is selected separately and can change without a new benchmark run.
+Use `receiptbench --version` for the installed package version. Use `receiptbench versions` or `receiptbench versions --json` offline to check the CLI, spec, harness version, archive format and exact benchmark commits. The website’s ReceiptIndex scoring version is selected separately and can change without a new benchmark run.
 
-If the server uses an alias or serves several models, pass `--served-model` with the exact ID from `/v1/models`. On multi-model servers, pin `--revision` and check `--context-window` against the intended model. The published CLI 0.3.0 can read metadata from the first model.
+If the server uses an alias or serves several models, pass `--served-model` with the exact ID from `/v1/models`. On multi-model servers, pin `--revision` and check `--context-window` against the intended model.
 
-When running from this checkout, interactive Certified runs also offer numbered selection if the server lists several models and you omit both `--model-repo` and `--served-model`. Keep credentials out of the engine URL. Supply the full flag names shown in `receiptbench run --help`.
+Interactive Certified runs offer numbered selection if the server lists several models and you omit both `--model-repo` and `--served-model`. Keep credentials out of the engine URL. Supply the full flag names shown in `receiptbench run --help`.
 
-To record server flags with this checkout, put them last after `--launch-args --`. This records redacted launch metadata and leaves the running server unchanged. For example, `receiptbench run --quick --launch-args -- --parallel 8 --ctx-size 32768`.
+To record server flags, put them last after `--launch-args --`. This records redacted launch metadata and leaves the running server unchanged. For example, `receiptbench run --quick --launch-args -- --parallel 8 --ctx-size 32768`.
 
 These commands show explicit settings, local validation and a separate upload.
 
 ```
-receiptbench run --submit --base-url http://localhost:8000 --model-repo ORG/MODEL --engine vllm --quant FP8 --cooling "stock air"
+receiptbench run --base-url http://localhost:8000 --model-repo ORG/MODEL --engine vllm --quant FP8 --cooling "stock air" --submitter YOUR_HF_USERNAME --out bundle.rbz
 receiptbench validate bundle.rbz
+receiptbench submit bundle.rbz --check
 receiptbench submit bundle.rbz
 ```
 

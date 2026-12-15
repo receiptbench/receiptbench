@@ -1,6 +1,8 @@
 import json
 import urllib.request
 
+from . import __version__
+
 PROMPTS = [
     "Explain how a hash map handles collisions in four sentences.",
     "Write a short Python function that merges two sorted lists.",
@@ -79,7 +81,7 @@ def _tokenizer(repo, revision, tokenizer_repo=None):
     try:
         from tokenizers import Tokenizer
     except ImportError:
-        return None, None, "tokenizers not installed (pip install 'receiptbench[hub]')"
+        return None, None, f'tokenizers not installed (python -m pip install "receiptbench[hub]=={__version__}")'
     raw, source, err = resolve_tokenizer_source(repo, revision, tokenizer_repo=tokenizer_repo)
     if raw is None:
         return None, None, err
