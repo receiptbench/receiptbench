@@ -95,7 +95,8 @@ export default function About() {
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Choose your hardware</h3>
             <p>Summary starts with the highest overall score beside accuracy and chat speed.
-              Choose All metrics for the full table or Group by model under Filters. Rig rank compares scored setups on the same hardware.
+              Choose All metrics for the full table. Filters shows how many runs match before you apply your choices.
+              View options contains Group by model and the scoring version. Rig rank compares scored setups on the same hardware.
               Filtering to one model keeps its original place. Mixed hardware has no overall Index rank.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
@@ -111,6 +112,7 @@ export default function About() {
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Check the receipt</h3>
             <p>Expand a recipe for its score breakdown and, when available, its same-model place.
+              Copy setup saves the reported settings to your clipboard. Run locally prepares a command or agent prompt for a compatible server.
               Select the score for the task map, sampler settings, output speeds and cold 32K prefill.
               The latter measures how quickly the server processes a long input. Check the actual token count.
               Open Setup for rerun instructions and Evidence for signed files and validation history.</p>
