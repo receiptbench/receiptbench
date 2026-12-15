@@ -237,7 +237,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
     const next = { ...s, ...patch };
     if (
       save &&
-      Object.keys(patch).some((k) => !["sel", "table", "curve", "tradeoffs", "sort", "reverse", "group"].includes(k))
+      Object.keys(patch).some((k) => !["sel", "table", "full", "curve", "tradeoffs", "sort", "reverse", "group"].includes(k))
     )
       setUndo(s);
     if (!save) setUndo(null);
@@ -269,17 +269,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
     <div className="rb rb-stack rb-home">
       <div className="rb-row spread rb-intro">
         <div>
-          <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1">
-            <h1 className="col-span-full min-[520px]:col-span-1" tabIndex={-1} ref={intro}>
-              Local AI leaderboard
-            </h1>
-            <p className="col-start-1 row-start-2 text-sm text-muted min-[520px]:col-span-full min-[520px]:text-[15px]">
-              Compare speed and accuracy on 109 tool tasks.
-            </p>
-            <Link className="rb-btn primary col-start-2 row-start-2 whitespace-nowrap min-[520px]:row-start-1 rb-submit" href="/submit">
-              Submit your run <Mark k="arrow" size={16} />
-            </Link>
-          </div>
+          <h1 tabIndex={-1} ref={intro}>Local AI leaderboard</h1>
           <RunSource runs={pool} total={runs.filter(r => !r.example).length} dataset={dataset} />
         </div>
         <div className="rb-row rb-tools">
@@ -346,10 +336,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         <button className="rb-link self-start" onClick={()=>change(s.m==="index"?{table:true}:{m:"index",table:true,mode:"no_think",sort:"rank",reverse:false,sel:""})}>← Leaderboard overview</button>
         <Workload {...props} />
       </>}
-      {((!overview && s.group) || filters.length > 0) && (
-        <div className="rb-row rb-chips">
-          {!overview && s.group && (
-            <button className="rb-chip" aria-label="Remove grouping by model" onClick={() => change({ group: false })}>
+      {(s.group || filters.length > 0) && (
+        <div className={"rb-row rb-chips" + (overview && !filters.length ? " result-mobile-group" : "")}>
+          {s.group && (
+            <button className={"rb-chip" + (overview ? " result-mobile-group" : "")} aria-label="Remove grouping by model" onClick={() => change({ group: false })}>
               Grouped by model <Mark k="close" size={14} />
             </button>
           )}

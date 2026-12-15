@@ -37,10 +37,10 @@ export function Limit({ s, change }: Controls) {
     </div>
   );
 }
-export function Tags({ data }: { data: Summary }) {
+export function Tags({ data, summary = false }: { data: Summary; summary?: boolean }) {
   return (
     <span className="result-tags">
-      {data.tags.map((t) => (
+      {(summary ? data.summaryTags : data.tags).map((t) => (
         <span data-tone={t.tone} data-key={t.key} key={t.label}>
           {t.tone === "best" && "✓ "}
           {t.label}

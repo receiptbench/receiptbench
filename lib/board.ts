@@ -57,6 +57,7 @@ export type View = {
   clean: boolean;
   complete: boolean;
   group: boolean;
+  full: boolean;
   table: boolean;
   curve: boolean;
   tradeoffs: boolean;
@@ -89,6 +90,7 @@ export const defaults: View = {
   clean: false,
   complete: false,
   group: false,
+  full: false,
   table: true,
   curve: false,
   tradeoffs: false,
@@ -228,7 +230,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.corpus = choice("corpus", ["both", "draftable", "adversarial"]);
   s.set = choice("set", ["all", "core", "hard"]);
   s.cert = choice("cert", ["valid", "verified", "reference"]);
-  for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "reverse"] as const)
+  for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "full", "reverse"] as const)
     s[k] = p.get(k) === "1";
   if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
   s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
@@ -238,7 +240,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   );
   s.hw = (hardware || (preferSpark ? "spark-2x" : "all")).slice(0, 240);
   if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
-  if (!p.has("group") && (p.get("view") === "models" || p.size === 0)) s.group = true;
+  if (!p.has("group") && p.get("view") === "models") s.group = true;
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;

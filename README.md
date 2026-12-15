@@ -98,7 +98,7 @@ The [leaderboard](https://receiptbench.dev/) opens on **ReceiptIndex v0.5 · Pro
 
 v0.5 awards throughput points in proportion to the square root of the rate divided by its fixed target, capped at 100%. Single-stream draftable and adversarial targets are 100 and 80 tokens/s (2.5 points each). Four- and eight-stream total targets are 200 and 300 tokens/s (5 points each). The first-token wait still accounts for 5 points. [v0.4](https://receiptbench.dev/standard#ranking-v04) keeps the previous logarithmic rule. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
 
-The board starts grouped by model. Both 90-point versions preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
+The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Group by model is also available under Filters. Both 90-point versions preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
 
 Each hard task counts about 1.51 times as much as a core task. Partial, failed and ungraded tasks remain in the denominator and earn zero. Runs missing required evidence for any of the five components show an unavailable score. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
 

@@ -5,7 +5,7 @@ import type { Run } from "./types";
 export const highlightKeys = ["rank", "hard", "correct", "solo", "met", "first", "eight"] as const;
 type Key = (typeof highlightKeys)[number];
 const titles = {
-  rank: "Top index",
+  rank: "Best overall",
   hard: "Most hard passes",
   correct: "Most correct",
   solo: "Fastest chat",
@@ -110,6 +110,8 @@ export function highlights(peers: Peer[], s: View) {
       metrics,
       marks,
       tags: tags.slice(0, 2),
+      summaryTags: tags.filter(t => t.tone === "best" &&
+        (t.key === "rank" || t.key === "correct" || t.key === "solo")),
       index,
       position,
       place, rigCount: ranked.length, tied: place != null && index != null && ties.has(index.total),

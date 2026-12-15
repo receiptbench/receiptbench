@@ -691,7 +691,8 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   assert.equal(profile(home), "custom");
   assert.match(label(home), /ReceiptIndex v0.5 · Provisional/);
   assert.equal(methodHref(home), "/standard#ranking");
-  assert.equal(home.group, true);
+  assert.equal(home.group, false);
+  assert.equal(home.full, false);
   assert.equal(home.table, true);
   assert.equal(board(runs, home).pick, accurate);
   assert.equal(board(runs, home).score(accurate), provisionalIndex(accurate).total);
@@ -700,6 +701,17 @@ test("fresh visits rank by provisional ReceiptIndex while a timed link uses its 
   const timed = parseView(new URLSearchParams("m=timed"), runs);
   assert.equal(board(runs, timed).pick, fast);
   assert.deepEqual(parseView(new URLSearchParams(query(timed)), runs), timed);
+});
+
+test("summary and all metrics retain the same ranking, receipt, filters and pins", () => {
+  const runs = [indexRun(1, 5), indexRun(2, 20), indexRun(3, 10)];
+  const home = parseView(new URLSearchParams(), runs);
+  assert.deepEqual(board(runs, home).rows.map(board(runs, home).rank), [1, 2, 3]);
+  const summary = { ...home, sel: "test-1", pins: "test-1,test-3", sort: "first", reverse: true, limit: 5.25, indexVersion: "0.4" };
+  const full = parseView(new URLSearchParams(query({ ...summary, full: true })), runs);
+  assert.deepEqual(full, { ...summary, full: true });
+  assert.deepEqual(board(runs, full).rows, board(runs, summary).rows);
+  assert.deepEqual(parseView(new URLSearchParams(query({ ...full, full: false })), runs), summary);
 });
 
 test("explicit workload links take priority over legacy timing shortcuts", () => {
@@ -955,6 +967,9 @@ test("Board color thresholds count full passes, never partial credit or missing 
   const a = indexRun(1), b = indexRun(2);
   const summarize = () => highlights([peer(a),peer(b)], defaults)(b);
   assert.equal(summarize().marks.rank, 0);
+  assert.deepEqual(summarize().summaryTags.map(t => t.key), ["rank", "correct", "solo"]);
+  assert.ok(summarize().summaryTags.every(t => t.label.includes("tie")));
+  assert.deepEqual(highlights([], defaults)(b).summaryTags, []);
   for (const n of [1,2,3]) {
     b.evidence.no_think.points.fill(1,109-n);
     const row = summarize();
@@ -964,6 +979,7 @@ test("Board color thresholds count full passes, never partial credit or missing 
     assert.ok(row.tags.length <= 2);
   }
   delete b.evidence;
+  assert.ok(summarize().summaryTags.every(t => t.key === "solo"));
   assert.equal(summarize().marks.correct, undefined);
   assert.equal(summarize().metrics.hard, null);
   assert.equal(summarize().index, null);
@@ -1056,7 +1072,7 @@ test("By model is optional and keeps every setup, selection and pin in its model
   const missing = { ...timedRun(4), model_repo: "org/Qwen4-35B", evidence: undefined };
   const runs = [other, missing, best, top];
   const s = { ...defaults, m: "timed", group: true, sel: other.run_id, pins: other.run_id };
-  assert.equal(parseView(new URLSearchParams(), runs).group, true);
+  assert.equal(parseView(new URLSearchParams(), runs).group, false);
   assert.equal(parseView(new URLSearchParams("view=models"), runs).group, true);
   assert.equal(parseView(new URLSearchParams("view=models&group=0"), runs).group, false);
   assert.deepEqual(parseView(new URLSearchParams(query(s)), runs), s);

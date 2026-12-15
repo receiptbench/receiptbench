@@ -94,8 +94,8 @@ export default function About() {
         <ol className="divide-y divide-line">
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Choose your hardware</h3>
-            <p>Runs open grouped by model. Pick a model family to narrow the list or choose Overall rank
-              to see every matching run in order. Rig rank compares scored setups on the same hardware.
+            <p>Summary starts with the highest overall score beside accuracy and chat speed.
+              Choose All metrics for the full table or Group by model under Filters. Rig rank compares scored setups on the same hardware.
               Filtering to one model keeps its original place. Mixed hardware has no overall Index rank.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
@@ -104,7 +104,7 @@ export default function About() {
               <p>For chat, check single-chat speed and the wait for the first token. For a shared server,
                 look at total output across eight chats. For tool use, compare correct answers and hard tasks.
                 Set a time limit to count how many tasks finished correctly within your budget.</p>
-              <p>A check marks the best value, including ties. Yellow shows a gap of one or two tasks.
+              <p>A check marks the best value, including ties. In All metrics, yellow shows a gap of one or two tasks.
                 Select a warning count to review flagged cases. A dash indicates an unavailable result.</p>
             </div>
           </li>

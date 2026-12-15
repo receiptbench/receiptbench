@@ -553,12 +553,16 @@ export function FilterForm({ s, change, runs }: Controls & { runs: Run[] }) {
           wait: perf ? +v("wait") : 0,
           clean: d.has("clean"),
           complete: d.has("complete"),
+          group: d.has("group"),
         });
       }}
     >
       <label>
         Model family
         <ModelFilter runs={runs} value={s.model} />
+      </label>
+      <label>
+        <input type="checkbox" name="group" defaultChecked={s.group} /> Group by model
       </label>
       <div className="rb-pair">
         {options.map(([k, n, get]) => (

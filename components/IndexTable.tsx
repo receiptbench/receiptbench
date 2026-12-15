@@ -35,41 +35,23 @@ export function IndexTools({ s, change, runs }: Props) {
   const selectModel = (model: string) => change({ model, sel: "" });
   return (
     <div className="rb-row spread result-tools">
-      <div className="rb-row result-families" role="group" aria-label="Model family">
-        {options.map(({ model, count }) => (
-          <button
-            className="rb-btn"
-            key={model}
-            aria-pressed={s.model.toLowerCase() === model.toLowerCase()}
-            onClick={() => selectModel(model)}
-          >
-            {model || "All"}{" "}
-            <small>{count}</small>
-          </button>
-        ))}
-      </div>
+      <Toggle
+        title="Leaderboard view"
+        value={s.full ? "full" : "summary"}
+        options={[["summary", "Summary"], ["full", "All metrics"], ["charts", "Charts"]]}
+        onChange={key => change(key === "charts" ? { table: false } : { full: key === "full" })}
+      />
       <div className="rb-row result-settings">
-        <div className="result-family-select">
-          <Select
-            title="Model family"
-            value={options.find(({ model }) => model.toLowerCase() === s.model.toLowerCase())?.model ?? ""}
-            options={Object.fromEntries(options.map(({ model, count }) => [model, (model || "Models") + " (" + count + ")"]))}
-            onChange={selectModel}
-          />
-        </div>
-        <Toggle
-          title="Group results"
-          value={s.group ? "model" : "all"}
-          options={[
-            ["all", "Overall"],
-            ["model", "By model"],
-          ]}
-          onChange={(x) => change({ group: x === "model" })}
+        <Select
+          title="Model family"
+          value={options.find(({ model }) => model.toLowerCase() === s.model.toLowerCase())?.model ?? ""}
+          options={Object.fromEntries(options.map(({ model, count }) => [model, (model || "All models") + " (" + count + ")"]))}
+          onChange={selectModel}
         />
-        <Limit {...{ s, change }} />
-        <button className="rb-btn" onClick={() => change({ table: false })}>
-          Charts<span className="result-presets"> &amp; presets</span>
+        <button className="rb-btn" aria-pressed={s.group} onClick={() => change({ group: !s.group })}>
+          Group by model
         </button>
+        {s.full && <Limit {...{ s, change }} />}
       </div>
     </div>
   );
@@ -79,19 +61,23 @@ export function IndexTable({ s, c, change, runs }: Props) {
   const hw = hardwareKey(c.rows[0]);
   const mixed = c.rows.some((r) => hardwareKey(r) !== hw);
   const summarize = highlights(mixed ? [] : runs.filter((r) => hardwareKey(r) === hw).map(peer), s);
-  const columns: [Metric, string, string, number, number?][] = [
-    ["rank", "ReceiptIndex", "out of " + INDEX_MAX, 2, INDEX_MAX],
-    ["correct", "Correct", "of 109 tasks", 0, 109],
+  const all: [Metric, string, string, number, number?][] = [
+    ["rank", "Overall", "out of " + INDEX_MAX, 2, INDEX_MAX],
+    ["correct", "Accuracy", "correct of 109", 0, 109],
+    ["solo", "Chat speed", "tokens/s", 1],
     ["hard", "Hard tasks", "of 40", 0, 40],
     ["met", s.limit ? "Within " + s.limit + " s" : "Any time", "of 109 tasks", 0, 109],
-    ["solo", "Single chat", "tokens/s", 1],
     ["eight", "8 chats", "total tokens/s", 1],
     ["first", "First token", "ms · lower", 0],
-    ["replay", "Long replay", "seconds", 2],
+    ["replay", "Long replay", "s · lower", 2],
     ["warnings", "Warnings", "Tool-Eval", 0],
   ];
+  const columns = s.full ? all : all.slice(0, 3);
+  const hiddenOrder = s.sort !== "name" && !columns.some(([k]) => k === s.sort)
+    ? all.find(([k]) => k === s.sort)?.[1] ?? "Tool points" : null;
   const sort = (key: View["sort"]) => change({ sort: key, reverse: key === s.sort && !s.reverse });
-  const asc = ["first", "replay", "warnings", "name"].includes(s.sort) !== s.reverse;
+  const ascending = (key: string) => ["first", "replay", "warnings", "name"].includes(key);
+  const asc = ascending(s.sort) !== s.reverse;
   function heading(k: View["sort"], label: string, unit: string) {
     return (
       <th
@@ -110,52 +96,51 @@ export function IndexTable({ s, c, change, runs }: Props) {
     );
   }
   const title = s.group ? "Quantization & contributor" : "Model & recipe";
-  const legend = (
-    <div className="rb-row">
-      {!mixed && (
-        <>
-          <b className="result-best">✓ Best on this hardware</b>
-          <b className="result-near">−1 or −2 tasks behind</b>
-        </>
-      )}
-      <b className="rb-warning">⚠ Review</b> <span>— Not recorded</span>
-    </div>
-  );
   return (
     <div className="result-board">
       <div className="rb-row spread rb-small result-key">
+        <select
+          className="rb-btn result-sort"
+          aria-label="Sort results"
+          value={s.sort + (s.reverse ? "-reverse" : "")}
+          onChange={(e) => {
+            const [key, reverse] = e.target.value.split("-");
+            change({ sort: key as View["sort"], reverse: !!reverse });
+          }}
+        >
+          {[...columns.map(([k, l]) => [k, l]), ["name", s.group ? "Recipe" : "Model"],
+            ...(hiddenOrder ? [[s.sort, hiddenOrder]] : [])].map(([key, label]) => (
+            <optgroup key={key} label={label}>
+              <option value={key}>{label} {ascending(key) ? "↑" : "↓"}</option>
+              <option value={key + "-reverse"}>{label} {ascending(key) ? "↓" : "↑"}</option>
+            </optgroup>
+          ))}
+        </select>
         <div className="result-version">
-          <Link href={indexMethod(s.indexVersion)} className="rb-link">
-            ReceiptIndex v{s.indexVersion}
+          <Link href={indexMethod(s.indexVersion)} className="rb-link" aria-label={"ReceiptIndex v" + s.indexVersion + " scoring method"}>
+            <span className="result-index-name">ReceiptIndex </span>v{s.indexVersion}
           </Link>
-          <span className="result-scale">Provisional · {INDEX_MAX} points · {INDEX_PENDING} pending · Thinking off</span>
+          <span className="result-scale">Provisional · {INDEX_MAX} points · Thinking off</span>
           <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
             {s.indexVersion === "0.4" ? "Use v0.5" : "View v0.4"}
           </button>
         </div>
-        <div className="result-legend">{legend}</div>
-        <div className="result-guide">
-          <Pop title="Guide to reading the leaderboard" button="Guide" style="rb-link">
-            <p>ReceiptIndex is provisional. Scores use thinking off and are out of {INDEX_MAX}. The {INDEX_PENDING} long-prompt points are pending for every run.</p>
-            <p>The deadline changes the on-time task count only. Rig rank compares all scored runs on the same hardware.</p>
-            {legend}
-            <p>Tap a recipe for its breakdown or a score for the full receipt. Select up to three checkboxes to compare runs.</p>
-          </Pop>
+        <Pop title="Guide to reading the leaderboard" button="Guide" style="rb-link">
+          <p>Overall is the provisional ReceiptIndex out of {INDEX_MAX}. It combines tool use, timing, speed and stability with thinking off. The {INDEX_PENDING} long-prompt points are pending for everyone.</p>
+          <p>Accuracy counts fully correct answers on 109 tool tasks. Chat speed measures tokens per second for one draftable stream. The time limit only changes the on-time count in All metrics.</p>
+          <p>Rig rank compares scored runs on the same hardware, even when filtered. A check marks the best value, including ties. A minus sign shows a gap of one or two tasks. A dash means no measurement.</p>
+          <p>Choose a model or recipe for the breakdown, an overall score for the receipt or a warning count to review flagged tasks. Pick up to three runs to compare.</p>
+        </Pop>
+      </div>
+      {hiddenOrder && (
+        <div>
+          <button className="rb-chip" onClick={() => change({ sort: "rank", reverse: false })}>
+            Sorted by {hiddenOrder} {asc ? "↑" : "↓"} · Reset to overall <Mark k="close" size={14} />
+          </button>
         </div>
-      </div>
+      )}
       {s.mode === "think" && <p className="rb-small">Task columns show thinking on. ReceiptIndex always uses thinking off.</p>}
-      <div className="rb-row result-sort">
-        <Select
-          title="Sort results"
-          value={s.sort}
-          options={Object.fromEntries([["name", title], ...columns.map(([k, l]) => [k, l])])}
-          onChange={(k) => sort(k as View["sort"])}
-        />
-        <button className="rb-btn" onClick={() => sort(s.sort)}>
-          Reverse {asc ? "↑" : "↓"}
-        </button>
-      </div>
-      <table className="result-grid">
+      <table className="result-grid" data-summary={!s.full}>
         <caption className="sr-only">
           ReceiptIndex and measurements. Pick up to three runs to compare. Select a recipe for its breakdown.
         </caption>
@@ -163,7 +148,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
           <tr>
             <th scope="col">Pick</th>
             <th scope="col">Rig rank</th>
-            {heading("name", title, "Select a score for details")}
+            {heading("name", title, "Select for score breakdown")}
             {columns.map(([k, l, u]) => heading(k, l, u))}
           </tr>
         </thead>
@@ -171,7 +156,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
           <tbody key={key}>
             {s.group && (
               <tr className="result-family">
-                <th scope="rowgroup" colSpan={12}>
+                <th scope="rowgroup" colSpan={3 + columns.length}>
                   {title}{" "}
                   <small>
                     · {items.length} {items.length === 1 ? "run" : "runs"}
@@ -185,6 +170,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                 pinned = c.pins.includes(r),
                 expanded = s.sel === r.run_id;
               const label = name(r) + " · " + r.quant + " · " + ref(r);
+              const warnings = data.metrics.warnings;
               return (
                 <Fragment key={r.run_id}>
                   <tr data-run={r.run_id} data-open={expanded} className="result-line">
@@ -225,14 +211,27 @@ export function IndexTable({ s, c, change, runs }: Props) {
                             {engineLabel(engineId(r))} · @{r.submitter}
                             {c.variant(r) !== r.quant && " · rev " + r.model_revision.slice(0, 8)}
                           </small>
-                          <Tags data={data} />
+                          {s.full && <Tags data={data} />}
                           <span className="sr-only"> Breakdown for {name(r)}, receipt {ref(r)}</span>
                         </span>
                       </button>
+                      {!s.full && (
+                        <div className="result-notes">
+                          <Tags data={data} summary />
+                          <Link
+                            className={warnings ? "rb-warning" : warnings == null ? "result-unknown" : "result-best"}
+                            aria-label={label + " · " + (warnings ?? "Unknown") + " warnings"}
+                            href={url + "#warnings"}
+                          >
+                            {warnings == null ? "Warnings unknown" : warnings === 0 ? "✓ No warnings"
+                              : "⚠ " + warnings + (warnings === 1 ? " warning" : " warnings")}
+                          </Link>
+                        </div>
+                      )}
                     </th>
                     {columns.map(([k, l, u, d, max]) => {
                       const n = data.metrics[k],
-                        gap = k === "warnings" || k === "replay" ? undefined : data.marks[k];
+                        gap = !s.full || k === "warnings" || k === "replay" ? undefined : data.marks[k];
                       const cap =
                         max ?? (k === "solo" ? data.maxSolo : k === "eight" ? data.maxEight : undefined);
                       const number = (
@@ -271,7 +270,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           ) : (
                             number
                           )}
-                          {!!cap && n != null && (
+                          {s.full && !!cap && n != null && (
                             <span className="result-bar" aria-hidden="true">
                               <i style={{ width: Math.min(100, (n / cap) * 100) + "%" }} />
                             </span>
@@ -282,7 +281,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                   </tr>
                   {expanded && (
                     <tr className="result-expanded">
-                      <td colSpan={12}>
+                      <td colSpan={3 + columns.length}>
                         <div className="rb-row spread">
                           <strong>
                             {name(r)} · {r.quant}
@@ -307,8 +306,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         ))}
       </table>
       <p className="rb-small">
-        Rig rank compares scored runs on the same hardware across models. The time limit changes the task count
-        only. Pick up to three runs to compare.
+        Rig rank compares all scored runs on the same hardware. Choose an overall score for the receipt or pick up to three runs to compare.
       </p>
     </div>
   );
