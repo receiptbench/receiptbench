@@ -15,7 +15,7 @@ import { engineLabel } from "@/lib/hardware";
 import { highlights, peer, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
 import { indexMethod, INDEX_MAX, INDEX_PENDING } from "@/lib/receipt-index";
-import { Mark, Select, Toggle, type Controls } from "./BoardControls";
+import { Mark, Pop, Select, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, Tags } from "./RunSummary";
 
@@ -24,34 +24,51 @@ type Metric = keyof Summary["metrics"];
 export function IndexTools({ s, change, runs }: Props) {
   const available = runs.filter((r) => !reasons(r, { ...s, model: "" }).length);
   const families = modelOptions(available, s.model);
+  const counts = new Map<string, number>([["", available.length]]);
+  for (const run of available) {
+    const family = modelFamily(run).toLowerCase();
+    counts.set(family, (counts.get(family) ?? 0) + 1);
+  }
+  const options = ["", ...families].map((model) => ({
+    model, count: counts.get(model.toLowerCase()) ?? 0,
+  }));
+  const selectModel = (model: string) => change({ model, sel: "" });
   return (
     <div className="rb-row spread result-tools">
-      <div className="rb-row" role="group" aria-label="Model family">
-        {["", ...families].map((model) => (
+      <div className="rb-row result-families" role="group" aria-label="Model family">
+        {options.map(({ model, count }) => (
           <button
             className="rb-btn"
             key={model}
-            aria-pressed={s.model === model}
-            onClick={() => change({ model, sel: "" })}
+            aria-pressed={s.model.toLowerCase() === model.toLowerCase()}
+            onClick={() => selectModel(model)}
           >
             {model || "All"}{" "}
-            <small>{model ? available.filter((r) => modelFamily(r) === model).length : available.length}</small>
+            <small>{count}</small>
           </button>
         ))}
       </div>
-      <div className="rb-row">
+      <div className="rb-row result-settings">
+        <div className="result-family-select">
+          <Select
+            title="Model family"
+            value={options.find(({ model }) => model.toLowerCase() === s.model.toLowerCase())?.model ?? ""}
+            options={Object.fromEntries(options.map(({ model, count }) => [model, (model || "Models") + " (" + count + ")"]))}
+            onChange={selectModel}
+          />
+        </div>
         <Toggle
           title="Group results"
           value={s.group ? "model" : "all"}
           options={[
-            ["all", "Overall rank"],
+            ["all", "Overall"],
             ["model", "By model"],
           ]}
           onChange={(x) => change({ group: x === "model" })}
         />
         <Limit {...{ s, change }} />
         <button className="rb-btn" onClick={() => change({ table: false })}>
-          Charts &amp; presets
+          Charts<span className="result-presets"> &amp; presets</span>
         </button>
       </div>
     </div>
@@ -93,29 +110,40 @@ export function IndexTable({ s, c, change, runs }: Props) {
     );
   }
   const title = s.group ? "Quantization & contributor" : "Model & recipe";
+  const legend = (
+    <div className="rb-row">
+      {!mixed && (
+        <>
+          <b className="result-best">✓ Best on this hardware</b>
+          <b className="result-near">−1 or −2 tasks behind</b>
+        </>
+      )}
+      <b className="rb-warning">⚠ Review</b> <span>— Not recorded</span>
+    </div>
+  );
   return (
     <div className="result-board">
       <div className="rb-row spread rb-small result-key">
-        <span>
+        <div className="result-version">
           <Link href={indexMethod(s.indexVersion)} className="rb-link">
             ReceiptIndex v{s.indexVersion}
-          </Link>{" "}
-          · Provisional /{INDEX_MAX} · {INDEX_PENDING} pending · Thinking{" "}
-          {s.mode === "think" ? "on for task columns" : "off"}{" · "}
+          </Link>
+          <span className="result-scale">Provisional · {INDEX_MAX} points · {INDEX_PENDING} pending · Thinking off</span>
           <button className="rb-link" onClick={()=>change({indexVersion:s.indexVersion==="0.4"?"0.5":"0.4"})}>
             {s.indexVersion === "0.4" ? "Use v0.5" : "View v0.4"}
           </button>
-        </span>
-        <div className="rb-row">
-          {!mixed && (
-            <>
-              <b className="result-best">✓ Best on this hardware</b>
-              <b className="result-near">−1 or −2 tasks behind</b>
-            </>
-          )}
-          <b className="rb-warning">⚠ Review</b> <span>— Not recorded</span>
+        </div>
+        <div className="result-legend">{legend}</div>
+        <div className="result-guide">
+          <Pop title="Reading the leaderboard" button="Guide" style="rb-link">
+            <p>ReceiptIndex is provisional. Scores use thinking off and are out of {INDEX_MAX}. The {INDEX_PENDING} long-prompt points are pending for every run.</p>
+            <p>The deadline changes the on-time task count only. Rig rank compares all scored runs on the same hardware.</p>
+            {legend}
+            <p>Tap a recipe for its breakdown or a score for the full receipt. Select up to three checkboxes to compare runs.</p>
+          </Pop>
         </div>
       </div>
+      {s.mode === "think" && <p className="rb-small">Task columns show thinking on. ReceiptIndex always uses thinking off.</p>}
       <div className="rb-row result-sort">
         <Select
           title="Sort results"
@@ -184,11 +212,6 @@ export function IndexTable({ s, c, change, runs }: Props) {
                     <th scope="row">
                       <button
                         className="result-recipe"
-                        aria-label={
-                          "Breakdown for " +
-                          label +
-                          (data.tags.length ? " · " + data.tags.map((t) => t.label).join(", ") : "")
-                        }
                         aria-expanded={expanded}
                         onClick={() => change({ sel: expanded ? "" : r.run_id })}
                       >
@@ -203,6 +226,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                             {c.variant(r) !== r.quant && " · rev " + r.model_revision.slice(0, 8)}
                           </small>
                           <Tags data={data} />
+                          <span className="sr-only"> Breakdown for {name(r)}, receipt {ref(r)}</span>
                         </span>
                       </button>
                     </th>

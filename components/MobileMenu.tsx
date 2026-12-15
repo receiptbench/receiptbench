@@ -24,14 +24,16 @@ export function MobileMenu({ items }: { items: { href: string; label: string }[]
         btn.current?.focus();
       }
     }
-    function onDown(e: PointerEvent) {
+    function closeOutside(e: PointerEvent | FocusEvent) {
       if (!ref.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false);
     }
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
     };
   }, [open]);
 

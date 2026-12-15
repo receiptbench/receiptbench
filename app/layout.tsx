@@ -107,7 +107,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </div>
         </header>
-        <main id="main" className="wrap min-h-[60vh] py-4">
+        <main id="main" tabIndex={-1} className="wrap min-h-[60vh] py-4">
           {children}
         </main>
         <footer className="border-t border-line">

@@ -28,6 +28,25 @@
 .result-tools .rb-btn small {
   color: inherit;
 }
+.result-tools .result-family-select,
+.result-guide {
+  display: none;
+}
+.result-version {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.result-settings > button {
+  gap: 0.25em;
+}
+.result-settings .rb-switch button {
+  min-height: 36px;
+}
+.result-line:focus-within {
+  background: var(--rb-soft);
+}
 .result-board {
   display: grid;
   gap: 12px;
@@ -509,6 +528,24 @@
   }
 }
 @media (max-width: 1090px) {
+  .result-tools .result-families,
+  .result-key .result-legend {
+    display: none;
+  }
+  .result-tools .result-family-select,
+  .result-guide {
+    display: block;
+  }
+  .result-tools .result-family-select {
+    flex: 1 1 120px;
+  }
+  .result-family-select select,
+  .result-settings {
+    width: 100%;
+  }
+  .result-board .result-sort select {
+    flex: 1;
+  }
   .result-board .result-sort {
     display: flex;
   }
@@ -598,6 +635,17 @@
   }
 }
 @media (max-width: 660px) {
+  .rb-home .rb-intro .rb-submit,
+  .result-key .result-scale {
+    display: none;
+  }
+  .rb-home .rb-intro h1 + p {
+    grid-column: 1 / -1;
+  }
+  .rb-home:has(.result-tools),
+  .rb-home .result-board {
+    gap: 8px;
+  }
   .result-grid .result-line {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 8px;
@@ -667,14 +715,30 @@
   .rb-home:has(.result-tools) .rb-tools > button {
     min-width: 40px;
   }
-  .result-tools > .rb-row:last-child {
+  .result-tools .result-settings {
     display: grid;
-    grid-template-columns: auto auto;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
     width: 100%;
   }
-  .result-tools > .rb-row:last-child .rb-limit {
-    grid-row: 2;
-    grid-column: 1/-1;
+  .result-tools .result-family-select {
+    grid-column: span 5;
+  }
+  .result-tools .rb-limit {
+    grid-column: span 9;
+    flex-wrap: nowrap;
+  }
+  .result-tools .rb-switch {
+    grid-column: span 7;
+    flex-wrap: nowrap;
+  }
+  .result-tools .rb-switch button {
+    flex: 1 0 auto;
+  }
+  .result-settings > button {
+    grid-column: span 3;
+  }
+  .result-tools .result-presets {
+    display: none;
   }
   .rb-limit select {
     flex: 1;

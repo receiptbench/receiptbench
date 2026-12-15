@@ -272,7 +272,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             <p className="col-start-1 row-start-2 text-sm text-muted min-[520px]:col-span-full min-[520px]:text-[15px]">
               Compare speed and accuracy on 109 tool tasks.
             </p>
-            <Link className="rb-btn primary col-start-2 row-start-2 whitespace-nowrap min-[520px]:row-start-1" href="/submit">
+            <Link className="rb-btn primary col-start-2 row-start-2 whitespace-nowrap min-[520px]:row-start-1 rb-submit" href="/submit">
               Submit your run <Mark k="arrow" size={16} />
             </Link>
           </div>
@@ -388,11 +388,11 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               {!c.rows.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
             </button>
           ))}
-          {pins.length > 0 && (
-            <Link className="rb-link" href={compareHref(pins, s)}>
-              {pins.length === 1 ? "Pick a second receipt" : "Compare " + pins.length}
-            </Link>
-          )}
+          <Link className="rb-btn primary" href={compareHref(pins, s)}>
+            {pins.length === 1 ? "Pick a second receipt" : "Compare " + pins.length}
+          </Link>
+          {pins.length > 1 && <button className="rb-link" onClick={() => change({ pins: "" })}>Clear picks</button>}
+          {pins.length === 3 && <small>Limit reached. Remove a pick to choose another.</small>}
           {undo && (
             <button className="rb-link" onClick={() => change(undo, false)}>
               Undo

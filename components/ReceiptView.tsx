@@ -300,7 +300,8 @@ export function ReceiptView({
         ? "evidence"
         : "overview"));
   useEffect(() => {
-    if (!fragment || (view === "tasks" && document.activeElement?.getAttribute("aria-label") === "Show tasks"))
+    if ((view === "overview" && fragment !== "overview" && fragment !== "index-breakdown") ||
+        (view === "tasks" && document.activeElement?.getAttribute("aria-label") === "Show tasks"))
       return;
     const target = document.getElementById("receipt-sections");
     target?.focus({ preventScroll: true });
