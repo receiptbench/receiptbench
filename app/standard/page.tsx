@@ -185,7 +185,7 @@ export default function Standard() {
             How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            The ReceiptIndex v0.7 preview gives accuracy 90 points and speed on correct tasks 10 points.
+            ReceiptIndex v0.7 awards up to 90 points for accuracy and 10 for speed on correct tasks.
             The benchmark still follows Spec v0.1. Signed measurements and validation status stay the same.
           </p>
 
@@ -218,7 +218,7 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Preview" v="ReceiptIndex v0.7" />
+              <ReceiptRow k="Default score" v="ReceiptIndex v0.7" />
               <ReceiptRow k="Overall" v="100 points" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />

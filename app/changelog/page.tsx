@@ -10,14 +10,15 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
-    id: "receiptindex-v07-preview",
-    version: "ReceiptIndex v0.7 · Preview",
+    id: "receiptindex-v07",
+    version: "ReceiptIndex v0.7",
     date: "2026-12-15",
-    title: "Accuracy now carries 90 of 100 points in the preview",
+    title: "Accuracy now carries 90 of 100 points",
     scopes: ["site", "standard"],
     items: [
-      { scope: "standard", text: "The proposed score awards up to 90 points for fully correct tasks and 10 for their completion speed. The same 109 tasks and timing rules apply. Long-prompt measurements remain separate." },
-      { scope: "site", text: "Compare v0.6, its equivalent on a 100-point scale and the proposed v0.7 formula. View options still offers v0.6, v0.5 and v0.4 on their original 90-point scales. The preview uses existing receipts without a rerun." },
+      { scope: "standard", text: "Fully correct tasks earn up to 90 points for accuracy and 10 for task speed. The same 109 tasks and timing rules apply. Long-prompt measurements remain separate." },
+      { scope: "site", text: "The leaderboard now opens on v0.7. Use View options to see v0.6, v0.5 or v0.4 on their original 90-point scales. Existing receipts need no rerun." },
+      { scope: "site", text: "Scoring comparison shows v0.6, v0.6 rescaled to 100 and v0.7 side by side. Rescaling alone preserves every rank. The new weights can change close races." },
     ],
   },
   {
@@ -432,7 +433,7 @@ export default function Changelog() {
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link href="/scoring-preview" className="btn-secondary">
-              Compare scoring options
+              Scoring comparison
             </Link>
             <Link href="/submit" className="btn-primary">
               <Icon name="upload" size={16} />

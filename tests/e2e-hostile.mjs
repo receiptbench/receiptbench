@@ -115,11 +115,13 @@ try {
       assert.equal(html.includes("80 accuracy + 10 task speed"), version === "0.6");
     }
     assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
-    const preview = await get("/scoring-preview");
-    assert.equal(preview.status, 200);
-    assert.ok(preview.text.includes('href="/?m=index&amp;indexVersion=0.7&amp;hw=all"'));
-    assert.match(preview.text, /No published runs currently have the evidence/);
-    assert.doesNotMatch(preview.text, /XSSNOTE|hidden-one|DUPLICATE-HIJACK|COOLINGXSS/);
+    const comparison = await get("/scoring-preview");
+    assert.equal(comparison.status, 200);
+    assert.match(comparison.text, /<title>Scoring comparison · ReceiptIndex v0\.7/);
+    assert.ok(comparison.text.includes('rel="canonical" href="https://receiptbench.dev/scoring-preview"'));
+    assert.ok(comparison.text.includes('href="/?m=index&amp;indexVersion=0.7&amp;hw=all"'));
+    assert.match(comparison.text, /No published runs currently have the evidence/);
+    assert.doesNotMatch(comparison.text, /XSSNOTE|hidden-one|DUPLICATE-HIJACK|COOLINGXSS/);
     for (const version of ["0.7", "0.6", "0.5", "0.4"]) {
       const page = await get("/?sel=" + A + "&indexVersion=" + version);
       const expanded = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "")
@@ -167,6 +169,18 @@ try {
     assert.ok(agents.text.includes("receiptbench versions --json"));
     const runA = await get("/run/" + A);
     assert.equal(runA.status, 200);
+    // The receipt renders the same scoring selector that View options opens on demand.
+    const versions = ["0.7", "0.6", "0.5", "0.4"];
+    for (const version of versions) {
+      const run = version === "0.7" ? runA : await get("/run/" + A + "?indexVersion=" + version);
+      const selector = run.text.match(/<select\b[^>]*aria-label="Scoring version"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+      assert.ok(selector, "missing scoring selector on v" + version);
+      const options = [...selector.matchAll(/<option\b[^>]*value="([^"]+)"[^>]*>([^<]*)<\/option>/g)];
+      assert.deepEqual(options.map(([tag, value, label]) => [value, label, tag.includes(" selected")]),
+        versions.map(v => [v, v === "0.7" ? "v0.7 · Current" : "v" + v, v === version]));
+      const anchor = version === "0.7" ? "ranking" : "ranking-v" + version.replace(".", "");
+      assert.ok(run.text.includes('href="/standard#' + anchor + '"'));
+    }
     const receipt = "https://receiptbench.dev/run/" + A;
     assert.ok(runA.text.includes('rel="canonical" href="' + receipt + '"'));
     assert.ok(runA.text.includes('property="og:url" content="' + receipt + '"'));

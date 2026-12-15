@@ -6,9 +6,13 @@ import { modelLabel, ref, rig, runTitle } from "@/lib/board";
 import { scoringPreview } from "@/lib/scoring-preview";
 import s from "./preview.module.css";
 
-export const metadata = { title: "Scoring preview · ReceiptIndex v0.7", robots: { index: false, follow: false } };
+export const metadata = {
+  title: "Scoring comparison · ReceiptIndex v0.7",
+  description: "Compare v0.6, normalized v0.6 and v0.7 scores for each published run. See how accuracy and task speed affect the order on matching hardware.",
+  alternates: { canonical: "/scoring-preview" },
+};
 
-const signed = (v: number) => (v > 0 ? "+" : "") + v.toFixed(2);
+const signed = (v: number) => v > 0 && v < 0.005 ? "<0.01" : (v > 0 ? "+" : "") + v.toFixed(2);
 type Row = ReturnType<typeof scoringPreview>["sections"][number]["rows"][number];
 
 function PreviewRow({ row, limit }: { row: Row; limit: number }) {
@@ -29,7 +33,7 @@ function PreviewRow({ row, limit }: { row: Row; limit: number }) {
             <small>{ref(run)} · {run.quant} · {rig(run)}</small>
           </span>
         </span>
-        <span className={s.accuracy}><span className="sr-only">Correct </span>{correct}<small>/109</small></span>
+        <span className={s.accuracy}><span className="sr-only">Correct </span>{correct}<span className="sr-only"> of 109</span><small aria-hidden="true">/109</small></span>
         <span className={s.score}><small>v0.6 /90</small>{prior.total.toFixed(2)}</span>
         <span className={s.score}><small>Normalized /100</small>{normalized.toFixed(2)}</span>
         <span className={s.proposed}><small>v0.7 /100</small>{proposed.total.toFixed(2)}</span>
@@ -74,12 +78,12 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
     <section className={"rb rb-detail " + s.page}>
       <div className="rb-row spread">
         <div>
-          <p className={s.kicker}>ReceiptIndex · Scoring preview</p>
-          <h1>What changes in v0.7?</h1>
+          <p className={s.kicker}>ReceiptIndex · Scoring comparison</p>
+          <h1>What changed in v0.7?</h1>
         </div>
         <div className="rb-row">
           <Link href="/standard#ranking" className="rb-btn">Scoring guide</Link>
-          <Link href="/?m=index&indexVersion=0.7&hw=all" className="rb-btn primary">Try v0.7 <Icon name="arrow-right" /></Link>
+          <Link href="/?m=index&indexVersion=0.7&hw=all" className="rb-btn primary">Open leaderboard <Icon name="arrow-right" /></Link>
         </div>
       </div>
       {count > 0 ? <>
@@ -112,7 +116,7 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
           </section>
         ))}
         <div className={s.foot}>
-          {biggest && biggest.delta > 0 && <p><strong>{ref(biggest.run)} gains the most</strong> at +{biggest.delta.toFixed(2)} points over normalized v0.6. Changes use unrounded scores.</p>}
+          {biggest && biggest.delta > 0 && <p><strong>{ref(biggest.run)} gains the most</strong> at {signed(biggest.delta)} points over normalized v0.6. Changes use unrounded scores.</p>}
           <details>
             <summary>How the three scores work</summary>
             <p><strong>v0.6</strong> awards up to 80 accuracy points and 10 task speed points. Its maximum is 90.</p>

@@ -263,7 +263,7 @@ Total      = Accuracy + Task speed`}</code>
 function IndexMethod() {
   return (
     <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
-      <h2 id="ranking">ReceiptIndex v0.7 · Preview</h2>
+      <h2 id="ranking">ReceiptIndex v0.7 · Default scoring</h2>
       <p>
         <strong>Only fully correct tasks earn points.</strong> The score is out of {INDEX_MAX}.
         All 109 tasks count equally with thinking off.
@@ -355,7 +355,7 @@ function IndexMethod() {
       </details>
       <div className="rb-row">
         <Link className="rb-btn primary" href="/?m=index&indexVersion=0.7">Open v0.7</Link>
-        <Link href="/scoring-preview" className="rb-link">Compare scoring options</Link>
+        <Link href="/scoring-preview" className="rb-link">Scoring comparison</Link>
         <a href="#ranking-v06" className="rb-link">v0.6 scoring</a>
         <a href="#ranking-v05" className="rb-link">v0.5 scoring</a>
         <a href="#ranking-v04" className="rb-link">v0.4 scoring</a>
@@ -372,8 +372,8 @@ function Version06Method() {
       <h2 id="ranking-v06">ReceiptIndex v0.6 · Original 90-point score</h2>
       <p>
         <strong>80 points for accuracy and 10 for task speed.</strong> Each of the 109 thinking-off tasks
-        counts equally. Only full passes earn points. Versions 0.6, 0.5 and 0.4 left 10 points for long-prompt
-        comprehension out of every score because the probe measured waits alone.
+        counts equally. Only full passes earn points. Versions 0.6, 0.5 and 0.4 capped scores at 90 because
+        the long-prompt probe measured waiting time and could not award the 10 points reserved for comprehension.
       </p>
       <details>
         <summary>Try a task time and see the v0.6 formula</summary>
@@ -390,7 +390,9 @@ function Version06Method() {
       </details>
       <p>
         Normalizing multiplies the unrounded v0.6 total by 100/90. It preserves every rank.
-        The v0.7 preview gives the extra 10 points to accuracy, so a close race can change order.
+        ReceiptIndex v0.7 raises the maximum for accuracy from 80 to 90 and keeps task speed at 10.
+        That change can reverse a close result.
+        To see the original scores, choose View options → Scoring version → v0.6 → Apply view.
       </p>
       <div className="rb-row">
         <Link className="rb-link" href="/?m=index&indexVersion=0.6">Open v0.6</Link>

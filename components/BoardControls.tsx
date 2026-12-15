@@ -105,7 +105,7 @@ export function Select({
   );
 }
 function versionLabel(version: IndexVersion) {
-  return "v" + version + (version === CURRENT_INDEX ? " · Preview" : "");
+  return "v" + version + (version === CURRENT_INDEX ? " · Current" : "");
 }
 export function ScoringVersion({ version, onChange, inForm = false }: {
   version: IndexVersion;
