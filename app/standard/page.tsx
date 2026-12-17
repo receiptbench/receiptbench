@@ -12,12 +12,13 @@ import { datasetUrl } from "@/lib/site";
 export const metadata: Metadata = { title: "The standard" };
 
 const SECTION_JUMPS = [
-  { href: "#ranking", label: "ReceiptIndex v0.7" },
+  { href: "#ranking", label: "ReceiptIndex v0.8" },
   { href: "#on-time", label: "On-time pilot" },
   { href: "#attribution", label: "Who built what" },
   { href: "#ladder", label: "Trust ladder" },
   { href: "#run", label: "Run pipeline" },
   { href: "#fidelity", label: "Fidelity & 32K replay" },
+  { href: "#ranking-v07", label: "v0.7 scoring" },
   { href: "#ranking-v06", label: "v0.6 scoring" },
   { href: "#ranking-v05", label: "v0.5 scoring" },
   { href: "#ranking-v04", label: "v0.4 scoring" },
@@ -185,8 +186,9 @@ export default function Standard() {
             How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            ReceiptIndex v0.7 awards up to 90 points for accuracy and 10 for speed on correct tasks.
-            The benchmark still follows Spec v0.1. Signed measurements and validation status stay the same.
+            ReceiptIndex v0.8 splits 100 points across quality &amp; safety (70), smoothness (12), speed (10), and long context (8).
+            83 points are measured today on bundle/1 receipts; 11 await CLI 0.4.0 and 6 long-prompt points stay held out for parity.
+            The benchmark still follows Spec v0.1, and v0.7 stays saved under View options.
           </p>
 
           <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
@@ -218,8 +220,8 @@ export default function Standard() {
             <p className="paper-head">SPEC RECEIPT · V0.1</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
-              <ReceiptRow k="Default score" v="ReceiptIndex v0.7" />
-              <ReceiptRow k="Overall" v="100 points" />
+              <ReceiptRow k="Default score" v="ReceiptIndex v0.8" />
+              <ReceiptRow k="Overall" v="100 pts (83 live)" />
               <ReceiptRow k="Decode band" v="<= 5% drift" />
               <ReceiptRow k="TTFT band" v="<= 10% drift" />
               <ReceiptRow k="Tool-Eval band" v="<= 1.5 pts" />
@@ -371,7 +373,7 @@ export default function Standard() {
             <Link href="/?m=speed" className="prose-link">Speed</Link> and{" "}
             <Link href="/?m=quality" className="prose-link">Quality</Link> still use the original 100-point scale.
             These presets use the published thinking-off grade, fixed targets and the full reference pool even when you filter.
-            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.7 works</a>.
+            Compare scores within one version and preset. <a href="#ranking" className="prose-link">See how v0.8 works</a> or <a href="#ranking-v07" className="prose-link">v0.7</a>.
           </p>
         </div>
 

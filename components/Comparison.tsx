@@ -34,7 +34,9 @@ import { day } from "@/lib/format";
 import { markdownCell } from "@/lib/share";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
-import { indexMax, indexParts, indexPending, provisionalIndex } from "@/lib/receipt-index";
+import { resolveDivision } from "@/lib/divisions";
+import { indexMax, indexParts, indexPending, isV08Index, isV08Score, partScore, provisionalIndex, type V08Score, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT } from "@/lib/receipt-index";
+import { formatV08Pending } from "@/lib/share";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
@@ -275,13 +277,21 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   ]
     .filter(Boolean)
     .join(". ");
-  const setupRows: Row[] = [...parity, ...provenance].map(([title, get]) => {
-    const values = rs.map((r) => get(r) || null);
-    const text = get === inventory
-      ? rs.map((r, i) => values[i] ? rig(r) : rig(r) + " · Incomplete inventory")
-      : values.map((x) => x ?? "Not reported");
-    return { title, values, text };
-  });
+  const setupRows: Row[] = [
+    ...[...parity, ...provenance].map(([title, get]) => {
+      const values = rs.map((r) => get(r) || null);
+      const text = get === inventory
+        ? rs.map((r, i) => values[i] ? rig(r) : rig(r) + " · Incomplete inventory")
+        : values.map((x) => x ?? "Not reported");
+      return { title, values, text };
+    }),
+    {
+      title: "Routing division",
+      values: rs.map((r) => resolveDivision(r).meta.label),
+      text: rs.map((r) => resolveDivision(r).meta.label),
+      hint: "Label only; adds no score bonus or penalty",
+    },
+  ];
   const selected = rs.map((r) => outcomes(r, s));
   const all = rs.map((r) => totals(r, s));
   const matches = sharedPasses(selected);
@@ -289,25 +299,98 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const indexes = rs.map(r => provisionalIndex(r, s.indexVersion));
   const maximum = indexMax(s.indexVersion);
   const pending = indexPending(s.indexVersion);
-  const indexTotal = numberRow(
+  const v08 = isV08Index(s.indexVersion);
+  const v08Scores = indexes.filter((idx): idx is V08Score => idx !== null && isV08Score(idx));
+  const v08Modes = new Set(v08Scores.map(sc => sc.mode));
+  const v08ModeLabel = v08Modes.size === 0
+    ? "Both thinking modes required"
+    : v08Modes.size > 1
+      ? "Mixed thinking modes"
+      : v08Modes.has("dual") ? "Both thinking modes" : "Thinking off only";
+  const v08Maxes = v08Scores.map(sc => sc.measuredMax);
+  const v08SharedMax = v08Maxes.length > 0 && v08Maxes.every(m => m === v08Maxes[0]) ? v08Maxes[0] : null;
+  const v08PendingList = v08SharedMax != null
+    ? formatV08Pending(v08Scores[0])
+    : [`${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out`, `${V08_PENDING_BUNDLE2} pending CLI 0.4.0`];
+  const v08MeasuredLabel = v08Scores.length === 0
+    ? `${V08_BUNDLE1_MAX}/100 baseline (${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out, ${V08_PENDING_BUNDLE2} pending CLI 0.4.0)`
+    : v08SharedMax != null
+      ? `${v08SharedMax}/100 measured${v08PendingList.length ? ` (${v08PendingList.join(", ")})` : ""}`
+      : "Measured denominators differ across runs";
+  const anyCapped = v08Scores.some(sc => sc.capApplied);
+  const baseIndexTotal = numberRow(
     label({ ...s, m: "index" }),
     indexes.map((index) => index?.total ?? null),
     "higher",
     " / " + maximum,
-    pending ? `Thinking off · ${pending} long-prompt points pending` : "Thinking off",
+    v08
+      ? `${v08ModeLabel} · ${v08MeasuredLabel}${anyCapped ? " · cap 75 applied (5+ warnings in one mode)" : ""}`
+      : pending ? `Thinking off · ${pending} long-prompt points pending` : "Thinking off",
     (x) => x.toFixed(2),
   );
-  const indexRows =
+  const indexTotal: Row = anyCapped
+    ? {
+        ...baseIndexTotal,
+        text: baseIndexTotal.text.map((t, i) => {
+          const idx = indexes[i];
+          return idx && isV08Score(idx) && idx.capApplied ? `${t} (cap 75, from ${idx.uncappedTotal.toFixed(2)})` : t;
+        }),
+      }
+    : baseIndexTotal;
+  const indexRows: Row[] =
     s.m === "index"
-      ? indexParts(s.indexVersion).map(({ key, label, max }) =>
-          numberRow(
-            label,
-            indexes.map((index) => index?.[key] ?? null),
-            "higher",
-            " / " + max,
-            key === "timing" ? "Faster full passes earn more. No cutoff." : undefined,
-          ),
-        )
+      ? [
+          ...indexParts(s.indexVersion).map(({ key, label, max }) => {
+            if (v08 && (key === "quality" || key === "smoothness" || key === "speed" || key === "context")) {
+              const caps = indexes.map(idx => (idx && isV08Score(idx) ? idx.pillarMax[key] : null));
+              const activeCaps = caps.filter((c): c is number => c !== null);
+              const sharedCap = activeCaps.length > 0 && activeCaps.every(c => c === activeCaps[0]) ? activeCaps[0] : null;
+              if (activeCaps.length > 0 && sharedCap == null) {
+                return {
+                  ...numberRow(
+                    label,
+                    indexes.map(() => null),
+                    "higher",
+                    "",
+                    "Measured denominators differ across runs",
+                  ),
+                  text: indexes.map((idx) => {
+                    if (!idx || !isV08Score(idx)) return "Not measured";
+                    const cap = idx.pillarMax[key];
+                    return cap > 0 ? `${idx[key].toFixed(2)} / ${cap}` : `Pending / ${max}`;
+                  }),
+                };
+              }
+              const cap = sharedCap ?? max;
+              return numberRow(
+                label,
+                indexes.map((index) => partScore(index, key)),
+                "higher",
+                cap > 0 ? " / " + cap : "",
+                cap === 0 ? `${max} pts pending (CLI 0.4.0 / parity)` : cap < max ? `${max - cap} of ${max} pts pending` : undefined,
+              );
+            }
+            return numberRow(
+              label,
+              indexes.map((index) => partScore(index, key)),
+              "higher",
+              " / " + max,
+              key === "timing" ? "Faster full passes earn more. No cutoff." : undefined,
+            );
+          }),
+          ...(v08 ? [{
+            ...numberRow(
+              "Measured subtotal",
+              v08SharedMax != null ? indexes.map(idx => (idx && isV08Score(idx) ? idx.raw : null)) : indexes.map(() => null),
+              "higher",
+              v08SharedMax != null ? ` / ${v08SharedMax}` : "",
+              anyCapped ? "Raw observed points before scaling to 100 and safety cap" : "Raw observed points before scaling to 100",
+            ),
+            ...(v08SharedMax == null ? {
+              text: indexes.map(idx => (idx && isV08Score(idx) ? `${idx.raw.toFixed(2)} / ${idx.measuredMax}` : "Not measured")),
+            } : {}),
+          }] : []),
+        ]
       : [];
   const correct = (limit: boolean) =>
     numberRow(
@@ -526,12 +609,12 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       ? [{
           id: "index",
           title: "Index points",
-          hint: "v" + s.indexVersion + (s.mode === "think" || s.set !== "all" ? " · All 109 tasks · Thinking off" : "") + " · Totals use unrounded points",
+          hint: "v" + s.indexVersion + (v08 ? " · " + v08ModeLabel : s.mode === "think" || s.set !== "all" ? " · All 109 tasks · Thinking off" : "") + " · Totals use unrounded points",
           rows: indexRows,
         }]
       : []),
     { id: "tasks", title: "Task totals", hint: setName[s.set] + " · " + deadline(s), rows: tasks },
-    { id: "scores", title: "Scores", hint: "All 109 tasks · ReceiptIndex uses thinking off", rows: grades },
+    { id: "scores", title: "Scores", hint: v08 ? "All 109 tasks · ReceiptIndex v0.8: " + v08ModeLabel : "All 109 tasks · ReceiptIndex uses thinking off", rows: grades },
     {
       id: "performance",
       title: "Speed and wait times",
@@ -774,8 +857,10 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 </summary>
                 {profile(s) === "custom" && (
                   <p className="rb-small">
-                    ReceiptIndex always uses thinking off. Task settings affect the task results only.
-                    {s.m === "index" && ` Scores are out of ${maximum}${pending ? " with " + pending + " long-prompt points pending" : ""}.`}
+                    {v08 ? `ReceiptIndex v0.8: ${v08ModeLabel}.` : "This ReceiptIndex version uses thinking off."} Task settings affect the task results only.
+                    {s.m === "index" && (v08
+                      ? ` ${v08MeasuredLabel}.`
+                      : ` Scores are out of ${maximum}${pending ? " with " + pending + " long-prompt points pending" : ""}.`)}
                   </p>
                 )}
                 <Timing s={s} change={(v) => update(ids, v)} />

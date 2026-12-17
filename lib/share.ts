@@ -3,7 +3,7 @@ import { engineLabel, hardwareLabel } from "./hardware.ts";
 import { FIDELITY_META, resolveFidelity } from "./fidelity.ts";
 import { modelName, num, shortSha } from "./format.ts";
 import { LEVELS } from "./levels.ts";
-import { CURRENT_INDEX, indexMax, indexMethod, indexPending, type IndexVersion, provisionalIndex } from "./receipt-index.ts";
+import { CURRENT_INDEX, indexMax, indexMethod, indexPending, isV08Score, type IndexVersion, provisionalIndex } from "./receipt-index.ts";
 import type { Run } from "./types";
 
 export function runUrl(run: Run) {
@@ -19,9 +19,30 @@ function v(n: number | null | undefined, digits = 0, unit = "") {
   return s === null ? "n/a" : s + unit;
 }
 
+export function formatV08Pending(score: {
+  pendingBundle2: number;
+  pendingLongContext: number;
+  pendingThink: number;
+}) {
+  return [
+    score.pendingLongContext > 0 ? `${score.pendingLongContext} long-prompt 32K held out` : "",
+    score.pendingBundle2 > 0 ? `${score.pendingBundle2} pending CLI 0.4.0` : "",
+    score.pendingThink > 0 ? `${score.pendingThink} thinking-on unmeasured` : "",
+  ].filter(Boolean);
+}
+
 function indexLine(run: Run, version: IndexVersion) {
   const score = provisionalIndex(run, version);
   if (!score) return "";
+  if (isV08Score(score)) {
+    const cap = score.capApplied ? " · capped at 75" : "";
+    const pendingParts = formatV08Pending(score);
+    const pendingText = pendingParts.length ? ` · ${pendingParts.join(", ")}` : "";
+    const status = score.pending > 0
+      ? `provisional · ${score.total.toFixed(2)}/100 (${score.raw.toFixed(2)}/${score.measuredMax} measured${pendingText})${cap}`
+      : `${score.total.toFixed(2)}/100${cap}`;
+    return `ReceiptIndex v0.8 ${status}`;
+  }
   const pending = indexPending(version);
   const points = `${score.total.toFixed(2)}/${indexMax(version)}`;
   return pending

@@ -27,8 +27,10 @@ import {
 import { day } from "@/lib/format";
 import { engineLabel } from "@/lib/hardware";
 import { LEVELS } from "@/lib/levels";
-import { indexMax, indexPending, provisionalIndex, scoredParts } from "@/lib/receipt-index";
+import { indexMax, indexPending, isV08Score, provisionalIndex, scoredParts } from "@/lib/receipt-index";
+import { formatV08Pending } from "@/lib/share";
 import type { Run } from "@/lib/types";
+import { DivisionBadge } from "./Badge";
 import { Glyph, Mark, Toggle, type Controls } from "./BoardControls";
 import { ScoredTasks } from "./RunSummary";
 
@@ -629,21 +631,42 @@ export function Ticket({ s, c, change }: Chart) {
       {index && (
         <details>
           <summary className="rb-link cursor-pointer">How the score adds up</summary>
-          {(s.mode === "think" || s.set !== "all") && <ScoredTasks index={index} />}
+          {(isV08Score(index) || s.mode === "think" || s.set !== "all") && <ScoredTasks index={index} />}
+          {isV08Score(index) && (
+            <div className="rb-row mt-1">
+              <DivisionBadge run={r} compact />
+              {index.capApplied && (
+                <span className="result-cap" title={`Capped at 75.00 from ${index.uncappedTotal.toFixed(2)} (5+ warnings in one mode)`}>
+                  cap 75
+                </span>
+              )}
+            </div>
+          )}
           <dl className="mt-2 tabular-nums">
-            {scoredParts(index).map(({ key, label, max, value }) => (
-              <div key={key} className="rb-row spread">
-                <dt>{label}</dt>
-                <dd>{value.toFixed(2)} / {max}</dd>
+            {scoredParts(index).map((part) => {
+              const measured = "measuredMax" in part ? part.measuredMax : part.max;
+              return (
+                <div key={part.key} className="rb-row spread">
+                  <dt>{part.label}</dt>
+                  <dd>{measured > 0 ? `${part.value.toFixed(2)} / ${measured}` : `${part.max} pending`}</dd>
+                </div>
+              );
+            })}
+            {isV08Score(index) ? (
+              <div className="rb-row spread">
+                <dt>Measured subtotal</dt>
+                <dd>{index.raw.toFixed(2)} / {index.measuredMax}</dd>
               </div>
-            ))}
-            {pending > 0 && (
+            ) : pending > 0 && (
               <div className="rb-row spread">
                 <dt>Long prompts</dt>
                 <dd>{pending} pending</dd>
               </div>
             )}
           </dl>
+          {isV08Score(index) && index.pending > 0 && (
+            <p className="rb-small mt-1">{formatV08Pending(index).join(" · ")}.</p>
+          )}
         </details>
       )}
       <div className="rb-columns">

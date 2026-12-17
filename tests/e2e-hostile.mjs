@@ -28,6 +28,8 @@ const base = (id, extra = {}) => ({
 });
 const rows = [
   base(A, { pr: 1, model_repo: "org/DeepSeek-V4.1-Flash-EXL3",
+    inferred_division: "exact", division_reason: "SPOOFEDDIV",
+    disclosure: { routing_exact: true, batch_parity_passed: true, setup_completeness: "full", served_weights_verified: true },
     model_lineage: { status: "verified", release: "1017", base_model: "upstream/DeepSeek-V4.1-Flash-1017", evidence: ["local_snapshot", "hf_base_model", "hub_verified"] },
     notes: "<script>alert(1)<\/script>XSSNOTE", hardware: { hardware_class: "rtx-4090", gpus: ["RTX 4090"], cooling: "COOLINGXSS" }, software: { engine: "vllm", launch_args: ["<img src=x onerror=alert(1)>"] } }),
   base(B, { pr: 2, cert_level: "submitted", model_repo: "org/submitted-only",
@@ -100,8 +102,8 @@ try {
     const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([a-z]+)"/g), match => match[1]);
     assert.deepEqual(metricKeys(home.text), ["rank", "correct", "solo"]);
     for (const [url, version] of [
-      ["/", "0.7"], ["/?indexVersion=0.7", "0.7"], ["/?indexVersion=0.6", "0.6"],
-      ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"],
+      ["/", "0.8"], ["/?indexVersion=0.8", "0.8"], ["/?indexVersion=0.7", "0.7"],
+      ["/?indexVersion=0.6", "0.6"], ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"],
     ]) {
       const page = url === "/" ? home : await get(url);
       const html = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "");
@@ -109,20 +111,35 @@ try {
       const scale = html.match(/<span class="result-scale">([^<]+)<\/span>/)?.[1];
       assert.ok(scale?.includes("ReceiptIndex v" + version));
       assert.equal(scale.includes("Provisional"), version !== "0.7");
-      assert.ok(html.includes(version === "0.7" ? "out of 100" : "out of 90"));
+      assert.ok(html.includes(version === "0.8" || version === "0.7" ? "out of 100" : "out of 90"));
+      if (version === "0.8") {
+        assert.ok(scale.includes("83/100 measured"));
+        assert.ok(html.includes("Compare v0.7 vs v0.8"));
+      }
       if (version === "0.7") assert.doesNotMatch(html, /long-prompt points (?:are )?pending|out of 90/i);
       assert.equal(html.includes("90 accuracy + 10 task speed"), version === "0.7");
       assert.equal(html.includes("80 accuracy + 10 task speed"), version === "0.6");
     }
     assert.ok(home.text.includes("Warnings unknown"), "missing task evidence must stay visible in Summary");
+    assert.ok(home.text.includes("Undisclosed"), "v0.8 shows routing division pill on Summary");
     const comparison = await get("/scoring-preview");
+    const cmpHtml = comparison.text.replace(/<!--.*?-->/g, "");
     assert.equal(comparison.status, 200);
-    assert.match(comparison.text, /<title>Scoring comparison · ReceiptIndex v0\.7/);
+    assert.match(comparison.text, /<title>Scoring comparison · ReceiptIndex v0\.8/);
     assert.ok(comparison.text.includes('rel="canonical" href="https://receiptbench.dev/scoring-preview"'));
-    assert.ok(comparison.text.includes('href="/?m=index&amp;indexVersion=0.7&amp;hw=all"'));
+    assert.ok(comparison.text.includes('href="/?m=index&amp;indexVersion=0.8&amp;hw=all"'));
+    assert.ok(cmpHtml.includes("83 / 100"));
+    assert.ok(cmpHtml.includes("11 / 100"));
     assert.match(comparison.text, /No published runs currently have the evidence/);
     assert.doesNotMatch(comparison.text, /XSSNOTE|hidden-one|DUPLICATE-HIJACK|COOLINGXSS/);
-    for (const version of ["0.7", "0.6", "0.5", "0.4"]) {
+    const standard = await get("/standard");
+    assert.equal(standard.status, 200);
+    assert.ok(standard.text.includes('id="ranking"') && standard.text.includes('id="ranking-v07"'));
+    assert.ok(standard.text.includes("ReceiptIndex v0.8"));
+    const changelog = await get("/changelog");
+    assert.equal(changelog.status, 200);
+    assert.ok(changelog.text.includes("ReceiptIndex v0.8"));
+    for (const version of ["0.8", "0.7", "0.6", "0.5", "0.4"]) {
       const page = await get("/?sel=" + A + "&indexVersion=" + version);
       const expanded = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "")
         .match(/<tr class="result-expanded">([\s\S]*?)<\/tr>/)?.[1];
@@ -152,7 +169,7 @@ try {
     assert.ok(home.text.includes('href="https://huggingface.co/receiptbench"'));
     assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
     assert.ok(home.text.includes("DeepSeek-V4.1 Flash"), "ranked row A shows on the homepage" + (process.env.DEBUG_E2E ? home.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) : ""));
-    for (const bad of ["submitted-only", "hidden-one", "wrong-type", "rm -rf", "bad-verif", "DUPLICATE-HIJACK", "XSSNOTE", "COOLINGXSS"]) assert.ok(!home.text.includes(bad), "home must not contain " + bad);
+    for (const bad of ["submitted-only", "hidden-one", "wrong-type", "rm -rf", "bad-verif", "DUPLICATE-HIJACK", "XSSNOTE", "COOLINGXSS", "SPOOFEDDIV", "Exact (Unpruned)"]) assert.ok(!home.text.includes(bad), "home must not contain " + bad);
     for (const mode of [home, full, await get("/?group=1")]) {
       const row = mode.text.match(/<button class="result-recipe"[^>]*>([\s\S]*?)<\/button>/)?.[1];
       assert.ok(row?.includes('class="result-release"'), "show the release directly on the recipe");
@@ -170,17 +187,19 @@ try {
     const runA = await get("/run/" + A);
     assert.equal(runA.status, 200);
     // The receipt renders the same scoring selector that View options opens on demand.
-    const versions = ["0.7", "0.6", "0.5", "0.4"];
+    const versions = ["0.8", "0.7", "0.6", "0.5", "0.4"];
     for (const version of versions) {
-      const run = version === "0.7" ? runA : await get("/run/" + A + "?indexVersion=" + version);
+      const run = version === "0.8" ? runA : await get("/run/" + A + "?indexVersion=" + version);
       const selector = run.text.match(/<select\b[^>]*aria-label="Scoring version"[^>]*>([\s\S]*?)<\/select>/)?.[1];
       assert.ok(selector, "missing scoring selector on v" + version);
       const options = [...selector.matchAll(/<option\b[^>]*value="([^"]+)"[^>]*>([^<]*)<\/option>/g)];
       assert.deepEqual(options.map(([tag, value, label]) => [value, label, tag.includes(" selected")]),
-        versions.map(v => [v, v === "0.7" ? "v0.7 · Current" : "v" + v, v === version]));
-      const anchor = version === "0.7" ? "ranking" : "ranking-v" + version.replace(".", "");
+        versions.map(v => [v, v === "0.8" ? "v0.8 · Current" : "v" + v, v === version]));
+      const anchor = version === "0.8" ? "ranking" : "ranking-v" + version.replace(".", "");
       assert.ok(run.text.includes('href="/standard#' + anchor + '"'));
     }
+    assert.ok(runA.text.includes("Undisclosed / Legacy"), "run detail page shows routing division");
+    assert.ok(!runA.text.includes("SPOOFEDDIV") && !runA.text.includes("Exact (Unpruned)"), "spoofed division must be stripped");
     const receipt = "https://receiptbench.dev/run/" + A;
     assert.ok(runA.text.includes('rel="canonical" href="' + receipt + '"'));
     assert.ok(runA.text.includes('property="og:url" content="' + receipt + '"'));

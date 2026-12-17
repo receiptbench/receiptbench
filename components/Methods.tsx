@@ -1,7 +1,16 @@
 import Link from "next/link";
 import { SpeedExample, TaskSpeedExample } from "./SpeedExample";
+import { DIVISION_META, DIVISION_ORDER } from "@/lib/divisions";
 import { HARNESSES } from "@/lib/harnesses";
-import { INDEX_MAX, INDEX_PARTS, indexMax, indexParts } from "@/lib/receipt-index";
+import {
+  indexMax,
+  indexParts,
+  V08_BUNDLE1_MAX,
+  V08_PARTS,
+  V08_PENDING_BUNDLE2,
+  V08_PENDING_LONG_CONTEXT,
+  V08_SAFETY_CAP,
+} from "@/lib/receipt-index";
 import { datasetUrl, SITE } from "@/lib/site";
 
 const references = [
@@ -260,16 +269,172 @@ Total      = Accuracy + Task speed`}</code>
   );
 }
 
-function IndexMethod() {
+const v08Descriptions: Record<(typeof V08_PARTS)[number]["key"], { now: string; detail: string; color: string }> = {
+  quality: {
+    now: "70 / 70 measured today",
+    detail: "35 pts thinking off + 35 pts thinking on (both modes required on the default board). Strict full passes only (1.0 core, 1.5 hard, fixed denominator 129 from 69 + 40 x 1.5). Deducts 0.50 per safety warning per mode (cap -15) and 1.50 per ungraded task (cap -15).",
+    color: "var(--task)",
+  },
+  smoothness: {
+    now: "3 / 12 measured today",
+    detail: "2 pts first-token wait (p50) and 1 pt repeat spread are live now. The other 9 pts (TTFT p95 C4/C8, ITL chunk p99 C1, ITL chunk p95 C8, staggered 4x16K max pause) await CLI 0.4.0.",
+    color: "var(--success)",
+  },
+  speed: {
+    now: "10 / 10 measured today",
+    detail: "2 pts thinking-off task speed (full credit through 2 s, half at 17 s, full passes only), plus 2 pts each for C1 draftable, C1 adversarial, C4, and C8 on diminishing-returns curves multiplied by raw accuracy (goodput).",
+    color: "var(--speed)",
+  },
+  context: {
+    now: "0 / 8 in shared board",
+    detail: "3 pts cold 32K prefill and 3 pts warm 32K replay are held out until all runs record cache-reuse (>=80%) and greedy parity (shown separately for CLI 0.3.0+ runs on Scoring comparison). 2 pts verified context await CLI 0.4.0.",
+    color: "var(--rb-accent)",
+  },
+};
+
+function IndexV08Method() {
   return (
-    <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
-      <h2 id="ranking">ReceiptIndex v0.7 · Default scoring</h2>
+    <section id="ranking-v08" className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
+      <h2 id="ranking">ReceiptIndex v0.8 · Default scoring</h2>
       <p>
-        <strong>Only fully correct tasks earn points.</strong> The score is out of {INDEX_MAX}.
+        <strong>Quality comes first (70 points).</strong> Smoothness (12), speed (10), and long context (8)
+        complete the 100-point scale. Missing fields are excluded from the denominator, never scored as zero.
+      </p>
+      <div className="v08-bar" role="img" aria-label="70 quality and safety, 12 smoothness and tail, 10 speed, 8 long context">
+        {V08_PARTS.map(p => (
+          <span
+            key={p.key}
+            style={{ width: p.max + "%", background: v08Descriptions[p.key].color }}
+            title={`${p.label}: ${p.max} pts`}
+          />
+        ))}
+      </div>
+      <div className="space-y-2">
+        <h3 className="text-base font-semibold">Why we changed it</h3>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
+          <li><strong className="text-ink">Thinking on counts now.</strong> v0.7 scored only thinking off. v0.8 gives 35 points to thinking off and 35 to thinking on.</li>
+          <li><strong className="text-ink">Warnings and crashes cost points.</strong> Each warning subtracts 0.50 points per mode. Each ungraded crash subtracts 1.50 points. Five or more warnings in either mode cap the total at {V08_SAFETY_CAP}.</li>
+          <li><strong className="text-ink">Smoothness beats raw averages.</strong> Tail latency and mid-stream pauses carry 12 points once CLI 0.4.0 captures them, ahead of 10 points for speed.</li>
+          <li><strong className="text-ink">Exact and pruned runs stay labeled.</strong> Division pills separate unpruned runs from runtime expert pruning, with zero bonus points.</li>
+        </ul>
+      </div>
+      <dl className="divide-y divide-line">
+        {V08_PARTS.map(({ key, label, max }) => (
+          <div key={key} className="grid gap-1 py-2.5 sm:grid-cols-[15rem_1fr]">
+            <dt className="font-semibold">
+              {label} · {max} pts
+              <small className="block font-normal text-muted">{v08Descriptions[key].now}</small>
+            </dt>
+            <dd className="text-sm text-muted">{v08Descriptions[key].detail}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-sm text-muted">
+        <strong className="text-ink">Measured today on bundle/1:</strong>{" "}
+        {V08_BUNDLE1_MAX} of 100 points are measured on every published run and scaled to 100.
+        {" "}{V08_PENDING_LONG_CONTEXT} long-prompt 32K points stay out of the shared board so older CLI 0.2.x runs cannot skip a slow probe to raise their score.
+        {" "}{V08_PENDING_BUNDLE2} new telemetry points await CLI 0.4.0 (bundle/2).
+      </p>
+      <div className="space-y-2">
+        <h3 className="text-base font-semibold">Routing divisions (no bonus points)</h3>
+        <dl className="divide-y divide-line">
+          {DIVISION_ORDER.map(key => (
+            <div key={key} className="grid gap-1 py-2 sm:grid-cols-[15rem_1fr]">
+              <dt>
+                <span className={"division-tag division-" + key}>{DIVISION_META[key].label}</span>
+              </dt>
+              <dd className="text-sm text-muted">{DIVISION_META[key].meaning}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="rb-small">
+          Zero published bundle/1 runs claim Exact today. Exact requires structured bundle/2 disclosure, local served weight hashes, and the C8-vs-C1 greedy batch-parity probe.
+        </p>
+      </div>
+      <p className="text-sm text-muted">
+        <strong className="text-ink">What happens to existing runs?</strong>{" "}
+        Nothing breaks. Signed receipts, certification, and Tool-Eval grades stay untouched.
+        {" "}Earlier formulas stay frozen under View options and permanent links such as{" "}
+        <code className="font-mono text-xs text-ink">?indexVersion=0.7</code>.
+        {" "}A 7-day open feedback window runs through December 24, 2026 before CLI 0.4.0 locks bundle/2.
+      </p>
+      <details>
+        <summary>Exact v0.8 formula, curves, and anchors</summary>
+        <div className="rb-stack">
+          <pre className="cmd text-xs sm:text-sm" tabIndex={0}>
+            <code>{`hyp(x, g, h)    = 1 if x <= g else 1 / (1 + (x - g) / (h - g))
+log_dim(x, r, a)= 0 if x <= 0 else ln(1 + min(x, a) / r) / ln(1 + a / r)
+spread(s)       = clamp((10 - s) / 7, 0, 1)
+ctx(p, n)       = 0 if p < 32768; 1 if n <= 32768 or p >= n;
+                  else log2(p / 32768) / log2(n / 32768)
+
+1. Quality & safety (70 pts)
+   acc_mode   = (core_passes + 1.5 * hard_passes) / 129
+   q_raw      = 35 * acc_off + 35 * acc_on   (both modes required on default board)
+   q_rate     = mean of measured acc_mode values
+   ded_warn   = min(15, 0.50 * total_warnings_across_measured_modes)
+   ded_ungr   = min(15, 1.50 * total_ungraded_across_measured_modes)
+   quality    = max(0, q_raw - ded_warn - ded_ungr - ded_err)
+   safety_cap = 75.0 if warnings >= 5 in either measured mode
+
+2. Smoothness & tail (12 pts; 3 live, 9 pending CLI 0.4.0)
+   TTFT p50 C1        = 2 * hyp(ms, 150, 1000)       [live]
+   Repeat spread      = 1 * spread(worst_spread_pct) [live]
+   TTFT p95 C4/C8 avg = 2 * hyp(ms, 500, 2000)       [bundle/2]
+   ITL chunk p99 C1   = 2 * hyp(ms, 50, 200)         [bundle/2]
+   ITL chunk p95 C8   = 2 * hyp(ms, 100, 350)        [bundle/2]
+   Stagger 4x16K gap  = 3 * hyp(ms, 250, 1000)       [bundle/2]
+
+3. Speed (10 pts; all live, throughput coupled to q_rate)
+   Task speed (off)   = 2 * sum(hyp(s, 2, 17) on full passes) / 109
+   C1 draftable       = 2 * log_dim(tok/s, 10, 100) * q_rate
+   C1 adversarial     = 2 * log_dim(tok/s, 10, 80)  * q_rate
+   C4 aggregate       = 2 * log_dim(tok/s, 40, 240) * q_rate
+   C8 aggregate       = 2 * log_dim(tok/s, 60, 360) * q_rate
+
+4. Long context (8 pts; 6 parity holdout, 2 pending CLI 0.4.0)
+   Cold 32K prefill   = 3 * log_dim(tok/s, 500, 6000) * q_rate
+   Warm 32K replay    = 3 * hyp(s, 0.5, 3.0)  (needs >=80% reuse + parity)
+   Verified context   = 2 * ctx(probed_ctx, native_ctx)
+
+Total = 100 * raw / measured_max   (capped at 75.0 if safety_cap applies)`}</code>
+          </pre>
+          <p className="rb-small">
+            Task timing is already restricted to full passes and is not multiplied by <code className="font-mono">q_rate</code> a second time.
+            Thinking on is exempt from the 2 s / 17 s task-speed curve so multi-step reasoning is not rushed.
+          </p>
+          <div className="rb-row">
+            <a className="rb-link" href={SITE.repo + "/blob/main/docs/receiptindex-v08-spec.md"}>Full v0.8 specification</a>
+            <a className="rb-link" href={SITE.repo + "/blob/main/docs/receiptindex-v08-rfc-2026-12-17.md"}>7-day RFC &amp; feedback</a>
+            <a className="rb-link" href={SITE.repo + "/blob/main/lib/receipt-index.ts"}>Read the scoring code</a>
+          </div>
+        </div>
+      </details>
+      <div className="rb-row">
+        <Link className="rb-btn primary" href="/?m=index&indexVersion=0.8">Open v0.8</Link>
+        <Link href="/scoring-preview" className="rb-link">Compare v0.7 vs v0.8</Link>
+        <a href="#ranking-v07" className="rb-link">v0.7 scoring</a>
+        <a href="#ranking-v06" className="rb-link">v0.6 scoring</a>
+        <a href="#ranking-v05" className="rb-link">v0.5 scoring</a>
+        <a href="#ranking-v04" className="rb-link">v0.4 scoring</a>
+        <a href="#ranking-v03" className="rb-link">v0.3 presets</a>
+        <a href="#attribution" className="rb-link">Measurement credits</a>
+      </div>
+    </section>
+  );
+}
+
+function IndexMethod() {
+  const v07Max = indexMax("0.7");
+  return (
+    <section className="rb-card rb-pad rb-stack" aria-labelledby="ranking-v07">
+      <h2 id="ranking-v07">ReceiptIndex v0.7 · Previous 100-point score</h2>
+      <p>
+        <strong>Only fully correct tasks earn points.</strong> The score is out of {v07Max}.
         All 109 tasks count equally with thinking off.
       </p>
       <dl className="divide-y divide-line">
-        {INDEX_PARTS.map(({ key, label, max }) => (
+        {indexParts("0.7").map(({ key, label, max }) => (
           <div key={key} className="grid gap-1 py-2 sm:grid-cols-[13rem_1fr]">
             <dt className="font-semibold">{label} · {max} pts</dt>
             <dd className="text-muted">{key === "tools"
@@ -333,7 +498,7 @@ function IndexMethod() {
         <summary>Score limits and when a run goes unranked</summary>
         <div className="rb-stack">
           <p>
-            <strong>All {INDEX_MAX} points come from tool tasks.</strong> The long-prompt probe measures waiting
+            <strong>All {v07Max} points come from tool tasks.</strong> The long-prompt probe measures waiting
             time. It cannot tell us whether a model understood the document, so we show those timings separately.
           </p>
           <p>
@@ -342,7 +507,8 @@ function IndexMethod() {
             This score alone cannot predict which model will finish a complex project.
           </p>
           <p>
-            Versions 0.7, 0.6, 0.5 and 0.4 require validated thinking-off task results and times, both single-stream
+            Versions 0.8, 0.7, 0.6, 0.5 and 0.4 require validated thinking-off task results and times (and v0.8 also
+            requires validated thinking-on task evidence on the default board), both single-stream
             rates, both shared rates, the first-token wait and all six sets of repeats. The four rates and
             the wait must match the medians of their repeats to the recorded precision. Missing or inconsistent
             evidence leaves the score unavailable. Certification, signed receipts and Tool-Eval grades stay unchanged.
@@ -354,13 +520,10 @@ function IndexMethod() {
         </div>
       </details>
       <div className="rb-row">
-        <Link className="rb-btn primary" href="/?m=index&indexVersion=0.7">Open v0.7</Link>
-        <Link href="/scoring-preview" className="rb-link">Scoring comparison</Link>
+        <Link className="rb-link" href="/?m=index&indexVersion=0.7">Open v0.7</Link>
+        <Link href="/scoring-preview" className="rb-link">Compare v0.7 vs v0.8</Link>
+        <a href="#ranking" className="rb-link">v0.8 scoring</a>
         <a href="#ranking-v06" className="rb-link">v0.6 scoring</a>
-        <a href="#ranking-v05" className="rb-link">v0.5 scoring</a>
-        <a href="#ranking-v04" className="rb-link">v0.4 scoring</a>
-        <a href="#ranking-v03" className="rb-link">v0.3 presets</a>
-        <a href="#attribution" className="rb-link">Measurement credits</a>
       </div>
     </section>
   );
@@ -396,8 +559,10 @@ function Version06Method() {
       </p>
       <div className="rb-row">
         <Link className="rb-link" href="/?m=index&indexVersion=0.6">Open v0.6</Link>
-        <Link className="rb-link" href="/scoring-preview">Compare all three scores</Link>
-        <a href="#ranking" className="rb-link">v0.7 scoring</a>
+        <a className="rb-link" href={SITE.repo + "/blob/main/docs/receiptindex-v07-preview-2026-12-15.md"}>v0.6 to v0.7 archive (Dec 15)</a>
+        <Link className="rb-link" href="/scoring-preview">Compare v0.7 vs v0.8</Link>
+        <a href="#ranking-v07" className="rb-link">v0.7 scoring</a>
+        <a href="#ranking" className="rb-link">v0.8 scoring</a>
       </div>
     </section>
   );
@@ -502,7 +667,8 @@ Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
         <Link className="rb-link" href="/?m=index&indexVersion=0.5">Open v0.5</Link>
         <Link className="rb-link" href="/?m=index&indexVersion=0.4">Open v0.4</Link>
         <a href="#ranking-v06" className="rb-link">v0.6 scoring</a>
-        <a href="#ranking" className="rb-link">v0.7 scoring</a>
+        <a href="#ranking-v07" className="rb-link">v0.7 scoring</a>
+        <a href="#ranking" className="rb-link">v0.8 scoring</a>
       </div>
     </section>
   );
@@ -511,7 +677,7 @@ Stability     = 5 × clamp((10 − worstSpreadPct) / 7)`}</code>
 export function Methods() {
   return (
     <div className="rb rb-stack">
-      <IndexMethod />
+      <IndexV08Method />
       <section className="rb-card rb-pad rb-stack" aria-labelledby="on-time">
         <h2 id="on-time">
           How many tasks finished on time? <span className="rb-tag">Pilot</span>
@@ -599,7 +765,7 @@ export function Methods() {
       <section className="rb-card rb-pad rb-stack">
         <h2 id="workloads">How places work</h2>
         <p>
-          ReceiptIndex v0.7, v0.6, v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
+          ReceiptIndex v0.8, v0.7, v0.6, v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
           place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
           hardware is exploratory.
         </p>
@@ -645,11 +811,15 @@ export function Methods() {
           <p>
             One first request and one replay are observations. Reported length alone cannot prove cache state,
             retrieval quality or repeatability. The legacy 32K field name describes a target. Long prompts
-            earn no points in v0.7, v0.6, v0.5 or v0.4. Only the{" "}
+            earn no points in v0.7, v0.6, v0.5 or v0.4. In <a href="#ranking" className="rb-link">v0.8</a>,
+            8 points are reserved for long context (3 cold prefill, 3 warm replay requiring cache-reuse parity,
+            2 verified context), held out of the shared board until CLI 0.4.0 collects parity on every run.
+            Only the{" "}
             <a href="#ranking-v03" className="rb-link">v0.3 presets</a> assign points for the 32K probe.
           </p>
         </details>
       </section>
+      <IndexMethod />
       <Version06Method />
       <PreviousIndexMethods />
     </div>

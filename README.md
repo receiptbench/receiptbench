@@ -93,40 +93,30 @@ The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for b
 
 ## How ReceiptIndex ranks runs
 
-The [leaderboard](https://receiptbench.dev/) defaults to **ReceiptIndex v0.7** out of **100 points**. All 109 Tool-Eval tasks count equally with thinking off. The score uses existing signed measurements. No CLI update or rerun is required.
+The [leaderboard](https://receiptbench.dev/) defaults to **ReceiptIndex v0.8** out of **100 points** (7-day open feedback window through December 24, 2026). Existing signed receipts need no CLI update or rerun. Every earlier formula (`v0.7`, `v0.6`, `v0.5`, `v0.4`) stays frozen in **View options** and permanent links such as `?indexVersion=0.7`.
 
-| Component | Points | What earns credit |
-| --- | ---: | --- |
-| Accuracy | 90 | Each fully correct task earns 90/109 points. |
-| Task speed | 10 | Each fully correct task earns up to 10/109 more points based on its completion time. |
+| Pillar | Full v0.8 | Live today | What earns credit |
+| --- | ---: | ---: | --- |
+| Quality & safety | 70 | 70 | 35 pts thinking off + 35 pts thinking on (1.0 core, 1.5 hard, fixed denominator 129). Deducts 0.50 per warning per mode (cap -15) and 1.50 per ungraded task (cap -15). Five or more warnings in either mode cap the total at 75. |
+| Smoothness & tail | 12 | 3 | TTFT p50 (2) and repeat spread (1) are live. TTFT p95 C4/C8 (2), ITL chunk p99 C1 (2), ITL chunk p95 C8 (2), and staggered 4x16K max pause (3) await CLI 0.4.0 (`bundle/2`). |
+| Speed | 10 | 10 | 2 pts thinking-off task speed (full credit through 2 s, half at 17 s, full passes only), plus 2 pts each for C1 draftable, C1 adversarial, C4, and C8 on fixed logarithmic curves multiplied by raw accuracy (goodput). |
+| Long context | 8 | 0 | Cold 32K prefill (3) and warm 32K replay (3, requiring >=80% cache reuse and parity) stay held out of the shared board until all runs record parity. Verified context (2) awaits CLI 0.4.0. |
 
-For a correct task completed in `t` seconds, speed credit is `15 / (15 + max(0, t − 2))`. It stays at 100% through 2 seconds and falls to 50% at 17 seconds. Partial, failed and ungraded tasks earn zero in both categories. The denominator stays at 109.
+**Measured-only scoring (no imputation).** On current `bundle/1` receipts, **83 of 100 points** are measured on every published run and scaled to 100. Missing fields are excluded from the denominator rather than scored as zero or imputed. The 6 long-prompt 32K points are shown separately on [Scoring comparison](https://receiptbench.dev/scoring-preview) for the CLI 0.3.0+ runs that recorded them, so older runs cannot skip a slow probe to raise their score.
 
-`v0.7 = (90 × full passes + 10 × sum of speed credits) / 109`
+**Routing divisions (zero bonus points).** Receipts display a read-only label (`Exact (Unpruned)`, `Approximate / Pruned`, or `Undisclosed / Legacy`). Zero `bundle/1` runs claim `Exact` yet because it requires structured `bundle/2` disclosure, local weight hashes, and the C8-vs-C1 greedy batch-parity probe.
 
-Open [Scoring comparison](https://receiptbench.dev/scoring-preview) to compare three scores for each run, or read the [nine-run comparison from December 15, 2026](docs/receiptindex-v07-preview-2026-12-15.md).
+Open [Scoring comparison](https://receiptbench.dev/scoring-preview) to compare `v0.7` and `v0.8` side by side, or read the [v0.8 specification](docs/receiptindex-v08-spec.md), the [7-day RFC and nine-run comparison](docs/receiptindex-v08-rfc-2026-12-17.md), and the [earlier v0.6 to v0.7 comparison (December 15, 2026)](docs/receiptindex-v07-preview-2026-12-15.md).
 
-| Version | Calculation | Effect on rank |
-| --- | --- | --- |
-| v0.6 · out of 90 | (80 × full passes + 10 × sum of speed credits) / 109 | Original ranking |
-| Normalized v0.6 · out of 100 | Unrounded v0.6 score × 100/90 | Preserves every rank and tie |
-| v0.7 · out of 100 | Unrounded v0.6 score + 10 × full passes / 109 | Greater weight on accuracy can change close races |
-
-Normalized v0.6 appears only in the comparison. It gives accuracy about 88.89% of the available points and task speed 11.11%. In v0.7 the split is 90% and 10%.
-
-Rank uses the unrounded score. Speed can change the order of runs with similar accuracy. The selected deadline affects only the on-time count. Chat speed, first-token wait, shared throughput and repeat stability remain separate measurements.
-
-The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Filters previews the matching runs. Clear filters keeps the selected hardware. View options controls grouping and the scoring version. Versions 0.7, 0.6, 0.5 and 0.4 preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
+The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Filters previews the matching runs. Clear filters keeps the selected hardware. View options controls grouping and the scoring version. Versions 0.8, 0.7, 0.6, 0.5 and 0.4 preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
 
 Expand a recipe and choose **Copy setup** to copy the reported configuration. **Run locally** opens the receipt's Setup section with the original model, revision, engine and quantization. Start a compatible server first. A **Partial setup** label means the contributor supplied no startup guide. Choose a quick local check or the full benchmark, review the settings, then copy the command or agent prompt. Both stay local. Publishing is a separate action.
 
-The same evidence checks apply across v0.7, v0.6, v0.5 and v0.4. A score requires valid task results and times, all six sets of repeat measurements and matching medians for the four throughput rates and first-token wait. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
+The same core evidence checks apply across v0.8, v0.7, v0.6, v0.5 and v0.4. A score requires valid task results and times, all six sets of repeat measurements and matching medians for the four throughput rates and first-token wait. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
 
-**Earlier scores.** Choose **View options → Scoring version → v0.6 → Apply view** to see the [v0.6 score](https://receiptbench.dev/standard#ranking-v06). Versions 0.6, 0.5 and 0.4 each keep their original 90-point scale. [v0.5](https://receiptbench.dev/standard#ranking-v05) and [v0.4](https://receiptbench.dev/standard#ranking-v04) give hard tasks more weight and include points for throughput, first-token wait and stability. v0.5 uses a square-root curve for throughput and v0.4 uses a logarithmic curve. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
+**Earlier scores.** Choose **View options → Scoring version → v0.7 → Apply view** to see the frozen [v0.7 score](https://receiptbench.dev/standard#ranking-v07) (90 accuracy + 10 task speed out of 100, thinking off only). [v0.6](https://receiptbench.dev/standard#ranking-v06), [v0.5](https://receiptbench.dev/standard#ranking-v05) and [v0.4](https://receiptbench.dev/standard#ranking-v04) each keep their original 90-point scale. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
 
-Long-prompt timings cover only some runs, and the current probe does not grade document understanding. ReceiptIndex v0.7 reports those timings separately. All 100 points come from tool tasks. We chose weights and targets after seeing initial results. Independent validation is still needed.
-
-See the [v0.7 formula and limitations](https://receiptbench.dev/standard#ranking), [scoring code](lib/receipt-index.ts) and [harness credits](https://receiptbench.dev/standard#attribution). Existing links to the [v0.3 presets](https://receiptbench.dev/standard#ranking-v03) retain their original 100-point scoring. Compare scores within the same version and preset.
+See the [v0.8 formula and limitations](https://receiptbench.dev/standard#ranking), [scoring code](lib/receipt-index.ts) and [harness credits](https://receiptbench.dev/standard#attribution). Existing links to the [v0.3 presets](https://receiptbench.dev/standard#ranking-v03) retain their original 100-point scoring. Compare scores within the same version and preset.
 
 ## How a submission is checked
 

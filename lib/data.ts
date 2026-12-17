@@ -6,6 +6,7 @@ import type { Run, Submission } from "./types";
 import archive from "./archive-evidence.json";
 import { readEvidence } from "./evidence";
 import { inferFidelityTier } from "./fidelity";
+import { inferDivision } from "./divisions";
 
 /** Hub base URL. Tests may point it at a local fake, and never in production. */
 const HF = (() => {
@@ -39,20 +40,40 @@ async function getDatasetRuns(): Promise<Run[]> {
       const row = JSON.parse(line);
       if (isRun(row) && !seen.has(row.run_id)) {
         seen.add(row.run_id);
-        // Free text the site never shows is dropped here, so it is not shipped to browsers in the page data either.
-        const { notes: _notes, ...rest } = row as Run & { notes?: string };
+        // Free text and derived client fields are dropped here so they are never shipped raw or spoofed.
+        const {
+          notes,
+          inferred_division: _inferredDivision,
+          division_reason: _divisionReason,
+          disclosure: _disclosure,
+          ...rest
+        } = row as Run & { notes?: string };
         const { cooling: _cooling, ...hardware } = rest.hardware as Run["hardware"] & { cooling?: string };
-        void _notes;
+        void _inferredDivision;
+        void _divisionReason;
+        void _disclosure;
         void _cooling;
+        const isDefault = datasetId() === DEFAULT_DATASET;
         // The original index lacks timing fields. Match validated historical projections
         // by both ID and bundle digest, only after the live listing passes visibility checks.
-        const entry = datasetId() === DEFAULT_DATASET && typeof row.bundle_sha256 === "string"
+        const entry = isDefault && typeof row.bundle_sha256 === "string"
           ? (archive as Record<string, { id: string; data: unknown }>)[row.bundle_sha256] : undefined;
         const evidence = readEvidence(row, entry?.id === row.run_id ? entry.data : row.evidence);
         const { engine, engine_version, stack_hash, spec_decoding, launch_args } = row.software;
         const software = { engine, engine_version, stack_hash, spec_decoding };
         const inferred_fidelity = inferFidelityTier(row.quant, launch_args);
-        rows.push({ ...rest, evidence, hardware, software, inferred_fidelity, example: false, cert_level: effectiveLevel(row) });
+        const division = inferDivision({ ...rest, notes, software: row.software }, isDefault);
+        rows.push({
+          ...rest,
+          evidence,
+          hardware,
+          software,
+          inferred_fidelity,
+          inferred_division: division.division,
+          division_reason: division.reason,
+          example: false,
+          cert_level: effectiveLevel(row),
+        });
       }
     } catch {}
   }

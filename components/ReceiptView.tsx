@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { livePins, outcomes, parseView, publicReceiptPath, query, ref, type View } from "@/lib/board";
 import { highlights, type Peer, type Summary } from "@/lib/highlights";
-import { indexMax, indexMethod, indexPending, maxDeviationPct } from "@/lib/receipt-index";
+import { indexMax, indexMethod, indexPending, isV08Index, isV08Score, maxDeviationPct } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 import { isRanked } from "@/lib/levels";
 import { useActiveView, useViewFragment } from "./ViewNavigation";
@@ -253,12 +253,13 @@ function Measurements({ r }: { r: Run }) {
             )}
           </div>
         ))}
-        <small>Benchmark settings · ReceiptIndex uses thinking off.</small>
+        <small>Benchmark settings · ReceiptIndex v0.8 uses both thinking modes; earlier versions use thinking off.</small>
       </section>
     </>
   );
 }
 function Strip({ s, data }: { s: View; data: Summary }) {
+  const v08Cap = data.index && isV08Score(data.index) && data.index.capApplied ? data.index : null;
   const labels = [
     ["rank", "Overall", "/ " + indexMax(s.indexVersion)],
     ["correct", "Accuracy", "/ 109"],
@@ -278,6 +279,14 @@ function Strip({ s, data }: { s: View; data: Summary }) {
             <dd>
               {data.marks[k] === 0 && <span className="result-best">✓ </span>}
               {value == null ? "—" : value.toFixed(k === "rank" ? 2 : k === "solo" ? 1 : 0)}
+              {k === "rank" && v08Cap && (
+                <span
+                  className="result-cap run-strip-cap"
+                  title={`Capped at 75.00 from ${v08Cap.uncappedTotal.toFixed(2)} (5+ warnings in one mode)`}
+                >
+                  Cap 75
+                </span>
+              )}
             </dd>
           </div>
         );
@@ -325,14 +334,20 @@ export function ReceiptView({
   };
   const { index, metrics, marks, place, tied, rigCount: count } = data;
   const pending = indexPending(s.indexVersion);
+  const v08Index = isV08Index(s.indexVersion);
+  const v08Score = index && isV08Score(index) ? index : null;
   return (
     <div className="receipt-view space-y-4">
       <div className="rb rb-stack">
         <div className="rb-row spread run-context">
           <div className="rb-row">
-            <span className="rb-small">ReceiptIndex v{s.indexVersion} · {s.mode === "think"
-              ? "Overall uses thinking off · Task counts use thinking on"
-              : "Thinking off"}</span>
+            <span className="rb-small">
+              ReceiptIndex v{s.indexVersion} · {v08Index
+                ? `${v08Score ? (v08Score.mode === "dual" ? "Both thinking modes" : "Thinking off only") : "Both thinking modes required"}${v08Score ? ` · ${v08Score.raw.toFixed(2)}/${v08Score.measuredMax} measured` : ""}`
+                : s.mode === "think"
+                  ? "Overall uses thinking off · Task counts use thinking on"
+                  : "Thinking off"}
+            </span>
             <Tags data={data} />
           </div>
           <div className="rb-row">
@@ -371,7 +386,11 @@ export function ReceiptView({
               <div className="rb-row spread">
                 <div>
                   <h2>ReceiptIndex</h2>
-                  <small>v{s.indexVersion}{pending > 0 && " · Provisional"}</small>
+                  <small>
+                    v{s.indexVersion}
+                    {pending > 0 && " · Provisional"}
+                    {v08Score && ` · ${v08Score.measuredMax}/100 measured`}
+                  </small>
                 </div>
                 <strong>
                   {index ? (
@@ -384,14 +403,19 @@ export function ReceiptView({
                   )}
                 </strong>
               </div>
-              {s.mode === "think" && <ScoredTasks index={index} />}
+              {(v08Index || s.mode === "think") && <ScoredTasks index={index} />}
               <Breakdown data={data} />
               <p className="rb-small">
-                {pending > 0 && `${pending} long-prompt points pending for everyone. `}
+                {v08Index
+                  ? "Missing fields are excluded from the denominator, never scored as zero. "
+                  : pending > 0 && `${pending} long-prompt points pending for everyone. `}
                 The time filter changes the task count only. Scores use unrounded values.
               </p>
               <div className="rb-row spread">
-                <Link href={indexMethod(s.indexVersion)} className="rb-link">How scoring works →</Link>
+                <div className="rb-row">
+                  <Link href={indexMethod(s.indexVersion)} className="rb-link">How scoring works →</Link>
+                  {v08Index && <Link href="/scoring-preview" className="rb-link">Compare v0.7 vs v0.8</Link>}
+                </div>
                 <ScoringVersion version={s.indexVersion} onChange={indexVersion => change({ indexVersion })} />
               </div>
             </section>

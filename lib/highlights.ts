@@ -26,6 +26,7 @@ export function peer(r: Run) {
     id: r.run_id,
     model: modelKey(r),
     totals: {
+      "0.8": provisionalIndex(r, "0.8")?.total ?? null,
       "0.7": provisionalIndex(r, "0.7")?.total ?? null,
       "0.6": provisionalIndex(r, "0.6")?.total ?? null,
       "0.5": provisionalIndex(r, "0.5")?.total ?? null,
