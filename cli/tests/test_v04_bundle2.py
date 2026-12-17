@@ -59,7 +59,7 @@ from receiptbench.pins import (
     SUPPORTED_BUNDLE_FORMATS,
 )
 
-from tests.test_bot import FakeApi, FakeDataset, FakeHubModule, rows_of
+from test_bot import FakeApi, FakeDataset, FakeHubModule, rows_of
 
 
 CSV_FIELDS = [
