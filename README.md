@@ -42,32 +42,32 @@ You need [uv](https://docs.astral.sh/uv/), Git and a model server with an OpenAI
 
 ```sh
 # 1. Check the CLI and pinned benchmark commits. Add --json for machine-readable output.
-uvx --from "receiptbench[hub]==0.3.2" receiptbench versions
+uvx --from "receiptbench[hub]==0.4.0" receiptbench versions
 
 # 2. Optional 2–3 minute local smoke test (Tier 1, unranked, never uploads)
-uvx --from "receiptbench[hub]==0.3.2" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.4.0" receiptbench run --quick
 
 # 3. Run a full Certified benchmark (~20-35 min on fast GPUs; longer at ~30 tok/s) and open a submission PR
 # Auto-detects local OpenAI-compatible ports (common ports + active listening TCP ports), served model ID,
 # engine, quant, context window, spec decoding, Docker container, multi-node cluster/cable and revision.
-uvx --from "receiptbench[hub]==0.3.2" receiptbench run --submit
+uvx --from "receiptbench[hub]==0.4.0" receiptbench run --submit
 
 # Or pass explicit flags. Use --tokenizer-repo for GGUF repos without base_model metadata.
 # Without --revision, Certified uses a matching local snapshot when detected, otherwise Hugging Face HEAD.
-uvx --from "receiptbench[hub]==0.3.2" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.4.0" receiptbench run --submit \
   --base-url http://localhost:8000/v1 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
   --cooling "describe your cooling"
 ```
 
-`uvx` downloads the pinned release from PyPI. For an existing pip installation, run `python -m pip install --upgrade "receiptbench[hub]==0.3.2"` in its environment. Use `receiptbench --version` to check the installed CLI. ReceiptIndex scoring is versioned separately on the website.
+`uvx` downloads the pinned release from PyPI. For an existing pip installation, run `python -m pip install --upgrade "receiptbench[hub]==0.4.0"` in its environment. Use `receiptbench --version` to check the installed CLI. ReceiptIndex scoring is versioned separately on the website.
 
-You can also check the same CLI from the Git tag with `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.3.2#subdirectory=cli" receiptbench versions`.
+You can also check the same CLI from the Git tag with `uvx --from "receiptbench[hub] @ git+https://github.com/receiptbench/receiptbench@cli-v0.4.0#subdirectory=cli" receiptbench versions`.
 
 **Certified window and preflight.** With `--submit`, the CLI checks Hugging Face sign-in before benchmarking. It checks `/v1/models`, makes a short streaming request to `/v1/chat/completions`, and checks the tokenizer. For aliases or multiple models, pass the exact ID from `/v1/models` with `--served-model`. Check the revision and context length for that model. The Certified SparkLab run uses a 10-second warmup and a 45-second measurement window for three repeats at C1, C4 and C8. Tool-Eval runs Hard Mode with thinking on and off. Throughput repeat noise must stay at or below 10%.
 
-**Model source.** CLI 0.3.2 checks local model metadata when available and the pinned Hugging Face model card during Certified preflight. If the upstream model is ambiguous, choose a candidate or press Enter for **Unknown**. The signed bundle can include upstream repository IDs and your selection. Review them before publishing.
+**Model source.** CLI 0.4.0 checks local model metadata when available and the pinned Hugging Face model card during Certified preflight. If the upstream model is ambiguous, choose a candidate or press Enter for **Unknown**. The signed bundle can include upstream repository IDs and your selection. Review them before publishing.
 
 Open **Evidence → Model source** on a new receipt. **Verified** means the declared checkpoint has corroborating evidence. **Detected** means the CLI inferred a likely source or you selected it. **Unknown** means evidence is missing or conflicts. These labels cannot prove which weights were in memory and do not affect the score or run certification.
 
@@ -98,7 +98,7 @@ The [leaderboard](https://receiptbench.dev/) defaults to **ReceiptIndex v0.8** o
 | Pillar | Full v0.8 | Live today | What earns credit |
 | --- | ---: | ---: | --- |
 | Quality & safety | 70 | 70 | 35 pts thinking off + 35 pts thinking on (1.0 core, 1.5 hard, fixed denominator 129). Deducts 0.50 per warning per mode (cap -15) and 1.50 per ungraded task (cap -15). Five or more warnings in either mode cap the total at 75. |
-| Smoothness & tail | 12 | 3 | TTFT p50 (2) and repeat spread (1) are live. TTFT p95 C4/C8 (2), ITL chunk p99 C1 (2), ITL chunk p95 C8 (2), and staggered 4x16K max pause (3) are implemented in CLI 0.4.0 (`bundle/2`, pending PyPI release). |
+| Smoothness & tail | 12 | 3 | TTFT p50 (2) and repeat spread (1) are live. TTFT p95 C4/C8 (2), ITL chunk p99 C1 (2), ITL chunk p95 C8 (2), and staggered 4x16K max pause (3) are implemented in CLI 0.4.0 (`bundle/2`). |
 | Speed | 10 | 10 | 2 pts thinking-off task speed (full credit through 2 s, half at 17 s, full passes only), plus 2 pts each for C1 draftable, C1 adversarial, C4, and C8 on fixed logarithmic curves multiplied by raw accuracy (goodput). |
 | Long context | 8 | 0 | Cold 32K prefill (3) and warm 32K replay (3, requiring >=80% cache reuse and parity) stay held out of the shared board until the `bundle/2` cutover gate. Verified context (2) is implemented in CLI 0.4.0 (`bundle/2`). |
 
@@ -106,7 +106,7 @@ The [leaderboard](https://receiptbench.dev/) defaults to **ReceiptIndex v0.8** o
 
 **Routing divisions (zero bonus points).** Receipts display a read-only label (`Exact (Unpruned)`, `Approximate / Pruned`, or `Undisclosed / Legacy`). Zero `bundle/1` runs claim `Exact` yet because it requires structured `bundle/2` disclosure, local weight hashes, and the C8-vs-C1 greedy batch-parity probe.
 
-**`receiptbench-bundle/2` (CLI 0.4.0, pending PyPI publish).** The `bundle/2` format is implemented in `cli/` alongside backend validation and site schema support, while Quickstart stays pinned to `0.3.2` until `CLI 0.4.0` is published on PyPI. It adds a passive SSE smoothness observer, staggered 4x16K mixed prefill+decode probe, 32K replay cache-reuse and greedy parity checks, C8-vs-C1 greedy batch parity, 3-image CC0 vision sanity checks, context-boundary verification, allowlisted `disclosure.json` (with local served weight hashes), all-rank GPU provenance, and explicit error-component counts. All existing `bundle/1` receipts stay valid, and the default shared board remains on the `83/100` baseline until the cutover gate (at least 3 independent submitters and 5 valid `bundle/2` runs spanning Exact and Approximate, with 0 open RFC objections).
+**`receiptbench-bundle/2` (CLI 0.4.0).** The `bundle/2` format is live in CLI `0.4.0` on PyPI alongside backend validation, site schema support, and the Quickstart commands above. It adds a passive SSE smoothness observer, staggered 4x16K mixed prefill+decode probe, 32K replay cache-reuse and greedy parity checks, C8-vs-C1 greedy batch parity, 3-image CC0 vision sanity checks, context-boundary verification, allowlisted `disclosure.json` (with local served weight hashes), all-rank GPU provenance, and explicit error-component counts. All existing `bundle/1` receipts stay valid, and the default shared board remains on the `83/100` baseline until the cutover gate (at least 3 independent submitters and 5 valid `bundle/2` runs spanning Exact and Approximate, with 0 open RFC objections).
 
 Open [Scoring comparison](https://receiptbench.dev/scoring-preview) to compare `v0.7` and `v0.8` side by side, or read the [v0.8 specification](docs/receiptindex-v08-spec.md), the [bundle/2 schema and ingest spec](docs/bundle-v2-schema.md), the [7-day RFC and nine-run comparison](docs/receiptindex-v08-rfc-2026-12-17.md), and the [earlier v0.6 to v0.7 comparison (December 15, 2026)](docs/receiptindex-v07-preview-2026-12-15.md).
 

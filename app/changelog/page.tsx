@@ -10,8 +10,8 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
-    id: "cli-v0-4-0-prep",
-    version: "CLI 0.4.0 (pending PyPI)",
+    id: "cli-v0-4-0",
+    version: "cli-v0.4.0",
     date: "2026-12-17",
     title: "receiptbench-bundle/2 probes, structured disclosure, and ingest readiness",
     scopes: ["cli", "standard", "site"],
@@ -26,7 +26,7 @@ const ENTRIES: ChangelogEntry[] = [
       },
       {
         scope: "site",
-        text: "Added bot ingest, strict row sanitization, bundle/2 receipt badges, and a full 100-point cutover gate indicator on Scoring comparison. Website copy-paste commands remain pinned to CLI 0.3.2 until CLI 0.4.0 is published on PyPI, and the shared leaderboard stays on the 83/100 baseline until 3 independent submitters publish 5 full bundle/2 runs spanning Exact and Approximate.",
+        text: "Added bot ingest, strict row sanitization, bundle/2 receipt badges, and a full 100-point cutover gate indicator on Scoring comparison. Website copy-paste commands and agent prompts now use CLI 0.4.0 from PyPI, while the shared leaderboard stays on the 83/100 baseline until 3 independent submitters publish 5 full bundle/2 runs spanning Exact and Approximate.",
       },
     ],
   },
