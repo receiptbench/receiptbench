@@ -1,7 +1,8 @@
 import { Icon, type IconName } from "@/components/Icon";
+import { resolveDivision, type DivisionInfo } from "@/lib/divisions";
 import { FIDELITY_META } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
-import type { FidelityTier, Level } from "@/lib/types";
+import type { FidelityTier, Level, Run } from "@/lib/types";
 
 const ICON: Record<Level, { name: IconName; filled?: boolean }> = {
   submitted: { name: "upload" },
@@ -40,6 +41,28 @@ export function FidelityBadge({
     <span className={"fidelity-tag fidelity-" + tier} title={title}>
       <span aria-hidden="true">{meta.glyph}</span>
       <span>{meta.label}</span>
+    </span>
+  );
+}
+
+export function DivisionBadge({
+  run,
+  info,
+  compact = false,
+}: {
+  run?: Run;
+  info?: DivisionInfo;
+  compact?: boolean;
+}) {
+  const resolved = info ?? (run ? resolveDivision(run) : null);
+  if (!resolved) return null;
+  const { division, meta, reason } = resolved;
+  return (
+    <span
+      className={"division-tag division-" + division}
+      title={`${meta.label}: ${reason}`}
+    >
+      {compact ? meta.shortLabel : meta.label}
     </span>
   );
 }

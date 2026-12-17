@@ -125,20 +125,22 @@ export default function About() {
           </li>
         </ol>
         <div className="rb-card rb-pad rb-stack">
-          <h2>What ReceiptIndex v0.7 measures</h2>
-          <p><strong>90 points for accuracy</strong> and <strong>10 for task speed</strong> make up the
-            default leaderboard score out of 100. All 109 tool tasks count equally with thinking off.
-            Only fully correct answers earn points.</p>
-          <p>A correct answer in 17 seconds earns full accuracy credit and half its speed credit.
-            The deadline you choose changes the on-time count only. Chat speed and shared throughput
-            appear separately so you can compare them for your workload.</p>
-          <p>Long-prompt timings are separate because they cannot tell us whether a model understood the document.
-            Each tool task runs once per mode. Close results can change on a rerun. This score alone cannot
-            predict which model will complete a complex project.</p>
+          <h2>What ReceiptIndex v0.8 measures</h2>
+          <p><strong>Quality comes first (70 points).</strong> Smoothness &amp; tail latency (12), speed (10),
+            and long context (8) round out the 100-point scale. Both thinking off and thinking on earn 35 points each,
+            with 1.5x weight on hard tasks (fixed denominator 129).</p>
+          <p><strong>Warnings and crashes cost points.</strong> Each safety warning subtracts 0.50 points per mode,
+            each ungraded task subtracts 1.50 points, and 5 or more warnings in either mode cap the total at 75.
+            Read-only division pills (Exact, Approximate, Undisclosed) add zero bonus points.</p>
+          <p><strong>83 of 100 points are measured on current receipts</strong> and scaled to 100.
+            11 tail-latency and verified-context points await CLI 0.4.0, and 6 long-prompt 32K points stay held out
+            until all runs record cache-reuse parity. Missing fields are excluded, never scored as zero.
+            v0.7 stays saved under View options while our 7-day open feedback window runs through December 24, 2026.</p>
           <div className="rb-row">
             <Link className="rb-btn primary" href="/">Open leaderboard</Link>
-            <Link className="rb-link" href="/scoring-preview">Scoring comparison</Link>
-            <Link className="rb-link" href="/standard#ranking">How v0.7 works</Link>
+            <Link className="rb-link" href="/scoring-preview">Compare v0.7 vs v0.8</Link>
+            <Link className="rb-link" href="/standard#ranking">How v0.8 works</Link>
+            <Link className="rb-link" href="/standard#ranking-v07">v0.7 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v06">v0.6 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v05">v0.5 scoring</Link>
             <Link className="rb-link" href="/standard#ranking-v04">v0.4 scoring</Link>

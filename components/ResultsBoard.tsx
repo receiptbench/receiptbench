@@ -432,7 +432,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             {!pool.length
               ? "Review the exclusions or broaden your filters."
               : s.m === "index"
-                ? "ReceiptIndex needs validated task times, repeat measurements and speed results. You can still inspect these runs."
+                ? "ReceiptIndex needs validated task times (both thinking modes for v0.8), repeat measurements and speed results. You can still inspect these runs."
               : s.m === "strict"
                 ? "No recorded prompt has exactly 32,768 tokens."
                 : "These receipts remain available. Missing measurements have no rank."}

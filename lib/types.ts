@@ -1,6 +1,15 @@
 export type Level = "submitted" | "valid" | "verified" | "reference";
 export type FidelityTier = "lossless" | "calibrated" | "lossy";
+export type Division = "exact" | "approximate" | "undisclosed";
 export type StartState = "cold" | "warm";
+
+export type RunDisclosure = {
+  routing_exact?: boolean | null;
+  pruning_flags?: string[];
+  batch_parity_passed?: boolean | null;
+  setup_completeness?: "full" | "partial" | "private" | null;
+  served_weights_verified?: boolean | null;
+};
 
 export const MODEL_SOURCES = {
   repository: "Repository name",
@@ -104,6 +113,9 @@ export type Run = {
   quant: string;
   fidelity_tier?: FidelityTier | null;
   inferred_fidelity?: FidelityTier;
+  inferred_division?: Division;
+  division_reason?: string;
+  disclosure?: RunDisclosure | null;
   context_window?: number | null;
   draft_model_repo?: string | null;
   draft_model_revision?: string | null;

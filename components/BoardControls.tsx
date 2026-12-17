@@ -12,7 +12,7 @@ import {
   type View,
 } from "@/lib/board";
 import { independentChecks } from "@/lib/levels";
-import { CURRENT_INDEX, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion, isTaskIndex, type IndexVersion } from "@/lib/receipt-index";
+import { CURRENT_INDEX, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion, isTaskIndex, isV08Index, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, type IndexVersion } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
 const paths = {
@@ -432,12 +432,20 @@ export function Workload({ s, change }: Controls) {
                     ? "Compare the prompt tokens processed per second on the first request. Higher is faster."
                     : "Compare the wait for output on a long prompt and on a repeat request. Shorter is faster."
                   : s.m === "index" ? (
-                    <>
-                      <strong>{isTaskIndex(s.indexVersion)
-                        ? `Up to ${parts[0].max} points for accuracy and ${parts[1].max} for speed on correct tasks.`
-                        : `Correct tool use and timing earn up to 65 of ${indexMax(s.indexVersion)} points.`}</strong>
-                      {pending > 0 && ` The ${pending} points for long prompts are pending for every run.`}
-                    </>
+                    isV08Index(s.indexVersion) ? (
+                      <>
+                        <strong>70 quality &amp; safety, 12 smoothness, 10 speed, 8 long context.</strong>{" "}
+                        {V08_BUNDLE1_MAX} of 100 points are measured today ({V08_PENDING_LONG_CONTEXT} long-prompt 32K points stay out until every run records cache parity;{" "}
+                        {V08_PENDING_BUNDLE2} await CLI 0.4.0).
+                      </>
+                    ) : (
+                      <>
+                        <strong>{isTaskIndex(s.indexVersion)
+                          ? `Up to ${parts[0].max} points for accuracy and ${parts[1].max} for speed on correct tasks.`
+                          : `Correct tool use and timing earn up to 65 of ${indexMax(s.indexVersion)} points.`}</strong>
+                        {pending > 0 && ` The ${pending} points for long prompts are pending for every run.`}
+                      </>
+                    )
                   ) : "Previous scoring · v0.3 combines tool grades, fidelity, speed and wait time out of 100."}
         </p>
       )}
@@ -494,7 +502,7 @@ export function Workload({ s, change }: Controls) {
               />
             </div>
           )}
-          {kind === "custom" && <small>ReceiptIndex always uses thinking off.</small>}
+          {kind === "custom" && <small>{s.m === "index" && isV08Index(s.indexVersion) ? "ReceiptIndex v0.8 uses both thinking modes." : "ReceiptIndex uses thinking off."}</small>}
         </div>
       )}
     </>

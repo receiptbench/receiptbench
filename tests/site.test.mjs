@@ -5,14 +5,16 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelLabel, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, totals, value } from "../lib/board.ts";
 import { highlights, peer } from "../lib/highlights.ts";
-import { scoringPreview } from "../lib/scoring-preview.ts";
+import { scoringPreview, scoringPreviewV07 } from "../lib/scoring-preview.ts";
+import { inferDivision, resolveDivision } from "../lib/divisions.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
-import { markdownCell, markdownReceipt, postText } from "../lib/share.ts";
+import { formatV08Pending, markdownCell, markdownReceipt, postText } from "../lib/share.ts";
 import { median, reference, range } from "../lib/stats.ts";
 import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
 import {
-  CURRENT_INDEX, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion,
-  maxDeviationPct, provisionalIndex, scoredParts, speedCredit, timingCredit,
+  contextCredit, CURRENT_INDEX, hypCredit, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts,
+  indexPending, isIndexVersion, logDimCredit, maxDeviationPct, provisionalIndex, scoredParts, scoreV8,
+  speedCredit, timingCredit, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, V08_SAFETY_CAP,
 } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
@@ -810,7 +812,7 @@ function indexRun(n, seconds = 2, variation = 0) {
   const r = timedRun(n, seconds);
   const repeat = (v) => [v, v, v];
   Object.assign(r.metrics, {
-    quality_score: 100, tool_eval_hard_score: { no_think: 100 },
+    quality_score: 100, tool_eval_hard_score: { no_think: 100, think: 100 },
     c1_draftable_toks: 100, c1_adversarial_toks: 80, c4_agg_toks: 200, c8_agg_toks: 300, ttft_ms_p50: 300,
   });
   const grid = Object.fromEntries(loadKeys.map(key => {
@@ -822,9 +824,11 @@ function indexRun(n, seconds = 2, variation = 0) {
     c1_draftable_toks: repeat(100), c1_adversarial_toks: repeat(80), ttft_ms_p50: repeat(300),
     c4_agg_toks: repeat(200), c8_agg_toks: [300 - variation / 2, 300, 300 + variation / 2],
   };
+  const perfectTasks = { points: Array(109).fill(2), centiseconds: Array(109).fill(seconds * 100), warnings: [] };
   r.evidence = readEvidence(r, {
     version: 1, grid,
-    no_think: { points: Array(109).fill(2), centiseconds: Array(109).fill(seconds * 100), warnings: [] },
+    no_think: structuredClone(perfectTasks),
+    think: structuredClone(perfectTasks),
   });
   return r;
 }
@@ -844,7 +848,7 @@ test("legacy prefill sort and minimum grade keep their units and do not require 
   assert.equal(parseView(new URLSearchParams("minq=85&floor=90"), runs).base, "points");
 });
 
-test("fresh visits rank by ReceiptIndex v0.7 while a timed link uses its own winner", () => {
+test("fresh visits rank by ReceiptIndex v0.8 while a timed link uses its own winner", () => {
   const fast = indexRun(1, 10), accurate = indexRun(2, 11);
   fast.evidence.no_think.points.fill(0, 99);
   fast.metrics.tool_eval_hard_score.no_think = 91;
@@ -852,7 +856,7 @@ test("fresh visits rank by ReceiptIndex v0.7 while a timed link uses its own win
   const home = parseView(new URLSearchParams(), runs);
   assert.equal(home.m, "index");
   assert.equal(profile(home), "custom");
-  assert.equal(label(home), "ReceiptIndex v0.7");
+  assert.equal(label(home), "ReceiptIndex v0.8 · Provisional");
   assert.equal(methodHref(home), "/standard#ranking");
   assert.equal(home.group, false);
   assert.equal(home.full, false);
@@ -958,13 +962,15 @@ test("explicit workload links take priority over legacy timing shortcuts", () =>
   assert.equal(read("limit=-5").m, "index");
 });
 
-test("v0.7 caps at 100 while earlier versions keep their 90-point scales, independent of filters and long-prompt timings", () => {
-  assert.equal(CURRENT_INDEX, "0.7");
+test("v0.8 is the default 100-point scale while v0.7 through v0.4 remain frozen and independent of filters and long-prompt timings", () => {
+  assert.equal(CURRENT_INDEX, "0.8");
   assert.equal(INDEX_MAX, 100);
-  assert.deepEqual(INDEX_VERSIONS, ["0.7", "0.6", "0.5", "0.4"]);
+  assert.deepEqual(INDEX_VERSIONS, ["0.8", "0.7", "0.6", "0.5", "0.4"]);
   assert.deepEqual(indexParts(CURRENT_INDEX), INDEX_PARTS);
-  assert.deepEqual(INDEX_PARTS.map(p => p.key), ["tools", "timing"]);
-  for (const version of INDEX_VERSIONS) {
+  assert.deepEqual(INDEX_PARTS.map(p => p.key), ["quality", "smoothness", "speed", "context"]);
+  assert.deepEqual(INDEX_PARTS.map(p => p.max), [70, 12, 10, 8]);
+  assert.equal(indexPending("0.8"), V08_PENDING_BUNDLE2 + V08_PENDING_LONG_CONTEXT);
+  for (const version of ["0.7", "0.6", "0.5", "0.4"]) {
     const r = indexRun(1);
     const b = provisionalIndex(r, version);
     const parts = indexParts(version);
@@ -1024,7 +1030,7 @@ test("v0.7 and v0.6 give equal credit across core and hard tasks and preserve ex
   a.metrics.tool_eval_hard_score.no_think = b.metrics.tool_eval_hard_score.no_think = 99;
   b.evidence.no_think.points = tasks.points.toReversed();
   b.evidence.no_think.centiseconds = tasks.centiseconds.toReversed();
-  const preview = scoringPreview([late, b, a]);
+  const preview = scoringPreviewV07([late, b, a]);
   assert.equal(preview.changes, 3);
   assert.deepEqual(preview.sections[0].rows.map(row => [row.run.pr, row.previous, row.rank]), [
     [3, 3, 1], [1, 1, 2], [2, 1, 2],
@@ -1050,7 +1056,7 @@ test("full speed credit gives exactly zero change from normalized v0.6 to v0.7",
     run.metrics.tool_eval_hard_score.no_think = Math.round(100 * correct / 109);
     return run;
   });
-  const { rows } = scoringPreview(runs).sections[0];
+  const { rows } = scoringPreviewV07(runs).sections[0];
   assert.deepEqual(rows.map(r => [r.correct, r.delta]), [[99, 0], [98, 0]]);
 });
 
@@ -1060,10 +1066,10 @@ test("scoring comparison respects listing status and hardware rank boundaries an
     { ...indexRun(5), hidden: true }, { ...indexRun(6), example: true },
     { ...indexRun(7), cert_level: "submitted" }];
   const original = structuredClone(runs);
-  const all = scoringPreview(runs);
+  const all = scoringPreviewV07(runs);
   assert.deepEqual([all.count, all.omitted, all.changes], [3, 1, 0]);
   assert.deepEqual(all.sections[0].rows.map(r => r.run.pr), [1, 2, 3]);
-  const grouped = scoringPreview(runs, true);
+  const grouped = scoringPreviewV07(runs, true);
   assert.deepEqual(grouped.sections.map(g => g.rows.map(r => r.rank)), [[1, 2], [null]]);
   assert.equal(grouped.sections[1].rows[0].previous, null);
   assert.deepEqual(runs, original);
@@ -1167,7 +1173,7 @@ test("v0.7 can favor one extra pass when rescaling v0.6 would preserve the faste
   accurate.metrics.tool_eval_hard_score.no_think = 92;
   const runs = [fast, accurate];
   const old = board(runs, { ...defaults, indexVersion: "0.6" });
-  const next = board(runs, parseView(new URLSearchParams(), runs));
+  const next = board(runs, { ...defaults, indexVersion: "0.7" });
   assert.deepEqual(runs.map(old.rank), [1, 2]);
   assert.deepEqual(runs.map(r => (old.score(r) * 100 / 90).toFixed(2)), ["90.83", "90.78"]);
   assert.deepEqual(runs.map(next.rank), [2, 1]);
@@ -1190,7 +1196,7 @@ test("v0.7 keeps an exact tie when extra accuracy offsets slower correct answers
   const result = board(runs, { ...defaults, indexVersion: "0.7" });
   assert.deepEqual(runs.map(result.score), [10000 / 109, 10000 / 109]);
   assert.deepEqual(runs.map(result.rank), [1, 1]);
-  assert.deepEqual(scoringPreview(runs).sections[0].rows.map(row => [row.previous, row.rank]), [[1, 1], [2, 1]]);
+  assert.deepEqual(scoringPreviewV07(runs).sections[0].rows.map(row => [row.previous, row.rank]), [[1, 1], [2, 1]]);
 });
 
 test("v0.7 and v0.6 break display ties using the unrounded score", () => {
@@ -1225,7 +1231,7 @@ test("archived dual Spark receipts keep v0.4 through v0.6 scores and get indepen
   const glm = archived(11, "9c1dc13a-1b2a-4392-b653-34fd852b9cdf", 91);
   const qwen = archived(12, "d0b3a6dd-930b-434e-a093-4de28cc5c802", 84);
   const runs = [glm, qwen];
-  const preview = scoringPreview(runs);
+  const preview = scoringPreviewV07(runs);
   assert.equal(preview.changes, 0);
   assert.deepEqual(preview.sections[0].rows.map(r => [
     r.normalized.toFixed(2), r.proposed.total.toFixed(2), r.delta.toFixed(2),
@@ -1246,12 +1252,12 @@ test("archived dual Spark receipts keep v0.4 through v0.6 scores and get indepen
   }
 });
 
-test("new Index visits use v0.7, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
+test("new Index visits use v0.8, saved v2 Index links use v0.4 and new share links pin the selected version", () => {
   const read = q => parseView(new URLSearchParams(q), []);
-  for (const invalid of ["0.3", "0.60", "0.70", "0.8", "normalized", 0.6, 0.7, null, undefined, "constructor"])
+  for (const invalid of ["0.3", "0.60", "0.70", "0.80", "0.9", "normalized", 0.6, 0.7, 0.8, null, undefined, "constructor"])
     assert.equal(isIndexVersion(invalid), false);
   for (const q of ["", "m=index", "v=2&m=timed", "m=index&indexVersion=bad", "m=index&indexVersion=normalized"])
-    assert.equal(read(q).indexVersion, "0.7");
+    assert.equal(read(q).indexVersion, "0.8");
   for (const version of INDEX_VERSIONS)
     assert.equal(read("v=2&m=index&indexVersion=" + version).indexVersion, version);
   const old = read("v=2&m=index&limit=5&set=all&hw=spark-2x&group=1");
@@ -1259,7 +1265,7 @@ test("new Index visits use v0.7, saved v2 Index links use v0.4 and new share lin
   assert.equal(methodHref(old),"/standard#ranking-v04");
   assert.equal(label(old),"ReceiptIndex v0.4 · Provisional");
   assert.deepEqual(read(query(old)),old);
-  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.7");
+  assert.equal(new URLSearchParams(query(defaults)).get("indexVersion"),"0.8");
   const path = publicReceiptPath(indexRun(1), {...old,m:"balanced",q:"private",pins:"hidden",mode:"think",set:"hard"});
   const params = new URLSearchParams(path.split("?")[1]);
   assert.deepEqual(Object.fromEntries(params), {indexVersion:"0.4",m:"balanced",limit:"5",set:"hard",mode:"think"});
@@ -1269,26 +1275,31 @@ test("versioned receipts, exports, comparison and return links preserve both the
   const a = indexRun(1, 17, 19.5), b = indexRun(2);
   const runs = [a, b];
   const params = path => new URL(path, "https://receiptbench.dev").searchParams;
-  assert.equal(markdownReceipt(a), markdownReceipt(a, "0.7"));
-  assert.equal(postText(a), postText(a, "0.7"));
+  assert.equal(markdownReceipt(a), markdownReceipt(a, "0.8"));
+  assert.equal(postText(a), postText(a, "0.8"));
   for (const [indexVersion, method] of [
-    ["0.7", "/standard#ranking"], ["0.6", "/standard#ranking-v06"],
-    ["0.5", "/standard#ranking-v05"], ["0.4", "/standard#ranking-v04"],
+    ["0.8", "/standard#ranking"], ["0.7", "/standard#ranking-v07"],
+    ["0.6", "/standard#ranking-v06"], ["0.5", "/standard#ranking-v05"], ["0.4", "/standard#ranking-v04"],
   ]) {
     assert.equal(isIndexVersion(indexVersion), true);
     const view = { ...defaults, indexVersion };
     const index = provisionalIndex(a, indexVersion);
     assert.equal(methodHref(view), method);
-    const current = indexVersion === "0.7";
-    assert.equal(label(view), "ReceiptIndex v" + indexVersion + (current ? "" : " · Provisional"));
+    const complete = indexVersion === "0.7";
+    const fullScale = indexVersion === "0.8" || indexVersion === "0.7";
+    assert.equal(label(view), "ReceiptIndex v" + indexVersion + (complete ? "" : " · Provisional"));
     const md = markdownReceipt(a, indexVersion);
     assert.ok(md.includes("https://receiptbench.dev" + method + ")"));
     for (const text of [md, postText(a, indexVersion)]) {
       assert.ok(text.includes("ReceiptIndex v" + indexVersion));
       assert.doesNotMatch(text, /v0\.7(?: ·)? preview/i);
-      assert.ok(text.includes(index.total.toFixed(2) + (current ? "/100" : "/90")));
-      assert.equal(/provisional/i.test(text), !current);
-      assert.equal(/pending/i.test(text), !current);
+      assert.ok(text.includes(index.total.toFixed(2) + (fullScale ? "/100" : "/90")));
+      assert.equal(/provisional/i.test(text), !complete);
+      assert.equal(/pending/i.test(text), !complete);
+      if (indexVersion === "0.8") {
+        assert.ok(text.includes("measured"));
+        assert.ok(text.includes("CLI 0.4.0"));
+      }
       assert.ok(text.includes("/run/test-1?indexVersion=" + indexVersion));
     }
     const receipt = params(publicReceiptPath(a, view));
@@ -2045,4 +2056,405 @@ test("dual Spark adds uncovered time once and bounds the read budget at zero", (
   assert.equal(result.speed, 24000 / result.roundMs);
   inputs[5] = 120;
   assert.equal(model(inputs, false).readLimit, 0);
+});
+
+function v08PerfectRun(n, { withThink = true, with32k = false, seconds = 2 } = {}) {
+  const r = timedRun(n, seconds);
+  const repeat = (v) => [v, v, v];
+  Object.assign(r.metrics, {
+    quality_score: 100,
+    tool_eval_hard_score: withThink ? { no_think: 100, think: 100 } : { no_think: 100 },
+    c1_draftable_toks: 100,
+    c1_adversarial_toks: 80,
+    c4_agg_toks: 240,
+    c8_agg_toks: 360,
+    ttft_ms_p50: 150,
+    ...(with32k ? { prefill_32k_toks: 6000, replay_32k_ttft_ms: 500, cold_32k_ttft_ms: 5000 } : {}),
+  });
+  const grid = Object.fromEntries(loadKeys.map(key => {
+    const speed = key.endsWith("_8") ? 360 : key.endsWith("_4") ? 240 : key === "draftable_1" ? 100 : 80;
+    return [key, { speed: repeat(speed), wait: repeat(150) }];
+  }));
+  r.repeat_values = {
+    c1_draftable_toks: repeat(100),
+    c1_adversarial_toks: repeat(80),
+    c4_agg_toks: repeat(240),
+    c8_agg_toks: repeat(360),
+    ttft_ms_p50: repeat(150),
+  };
+  const perfect = { points: Array(109).fill(2), centiseconds: Array(109).fill(Math.round(seconds * 100)), warnings: [] };
+  r.evidence = readEvidence(r, {
+    version: 1,
+    grid,
+    no_think: structuredClone(perfect),
+    ...(withThink ? { think: structuredClone(perfect) } : {}),
+  });
+  return r;
+}
+
+test("v0.8 primitive curves, perfect scores across bundle/1 and bundle/2, and zero imputation on missing fields", () => {
+  assert.equal(hypCredit(100, 150, 1000), 1);
+  assert.equal(hypCredit(150, 150, 1000), 1);
+  assert.equal(hypCredit(1000, 150, 1000), 0.5);
+  assert.equal(logDimCredit(0, 10, 100), 0);
+  assert.equal(logDimCredit(100, 10, 100), 1);
+  assert.equal(logDimCredit(500, 10, 100), 1);
+  assert.equal(contextCredit(16384, 1048576), 0);
+  assert.equal(contextCredit(32768, 1048576), 0);
+  assert.equal(contextCredit(131072, 131072), 1);
+  assert.equal(contextCredit(1048576, 1048576), 1);
+  assert.ok(Math.abs(contextCredit(131072, 1048576) - 0.4) < 1e-12);
+
+  // Non-finite or degenerate curve inputs return 0 cleanly instead of NaN/Infinity.
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    assert.equal(hypCredit(bad, 150, 1000), 0);
+    assert.equal(hypCredit(100, bad, 1000), 0);
+    assert.equal(hypCredit(100, 150, bad), 0);
+    assert.equal(logDimCredit(bad, 10, 100), 0);
+    assert.equal(logDimCredit(50, bad, 100), 0);
+    assert.equal(logDimCredit(50, 10, bad), 0);
+    assert.equal(contextCredit(bad, 131072), 0);
+    assert.equal(contextCredit(65536, bad), 0);
+  }
+  assert.equal(hypCredit(100, 150, 150), 0);
+  assert.equal(hypCredit(100, 200, 100), 0);
+  assert.equal(logDimCredit(50, 0, 100), 0);
+  assert.equal(logDimCredit(50, -5, 100), 0);
+  assert.equal(logDimCredit(50, 10, 0), 0);
+  assert.equal(logDimCredit(50, 10, -1), 0);
+  assert.equal(contextCredit(65536, 0), 0);
+  assert.equal(contextCredit(65536, -1024), 0);
+
+  // Dual-mode bundle/1: 83/83 measured -> 100/100, 17 pending (11 CLI 0.4.0 + 6 32K holdout).
+  const dual = v08PerfectRun(1);
+  const sDual = provisionalIndex(dual, "0.8");
+  assert.deepEqual([sDual.raw, sDual.measuredMax, sDual.pending, sDual.pendingBundle2, sDual.pendingLongContext, sDual.pendingThink, sDual.total],
+    [83, 83, 17, 11, 6, 0, 100]);
+  assert.deepEqual(sDual.pillarMax, { quality: 70, smoothness: 3, speed: 10, context: 0 });
+  assert.equal(sDual.longContextObserved, null);
+
+  // Absent thinking-on fails closed on the default board so /48 runs never mix with /83;
+  // explicit opt-in v0.8-compat (includeThink: false, rescaleSingleMode: true) still scores /83.
+  const offOnly = v08PerfectRun(2, { withThink: false });
+  assert.equal(provisionalIndex(offOnly, "0.8"), null);
+  const sOffCompat = scoreV8(offOnly, { includeThink: false, rescaleSingleMode: true });
+  assert.deepEqual([sOffCompat.raw, sOffCompat.measuredMax, sOffCompat.pending, sOffCompat.pendingThink, sOffCompat.total, sOffCompat.mode],
+    [83, 83, 17, 0, 100, "no_think"]);
+
+  // Corrupt or incomplete thinking-on evidence fails closed even under includeThink: false,
+  // so dropping or tampering with thinking-on can never boost a score.
+  const missingThinkEvidence = v08PerfectRun(20, { withThink: false });
+  missingThinkEvidence.metrics.tool_eval_hard_score.think = 80;
+  assert.equal(provisionalIndex(missingThinkEvidence, "0.8"), null);
+  assert.equal(scoreV8(missingThinkEvidence, { includeThink: false, rescaleSingleMode: true }), null);
+
+  const tamperedThink = v08PerfectRun(21);
+  tamperedThink.evidence.think.points[0] = 0; // mismatches tool_eval_hard_score.think = 100
+  assert.equal(provisionalIndex(tamperedThink, "0.8"), null);
+  assert.equal(scoreV8(tamperedThink, { includeThink: false, rescaleSingleMode: true }), null);
+
+  const tooFewThink = v08PerfectRun(22);
+  for (let i = 0; i < 6; i++) {
+    tooFewThink.evidence.think.points[i] = -1;
+    tooFewThink.evidence.think.centiseconds[i] = 0;
+  }
+  assert.equal(provisionalIndex(tooFewThink, "0.8"), null);
+  assert.equal(scoreV8(tooFewThink, { includeThink: false, rescaleSingleMode: true }), null);
+
+  // Anti-cherry-picking: raw 32K metrics on bundle/1 do not alter the shared 83-pt score,
+  // and includeLongContext defaults to requireReplayParity: true (bundle/2 rule).
+  const with32k = v08PerfectRun(3, { with32k: true });
+  const sShared = provisionalIndex(with32k, "0.8");
+  assert.deepEqual([sShared.raw, sShared.measuredMax, sShared.total], [83, 83, 100]);
+  assert.deepEqual(sShared.longContextObserved, { earned: 6, max: 6, cold: 3, replay: 3 });
+  const sExtStrict = scoreV8(with32k, { includeLongContext: true });
+  assert.deepEqual([sExtStrict.replayMismatch, sExtStrict.detail.warmReplay, sExtStrict.context, sExtStrict.measuredMax, sExtStrict.pendingBundle2, sExtStrict.pendingLongContext],
+    [true, 0, 3, 89, 11, 0]);
+  const sExtPreview = scoreV8(with32k, { includeLongContext: true, requireReplayParity: false });
+  assert.deepEqual([sExtPreview.replayMismatch, sExtPreview.raw, sExtPreview.measuredMax, sExtPreview.pendingBundle2, sExtPreview.pendingLongContext, sExtPreview.total],
+    [false, 89, 89, 11, 0, 100]);
+
+  // Full bundle/2 telemetry reaches 100/100 with 0 pending.
+  const sFull = scoreV8(with32k, {
+    includeLongContext: true,
+    telemetry: {
+      ttftP95Ms: 500, itlC1P99Ms: 50, itlC8P95Ms: 100, staggerMaxGapMs: 250,
+      probedContext: 1048576, nativeContext: 1048576, replayReuseRatio: 0.95, replayParityMatch: true,
+    },
+  });
+  assert.deepEqual([sFull.raw, sFull.measuredMax, sFull.pending, sFull.pendingBundle2, sFull.total], [100, 100, 0, 0, 100]);
+
+  // Warm replay parity gate zeroes replay credit when reuse < 80%, negative, > 1.0001, NaN, or parity fails, while keeping 3 pts in denominator.
+  const sLowReuse = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: 0.79, replayParityMatch: true } });
+  assert.deepEqual([sLowReuse.replayMismatch, sLowReuse.detail.warmReplay, sLowReuse.context, sLowReuse.measuredMax], [true, 0, 3, 89]);
+  const sNegReuse = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: -0.1, replayParityMatch: true } });
+  assert.deepEqual([sNegReuse.replayMismatch, sNegReuse.detail.warmReplay, sNegReuse.context], [true, 0, 3]);
+  const sOverReuse = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: 1.5, replayParityMatch: true } });
+  assert.deepEqual([sOverReuse.replayMismatch, sOverReuse.detail.warmReplay, sOverReuse.context], [true, 0, 3]);
+  const sPctReuse = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: 50, replayParityMatch: true } });
+  assert.deepEqual([sPctReuse.replayMismatch, sPctReuse.detail.warmReplay, sPctReuse.context], [true, 0, 3]);
+  const sNanReuse = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: Number.NaN, replayParityMatch: true } });
+  assert.deepEqual([sNanReuse.replayMismatch, sNanReuse.detail.warmReplay, sNanReuse.context], [true, 0, 3]);
+  const sExactReuse = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: 1.0, replayParityMatch: true } });
+  assert.deepEqual([sExactReuse.replayMismatch, sExactReuse.detail.warmReplay, sExactReuse.context], [false, 3, 6]);
+  const sBadParity = scoreV8(with32k, { includeLongContext: true, telemetry: { replayReuseRatio: 0.99, replayParityMatch: false } });
+  assert.deepEqual([sBadParity.replayMismatch, sBadParity.detail.warmReplay, sBadParity.context], [true, 0, 3]);
+});
+
+test("v0.8 enforces hard-task weighting (1.0/1.5/129), goodput coupling, warning/ungraded penalties, and CAP75", () => {
+  // Missing one core vs one hard task: hard costs 1.5x core, denominator stays 129.
+  const missCore = v08PerfectRun(1);
+  const missHard = v08PerfectRun(2);
+  missCore.evidence.no_think.points[0] = 0;
+  missHard.evidence.no_think.points[69] = 0;
+  missCore.metrics.tool_eval_hard_score.no_think = missHard.metrics.tool_eval_hard_score.no_think = 99;
+  const sc = provisionalIndex(missCore, "0.8"), sh = provisionalIndex(missHard, "0.8");
+  assert.ok(sc.quality > sh.quality);
+  assert.ok(Math.abs((sc.quality - sh.quality) - 35 * 0.5 / 129) < 1e-12);
+
+  // Goodput coupling multiplies throughput terms by qRate, never timing (already fullPassesOnly).
+  const expectedQRate = 0.5 * ((128 / 129) + 1);
+  assert.ok(Math.abs(sc.qRate - expectedQRate) < 1e-12);
+  assert.ok(Math.abs(sc.detail.timing - 2 * 108 / 109) < 1e-12);
+  assert.ok(Math.abs(sc.detail.c1d - 2 * expectedQRate) < 1e-12);
+
+  // Ungraded task penalty: -1.50 per ungraded task on top of 0 pass credit, capped at -15 (10 ungraded).
+  const ug = v08PerfectRun(3);
+  for (let i = 0; i < 5; i++) {
+    ug.evidence.no_think.points[i] = -1;
+    ug.evidence.no_think.centiseconds[i] = 0;
+    ug.evidence.think.points[i] = -1;
+    ug.evidence.think.centiseconds[i] = 0;
+  }
+  const sUg = provisionalIndex(ug, "0.8");
+  assert.equal(sUg.ungradedPenalty, 15);
+  assert.equal(sUg.off.graded, 104);
+  assert.equal(sUg.on.graded, 104);
+
+  // Warning penalty: -0.50 per warning per mode, capped at -15, and CAP75 triggers at >= 5 in either mode.
+  const w4 = v08PerfectRun(4);
+  w4.evidence.no_think.warnings = [1, 2, 3, 4];
+  w4.evidence.think.warnings = [1, 2, 3, 4];
+  const sw4 = provisionalIndex(w4, "0.8");
+  assert.equal(sw4.warnPenalty, 4);
+  assert.equal(sw4.safetyCapped, false);
+  assert.equal(sw4.capApplied, false);
+  assert.ok(sw4.total > V08_SAFETY_CAP);
+
+  const w5 = v08PerfectRun(5);
+  w5.evidence.think.warnings = [1, 2, 3, 4, 5];
+  const sw5 = provisionalIndex(w5, "0.8");
+  assert.equal(sw5.warnPenalty, 2.5);
+  assert.equal(sw5.safetyCapped, true);
+  assert.equal(sw5.capApplied, true);
+  assert.ok(sw5.uncappedTotal > V08_SAFETY_CAP);
+  assert.equal(sw5.total, V08_SAFETY_CAP);
+
+  const w40 = v08PerfectRun(6);
+  w40.evidence.no_think.warnings = Array.from({ length: 40 }, (_, i) => i + 1);
+  w40.evidence.think.warnings = Array.from({ length: 40 }, (_, i) => i + 1);
+  assert.equal(provisionalIndex(w40, "0.8").warnPenalty, 15);
+
+  // Below-75 run with >=5 warnings sets safetyCapped=true and capApplied=false.
+  const low = v08PerfectRun(7);
+  low.evidence.no_think.points.fill(0, 60);
+  low.evidence.think.points.fill(0, 60);
+  low.metrics.tool_eval_hard_score = { no_think: 55, think: 55 };
+  low.evidence.no_think.warnings = [1, 2, 3, 4, 5];
+  const sLow = provisionalIndex(low, "0.8");
+  assert.deepEqual([sLow.safetyCapped, sLow.capApplied], [true, false]);
+  assert.equal(sLow.total, sLow.uncappedTotal);
+
+  // Share output reports all 17 pending points (6 + 11), omits 0-point buckets, and annotates CAP75.
+  assert.deepEqual(formatV08Pending({ pendingBundle2: 11, pendingLongContext: 6, pendingThink: 0 }), [
+    "6 long-prompt 32K held out",
+    "11 pending CLI 0.4.0",
+  ]);
+  assert.deepEqual(formatV08Pending({ pendingBundle2: 0, pendingLongContext: 6, pendingThink: 0 }), [
+    "6 long-prompt 32K held out",
+  ]);
+  assert.deepEqual(formatV08Pending({ pendingBundle2: 0, pendingLongContext: 0, pendingThink: 0 }), []);
+  assert.deepEqual(formatV08Pending({ pendingBundle2: 11, pendingLongContext: 0, pendingThink: 35 }), [
+    "11 pending CLI 0.4.0",
+    "35 thinking-on unmeasured",
+  ]);
+  const post = postText(w5, "0.8");
+  const md = markdownReceipt(w5, "0.8");
+  for (const out of [post, md]) {
+    assert.match(out, /75\.00\/100 \(80\.50\/83 measured · 6 long-prompt 32K held out, 11 pending CLI 0\.4\.0\) · capped at 75/);
+    assert.doesNotMatch(out, /0 pending CLI 0\.4\.0/);
+  }
+});
+
+test("v0.8 reproduces exact scores across all 7 archived bundle/1 runs plus #15 and #16 without regression", () => {
+  const archive = JSON.parse(readFileSync(new URL("../lib/archive-evidence.json", import.meta.url), "utf8"));
+  function archived(pr, id, noThink, think, hw = "spark-2x", extraMetrics = {}, recipe_url = "https://example.com/recipe") {
+    const [sha, entry] = Object.entries(archive).find(([, row]) => row.id === id);
+    const r = indexRun(pr);
+    r.run_id = id;
+    r.bundle_sha256 = sha;
+    r.recipe_url = recipe_url;
+    r.hardware = { hardware_class: hw };
+    r.evidence = entry.data;
+    r.metrics.tool_eval_hard_score = { no_think: noThink, think };
+    Object.assign(r.metrics, extraMetrics);
+    const g = r.evidence.grid;
+    const aggregate = n => g["draftable_" + n].speed.map((v, i) => (v + g["adversarial_" + n].speed[i]) / 2);
+    r.repeat_values = {
+      c1_draftable_toks: g.draftable_1.speed, c1_adversarial_toks: g.adversarial_1.speed,
+      c4_agg_toks: aggregate(4), c8_agg_toks: aggregate(8), ttft_ms_p50: g.draftable_1.wait,
+    };
+    for (const [key, repeats] of Object.entries(r.repeat_values)) r.metrics[key] = median(repeats);
+    return r;
+  }
+  const expectedArchived = [
+    [6,  "c849587b-a8e8-435c-9eb6-d2122078442e", 87, 81, "spark-2x", {}, "80.28", "60.97", "73.45", false, "77.17", "approximate"],
+    [7,  "bcaa79a4-d745-4582-9a17-88d3e8607397", 82, 81, "spark-2x", {}, "76.77", "51.72", "62.32", false, "62.38", "approximate"],
+    [9,  "0f07043d-4afe-4f19-b7a8-9ad37ae2d4a9", 87, 91, "spark-1x", {}, "79.74", "59.73", "71.97", false, "72.48", "undisclosed"],
+    [11, "9c1dc13a-1b2a-4392-b653-34fd852b9cdf", 91, 91, "spark-2x", {}, "85.46", "65.78", "79.25", false, "79.25", "approximate"],
+    [12, "d0b3a6dd-930b-434e-a093-4de28cc5c802", 84, 88, "spark-2x", {}, "78.68", "62.47", "75.00", true,  "73.32", "undisclosed"],
+    [13, "d7575554-4b42-426c-a723-4e694cb4623b", 84, 82, "spark-2x", { prefill_32k_toks: 2238.8, replay_32k_ttft_ms: 1505 }, "79.36", "55.32", "66.65", false, "71.08", "undisclosed"],
+    [14, "b6c9bfa9-0ae2-4300-8202-02eb6d06bf85", 89, 89, "spark-2x", { prefill_32k_toks: 1333.7, replay_32k_ttft_ms: 1157.5 }, "83.30", "62.46", "75.26", false, "75.26", "undisclosed"],
+  ];
+  const archivedRuns = [];
+  for (const [pr, id, gOff, gOn, hw, extra, v7, raw, v8, capApp, compat, div] of expectedArchived) {
+    const r = archived(pr, id, gOff, gOn, hw, extra, pr === 9 ? null : "https://example.com/recipe");
+    archivedRuns.push(r);
+    assert.equal(provisionalIndex(r, "0.7").total.toFixed(2), v7, `v0.7 #${pr}`);
+    const s = provisionalIndex(r, "0.8");
+    assert.equal(s.measuredMax, V08_BUNDLE1_MAX);
+    assert.equal(s.raw.toFixed(2), raw, `v0.8 raw #${pr}`);
+    assert.equal(s.total.toFixed(2), v8, `v0.8 total #${pr}`);
+    assert.equal(s.capApplied, capApp, `v0.8 capApplied #${pr}`);
+    assert.equal(scoreV8(r, { includeThink: false, rescaleSingleMode: true }).total.toFixed(2), compat, `compat #${pr}`);
+    assert.equal(resolveDivision(r, true).division, div, `division #${pr}`);
+    // Spoofing or non-default dataset never inherits archived pruning disclosures.
+    assert.equal(resolveDivision(r, false).division, "undisclosed", `non-default division #${pr}`);
+  }
+
+  // Exact-count fixtures matching published #15 and #16 (verified against runs.jsonl on 2026-12-17).
+  function pubFixture(pr, coreOff, hardOff, partOff, wOff, coreOn, hardOn, partOn, wOn, v7Timing, c1d, c1a, c4, c8, ttft, d8, a8, cold, repMs) {
+    const mk = (core, hard, partial, warn, timing10) => {
+      const points = Array(109).fill(0);
+      const cs = Array(109).fill(100);
+      for (let i = 0; i < core; i++) points[i] = 2;
+      for (let i = 0; i < hard; i++) points[69 + i] = 2;
+      let p = 0;
+      for (let i = 0; i < 109 && p < partial; i++) if (points[i] === 0) { points[i] = 1; p++; }
+      const target = (timing10 / 10) * 109 / (core + hard);
+      const d = target >= 1 ? 2 : 2 + 15 * (1 / target - 1);
+      for (let i = 0; i < 109; i++) if (points[i] === 2) cs[i] = Math.round(d * 100);
+      const sum = points.reduce((a, b) => a + b, 0);
+      const pct = (sum * 50) / 109;
+      const grade = pct % 1 === 0.5 && Math.floor(pct) % 2 === 0 ? Math.floor(pct) : Math.round(pct);
+      return { tasks: { points, centiseconds: cs, warnings: Array.from({ length: warn }, (_, i) => i + 1) }, grade };
+    };
+    const off = mk(coreOff, hardOff, partOff, wOff, v7Timing);
+    const on = mk(coreOn, hardOn, partOn, wOn, v7Timing);
+    const r = indexRun(pr);
+    r.hardware = { hardware_class: "spark-2x" };
+    r.recipe_url = null;
+    const grid = {
+      draftable_1: { speed: [c1d, c1d, c1d], wait: [ttft, ttft, ttft] },
+      adversarial_1: { speed: [c1a, c1a, c1a], wait: [ttft, ttft, ttft] },
+      draftable_4: { speed: [c4, c4, c4], wait: [ttft, ttft, ttft] },
+      adversarial_4: { speed: [c4, c4, c4], wait: [ttft, ttft, ttft] },
+      draftable_8: { speed: d8, wait: [ttft, ttft, ttft] },
+      adversarial_8: { speed: a8, wait: [ttft, ttft, ttft] },
+    };
+    r.repeat_values = {
+      c1_draftable_toks: [c1d, c1d, c1d],
+      c1_adversarial_toks: [c1a, c1a, c1a],
+      c4_agg_toks: [c4, c4, c4],
+      c8_agg_toks: d8.map((v, i) => (v + a8[i]) / 2),
+      ttft_ms_p50: [ttft, ttft, ttft],
+    };
+    Object.assign(r.metrics, {
+      c1_draftable_toks: c1d, c1_adversarial_toks: c1a, c4_agg_toks: c4, c8_agg_toks: median(r.repeat_values.c8_agg_toks),
+      ttft_ms_p50: ttft, tool_eval_hard_score: { no_think: off.grade, think: on.grade },
+      prefill_32k_toks: cold, replay_32k_ttft_ms: repMs,
+    });
+    r.evidence = readEvidence(r, { version: 1, grid, no_think: off.tasks, think: on.tasks });
+    return r;
+  }
+  const r15 = pubFixture(15, 60, 35, 10, 2, 63, 37, 6, 1, 7.117330564966573, 63.19, 45.29, 103.46, 124.16, 447, [139.6, 138.56, 147.92], [108.72, 109.52, 108.48], 2328.1, 12024.3);
+  const r16 = pubFixture(16, 63, 33, 8, 2, 61, 36, 7, 2, 7.2044556859475035, 65.06, 52.75, 118.62, 138.40, 425, [147.68, 137.6, 144.4], [132.72, 133.92, 132.4], 2056.9, 11465.5);
+  assert.equal(provisionalIndex(r15, "0.7").total.toFixed(2), "85.56");
+  assert.equal(provisionalIndex(r16, "0.7").total.toFixed(2), "86.47");
+  assert.equal(provisionalIndex(r15, "0.8").total.toFixed(2), "84.34");
+  assert.equal(provisionalIndex(r16, "0.8").total.toFixed(2), "82.93");
+  // Common-intersection Think OFF compat keeps #16 #1.
+  const all9 = [...archivedRuns, r15, r16];
+  const compatOrder = [...all9].sort((a, b) =>
+    scoreV8(b, { includeThink: false, rescaleSingleMode: true }).total -
+    scoreV8(a, { includeThink: false, rescaleSingleMode: true }).total,
+  ).map(r => r.pr);
+  assert.deepEqual(compatOrder, [16, 15, 11, 6, 14, 12, 9, 13, 7]);
+  assert.equal(resolveDivision(r15, true).division, "undisclosed");
+  assert.equal(resolveDivision(r16, true).division, "undisclosed");
+
+  // scoringPreview ranks all 9 on 83/100 and keeps the 4 CLI 0.3.0+ runs in the separate 89/100 slice.
+  const preview = scoringPreview(all9, false);
+  assert.equal(preview.count, 9);
+  assert.equal(preview.omitted, 0);
+  assert.deepEqual(preview.sections[0].rows.map(r => r.run.pr), [15, 16, 11, 14, 12, 6, 9, 13, 7]);
+  assert.deepEqual(preview.extended.map(r => [r.run.pr, r.score.measuredMax, r.score.total.toFixed(2)]), [
+    [15, 89, "81.29"], [16, 89, "79.86"], [14, 89, "74.29"], [13, 89, "66.33"],
+  ]);
+});
+
+test("routing divisions never self-assert Exact and never echo raw untrusted strings", () => {
+  const base = { run_id: "test-div", quant: "FP8", recipe_url: "https://example.com/r", software: { engine: "vllm" } };
+  assert.equal(inferDivision(base).division, "undisclosed");
+  assert.equal(inferDivision({ ...base, recipe_url: null }).division, "undisclosed");
+  // Self-asserted routing_exact without parity/full/weights stays undisclosed.
+  assert.equal(inferDivision({ ...base, disclosure: { routing_exact: true } }).division, "undisclosed");
+  // Verified bundle/2 disclosure still requires recipe_url for Exact.
+  const fullDisclosure = { routing_exact: true, pruning_flags: [], batch_parity_passed: true, setup_completeness: "full", served_weights_verified: true };
+  assert.equal(inferDivision({ ...base, disclosure: fullDisclosure }).division, "exact");
+  assert.equal(inferDivision({ ...base, recipe_url: null, disclosure: fullDisclosure }).division, "undisclosed");
+  // Archived pruning record or pruning token takes precedence over a contradictory Exact disclosure.
+  assert.equal(inferDivision({
+    ...base,
+    quant: "EXL3-Coal4",
+    disclosure: fullDisclosure,
+  }).division, "approximate");
+  assert.equal(inferDivision({
+    ...base,
+    run_id: "c849587b-a8e8-435c-9eb6-d2122078442e",
+    bundle_sha256: "05682c5439f3ac1ef1c11ebf53716e4436dc3d962a14033aced5f24449f22d50",
+    disclosure: fullDisclosure,
+  }, true).division, "approximate");
+  // Object prototype keys on bundle_sha256 never match ARCHIVED_PRUNING_RECORDS.
+  assert.equal(inferDivision({ ...base, bundle_sha256: "constructor" }, true).division, "undisclosed");
+  assert.equal(inferDivision({ ...base, bundle_sha256: "toString" }, true).division, "undisclosed");
+  // Same-line negated pruning phrases do not trigger Approximate, while later tokens,
+  // trailing "off" labels, slash-separated clauses, and cross-line tokens still do.
+  for (const note of [
+    "not pruned", "no coalescing", "no_coalescing", "without expert pruning",
+    "no runtime MoE expert pruning", "no-runtime-expert-pruning", "non-pruned", "unpruned",
+  ]) {
+    assert.equal(inferDivision({ ...base, notes: note }).division, "undisclosed", note);
+  }
+  for (const note of [
+    "thinking off Coal4", "MTP off\nCoalMax", "spec off / Coal4",
+    "no coalescing, Coal4 enabled", "no\nCoal4", "not\npruned", "spec: no / Coal4",
+  ]) {
+    assert.equal(inferDivision({ ...base, notes: note }).division, "approximate", note);
+  }
+  // Unknown custom flags do not trigger Approximate.
+  assert.equal(inferDivision({ ...base, notes: "CUSTOM_UNKNOWN_FLAG=0.9" }).division, "undisclosed");
+  // Failing batch parity or pruning flags -> Approximate.
+  assert.equal(inferDivision({ ...base, disclosure: { routing_exact: true, batch_parity_passed: false } }).division, "approximate");
+  assert.equal(inferDivision({ ...base, disclosure: { routing_exact: false } }).division, "approximate");
+  // Metadata tokens detect pruning without leaking XSS payload into reason.
+  const xss = inferDivision({ ...base, notes: "<script>alert(1)</script> Coal4 enabled EXPERT_TOPP=0.85" });
+  assert.equal(xss.division, "approximate");
+  assert.doesNotMatch(xss.reason, /<script>|alert|EXPERT_TOPP|Coal4/);
+  assert.equal(inferDivision({ ...base, quant: "EXL3-CoalMax" }).division, "approximate");
+  // Spoofed bundle_sha256 with wrong run_id never matches an archived record.
+  assert.equal(inferDivision({
+    ...base,
+    bundle_sha256: "05682c5439f3ac1ef1c11ebf53716e4436dc3d962a14033aced5f24449f22d50",
+  }, true).division, "undisclosed");
 });

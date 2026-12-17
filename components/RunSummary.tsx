@@ -1,5 +1,5 @@
 import type { Summary } from "@/lib/highlights";
-import { isTaskIndex, scoredParts } from "@/lib/receipt-index";
+import { isTaskIndex, isV08Score, scoredParts } from "@/lib/receipt-index";
 import { Pop, Select, type Controls } from "./BoardControls";
 
 export function Limit({ s, change }: Controls) {
@@ -50,20 +50,93 @@ export function Tags({ data, summary = false }: { data: Summary; summary?: boole
   );
 }
 export function ScoredTasks({ index }: { index: Summary["index"] }) {
-  return index && <p className="rb-small">Scored with thinking off · {index.corePasses + index.hardPasses} of 109 correct</p>;
+  if (!index) return null;
+  if (isV08Score(index)) {
+    return (
+      <p className="rb-small">
+        {index.on
+          ? `Scored with both thinking modes · ${index.off.passes}/109 off, ${index.on.passes}/109 on`
+          : `Scored with thinking off only (35/70 quality measured) · ${index.off.passes}/109 off`}
+      </p>
+    );
+  }
+  return <p className="rb-small">Scored with thinking off · {index.corePasses + index.hardPasses} of 109 correct</p>;
 }
 
 export function Breakdown({ data }: { data: Summary }) {
   const index = data.index;
   if (!index)
-    return <p>Scoring needs validated task times and repeated speed results for 1, 4 and 8 streams.</p>;
+    return <p>Scoring needs validated task times (both thinking modes for v0.8) and repeated speed results for 1, 4 and 8 streams.</p>;
+  if (isV08Score(index)) {
+    const parts = scoredParts(index);
+    const totalWarnings = index.off.warnings + (index.on?.warnings ?? 0);
+    const ungradedTotal = index.off.ungraded + (index.on?.ungraded ?? 0);
+    return (
+      <>
+        <dl className="score-lines" data-version={index.version}>
+          {parts.map((part) => {
+            const measured = "measuredMax" in part ? part.measuredMax : part.max;
+            const pending = part.max - measured;
+            const pct = measured > 0 ? Math.max(0, Math.min(100, (part.value / measured) * 100)) : 0;
+            return (
+              <div key={part.key} data-key={part.key} data-pending={measured === 0 || undefined}>
+                <dt>
+                  {part.label}
+                  {pending > 0 && <small className="score-pending"> · {pending} pending</small>}
+                </dt>
+                <dd>
+                  <span className="result-bar" aria-hidden="true">
+                    <i style={{ width: pct + "%" }} />
+                  </span>
+                  <b>
+                    {measured > 0 ? (
+                      <>
+                        {part.value.toFixed(2)} <small>/ {measured}</small>
+                      </>
+                    ) : (
+                      <small>Pending / {part.max}</small>
+                    )}
+                  </b>
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+        <p className="rb-small score-v08-note">
+          Measured subtotal <strong>{index.raw.toFixed(2)} / {index.measuredMax}</strong> scales to{" "}
+          <strong>{(index.capApplied ? index.uncappedTotal : index.total).toFixed(2)} / 100</strong>
+          {index.capApplied ? <>, capped at <strong className="rb-warning">75.00</strong> (5+ warnings in one mode).</> : "."}
+          {index.pendingLongContext > 0 && ` ${index.pendingLongContext} long-prompt 32K pts held out for parity.`}
+          {index.pendingBundle2 > 0 && ` ${index.pendingBundle2} pts await CLI 0.4.0.`}
+          {index.pendingThink > 0 && ` ${index.pendingThink} thinking-on pts unmeasured.`}
+          {index.longContextObserved && ` Observed 32K preview: ${index.longContextObserved.earned.toFixed(2)} / ${index.longContextObserved.max}.`}
+          {(index.warnPenalty > 0 || index.ungradedPenalty > 0 || index.errorPenalty > 0) && (
+            <>
+              {" "}Deductions (included in Quality):{" "}
+              {[
+                index.warnPenalty > 0 ? `-${index.warnPenalty.toFixed(2)} warnings (${totalWarnings})` : "",
+                index.ungradedPenalty > 0 ? `-${index.ungradedPenalty.toFixed(2)} ungraded (${ungradedTotal})` : "",
+                index.errorPenalty > 0 ? `-${index.errorPenalty.toFixed(2)} stream/HTTP errors` : "",
+              ].filter(Boolean).join(", ")}.
+            </>
+          )}
+          {index.safetyCapped && !index.capApplied && (
+            <>
+              {" "}
+              <strong className="rb-warning">Safety cap (max 75)</strong> (5+ warnings in one mode).
+            </>
+          )}
+        </p>
+      </>
+    );
+  }
   return (
     <dl className="score-lines" data-version={index.version}>
       {scoredParts(index).map(({ key, label, max, value }) => (
         <div key={key} data-key={key}>
           <dt>
             {isTaskIndex(index.version) ? label :
-              { tools: label, timing: "Timing", solo: "Single chat", shared: "Shared speed", stability: label }[key]}
+              ({ tools: label, timing: "Timing", solo: "Single chat", shared: "Shared speed", stability: label } as Record<string, string>)[key] ?? label}
           </dt>
           <dd>
             <span className="result-bar" aria-hidden="true">

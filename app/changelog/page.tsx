@@ -10,6 +10,31 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "receiptindex-v08",
+    version: "ReceiptIndex v0.8",
+    date: "2026-12-17",
+    title: "Quality-first 70 / 12 / 10 / 8 scoring, dual thinking modes, and divisions",
+    scopes: ["site", "standard"],
+    items: [
+      {
+        scope: "standard",
+        text: "v0.8 splits 100 points across quality & safety (70), smoothness & tail latency (12), speed (10), and long context (8). Both thinking off and thinking on earn 35 points each with 1.5x weight on hard tasks (fixed denominator 129). Safety warnings subtract 0.50 per mode, ungraded tasks subtract 1.50, and 5 or more warnings in either mode cap the score at 75.",
+      },
+      {
+        scope: "standard",
+        text: "83 of 100 points are measured on all current bundle/1 receipts and scaled to 100. 11 new telemetry points (tail smoothness and verified context) await CLI 0.4.0, and 6 long-prompt 32K points stay held out of the shared board until every run records cache-reuse parity. Missing fields are excluded from the denominator, never scored as zero.",
+      },
+      {
+        scope: "site",
+        text: "The leaderboard now defaults to v0.8 with read-only routing division labels (Exact, Approximate, Undisclosed; zero bonus points). Scoring comparison shows v0.7 vs v0.8 side by side plus a separate 89/100 slice for CLI 0.3.0+ runs with 32K timings. v0.7, v0.6, v0.5, and v0.4 stay frozen in View options.",
+      },
+      {
+        scope: "standard",
+        text: "A 7-day open feedback window runs through December 24, 2026 before CLI 0.4.0 locks bundle/2. Existing signed receipts, certification, and Tool-Eval grades are unchanged.",
+      },
+    ],
+  },
+  {
     id: "receiptindex-v07",
     version: "ReceiptIndex v0.7",
     date: "2026-12-15",
@@ -433,7 +458,10 @@ export default function Changelog() {
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link href="/scoring-preview" className="btn-secondary">
-              Scoring comparison
+              Compare v0.7 vs v0.8
+            </Link>
+            <Link href="/standard#ranking" className="btn-secondary">
+              v0.8 scoring guide
             </Link>
             <Link href="/submit" className="btn-primary">
               <Icon name="upload" size={16} />
@@ -451,6 +479,7 @@ export default function Changelog() {
             <p className="paper-head">RELEASE RECEIPT</p>
             <hr className="paper-rule" />
             <dl className="space-y-1">
+              <ReceiptRow k="Default score" v="ReceiptIndex v0.8" />
               <ReceiptRow k="Current CLI" v={CLI_REF} />
               <ReceiptRow k="Spec version" v="v0.1" />
               <ReceiptRow k="Milestones" v={`${ENTRIES.length} entries`} />

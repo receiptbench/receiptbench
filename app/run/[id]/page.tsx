@@ -6,7 +6,7 @@ import { loadKeys } from "@/lib/evidence";
 import { ReceiptCompare, LegacyIndex } from "@/components/TaskEvidence";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { Badge, ExampleTag, FidelityBadge } from "@/components/Badge";
+import { Badge, DivisionBadge, ExampleTag, FidelityBadge } from "@/components/Badge";
 import { Delta } from "@/components/Delta";
 import { Icon, type IconName } from "@/components/Icon";
 import { modelLabel, ref, runTitle } from "@/lib/board";
@@ -23,6 +23,7 @@ import { Tip } from "@/components/Tip";
 import { markdownReceipt, postText } from "@/lib/share";
 import { getRun, getRuns } from "@/lib/data";
 import { day, modelName, num, recipeLabel, shortSha } from "@/lib/format";
+import { resolveDivision } from "@/lib/divisions";
 import { FIDELITY_META, computeDeltaNll, modelBaseFamily, resolveFidelity } from "@/lib/fidelity";
 import { engineFullLabel, hardwareKey, hardwareLabel } from "@/lib/hardware";
 import { LEVELS, independentChecks, isRanked } from "@/lib/levels";
@@ -282,6 +283,7 @@ async function RunDetails({run}: {run: Run}) {
 
   const te = m.tool_eval_hard_score;
   const fid = resolveFidelity(run);
+  const division = resolveDivision(run);
   const base = modelBaseFamily(run.model_repo);
   const deltaNll = computeDeltaNll(run, pool);
   const draftRatio =
@@ -301,6 +303,7 @@ async function RunDetails({run}: {run: Run}) {
     ["Tool-Eval (thinking on)", num(te?.think, 1), "/100"],
     ["Tool-Eval (thinking off)", num(te?.no_think, 1), "/100"],
     ["Fidelity tier", `${FIDELITY_META[fid.tier].label}${fid.inferred ? " (inferred)" : ""}`, ""],
+    ["Routing division", division.meta.label, ""],
     ["Teacher-forced NLL (v1)", nllDisplay, deltaNll ? "nats" : ""],
     ["Long prompt prefill", num(m.prefill_32k_toks, 0), "tok/s"],
     ["Long prompt first wait", num(m.cold_32k_ttft_ms, 0), "ms"],
@@ -422,7 +425,7 @@ async function RunDetails({run}: {run: Run}) {
                 Heat soak &amp; sustained performance
                 <Tip
                   label="Heat soak"
-                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. Versions 0.7 and 0.6 report stability separately. Versions 0.5 and 0.4 score throughput variation. In v0.3, thermal slowdown halves the stability points."
+                  text="Reconstructed from signed SparkLab telemetry and GPU snapshots. v0.8 scores repeat spread inside Smoothness & tail. Versions 0.7 and 0.6 report stability separately. Versions 0.5 and 0.4 score throughput variation. In v0.3, thermal slowdown halves the stability points."
                 />
               </h2>
               <p className="mt-1 text-sm text-muted">
@@ -515,6 +518,7 @@ async function RunDetails({run}: {run: Run}) {
       <Suspense fallback={null}><RunProofTabs
         receiptJson={receiptJson}
         messages={{
+          "0.8": {markdown: markdownReceipt(run, "0.8"), post: postText(run, "0.8")},
           "0.7": {markdown: markdownReceipt(run, "0.7"), post: postText(run, "0.7")},
           "0.6": {markdown: markdownReceipt(run, "0.6"), post: postText(run, "0.6")},
           "0.5": {markdown: markdownReceipt(run, "0.5"), post: postText(run, "0.5")},
@@ -564,6 +568,7 @@ async function RunDetails({run}: {run: Run}) {
           </p>
           <p className="flex flex-wrap items-center gap-2 text-base">
             <FidelityBadge tier={fid.tier} inferred={fid.inferred} deltaNll={deltaNll} />
+            <DivisionBadge info={division} />
             <Badge level={run.cert_level} />
             <Tip label={LEVELS[run.cert_level].label} text={LEVELS[run.cert_level].meaning} />
             {run.recipe_url ? (
