@@ -7,7 +7,7 @@ import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteracti
 import { HARNESSES } from "@/lib/harnesses";
 import { HARDWARE } from "@/lib/hardware";
 import { INDEX_ANCHORS, RANK_TILTS } from "@/lib/ranking";
-import { datasetUrl } from "@/lib/site";
+import { datasetUrl, SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "The standard" };
 
@@ -589,7 +589,8 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
         <div>
           <h2 id="schema" className="text-2xl font-bold tracking-tight text-ink">Result schema</h2>
           <p className="mt-1 text-sm text-muted">
-            Each line in <a href={`${datasetUrl()}/blob/main/runs.jsonl`} className="prose-link font-mono text-xs">runs.jsonl</a> summarizes a public receipt. Dotted names identify nested fields. The original reports and signature are in the signed <code className="font-mono text-xs text-ink">.rbz</code> archive.
+            Each line in <a href={`${datasetUrl()}/blob/main/runs.jsonl`} className="prose-link font-mono text-xs">runs.jsonl</a> summarizes a public receipt. Dotted names identify nested fields. The original reports and signature (<code className="font-mono text-xs text-ink">manifest.sig</code>) are in the signed <code className="font-mono text-xs text-ink">.rbz</code> archive. See the{" "}
+            <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">bundle/2 schema and ingest spec</a> for CLI 0.4.0 archive files, validation bounds, and anti-spoofing rules.
           </p>
         </div>
         <SchemaExplorer />

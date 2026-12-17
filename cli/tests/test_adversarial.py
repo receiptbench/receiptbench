@@ -18,6 +18,7 @@ def git_blob(data):
 
 
 def resign(members, edit, key):
+    fmt = json.loads(members[bundle.MANIFEST]).get("format") if bundle.MANIFEST in members else None
     files = {k: v for k, v in members.items() if k not in (bundle.MANIFEST, bundle.SIGNATURE)}
     edit(files)
     r = json.loads(files["result.json"])
@@ -25,7 +26,10 @@ def resign(members, edit, key):
     files["result.json"] = json.dumps(r).encode()
     import tempfile
     p = Path(tempfile.mkdtemp()) / "r.rbz"
-    bundle.write(files, p, key, "2026-12-09T00:00:00+00:00")
+    if fmt:
+        bundle.write(files, p, key, "2026-12-09T00:00:00+00:00", bundle_format=fmt)
+    else:
+        bundle.write(files, p, key, "2026-12-09T00:00:00+00:00")
     return p.read_bytes()
 
 

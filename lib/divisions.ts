@@ -1,4 +1,6 @@
-import type { Division, Run, RunDisclosure } from "./types";
+import type { BundleFormat, Division, Run, RunDisclosure } from "./types";
+
+const SHA64_RE = /^[0-9a-f]{64}$/;
 
 export const DIVISION_ORDER: readonly Division[] = ["exact", "approximate", "undisclosed"] as const;
 
@@ -79,6 +81,7 @@ function isCleanDisclosure(d: RunDisclosure | null | undefined): d is RunDisclos
 }
 
 type DivisionInput = Pick<Run, "run_id" | "bundle_sha256" | "quant" | "recipe_url" | "software"> & {
+  bundle_format?: BundleFormat | null;
   notes?: string;
   disclosure?: RunDisclosure | null;
   inferred_division?: Division;
@@ -119,17 +122,25 @@ export function inferDivision(run: DivisionInput, defaultDataset = false): Divis
     if (d.batch_parity_passed === false) {
       return info("approximate", "Did not pass the C8-vs-C1 greedy batch-parity probe.");
     }
+    const weightsShaOk = typeof d.served_weights_sha256 === "string" && SHA64_RE.test(d.served_weights_sha256);
     if (
+      run.bundle_format === "receiptbench-bundle/2" &&
       d.routing_exact === true &&
+      flags.length === 0 &&
       d.batch_parity_passed === true &&
       d.setup_completeness === "full" &&
       d.served_weights_verified === true &&
+      weightsShaOk &&
+      d.all_ranks_captured === true &&
       Boolean(run.recipe_url)
     ) {
-      return info("exact", "Verified bundle/2 disclosure, local weight hashes, full setup, and batch parity.");
+      return info("exact", "Verified bundle/2 disclosure, local weight hashes, full setup, all-rank provenance, and batch parity.");
     }
   }
 
+  if (run.bundle_format === "receiptbench-bundle/2") {
+    return info("undisclosed", "Bundle/2 receipt missing one or more Exact division requirements.");
+  }
   if (!run.recipe_url) {
     return info("undisclosed", "Partial setup with no structured pruning disclosure or batch-parity probe.");
   }

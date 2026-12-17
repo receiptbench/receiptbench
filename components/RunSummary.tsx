@@ -1,5 +1,6 @@
 import type { Summary } from "@/lib/highlights";
-import { isTaskIndex, isV08Score, scoredParts } from "@/lib/receipt-index";
+import { isBundle2Run, isTaskIndex, isV08Score, scoreV8, scoredParts } from "@/lib/receipt-index";
+import type { Run } from "@/lib/types";
 import { Pop, Select, type Controls } from "./BoardControls";
 
 export function Limit({ s, change }: Controls) {
@@ -63,7 +64,7 @@ export function ScoredTasks({ index }: { index: Summary["index"] }) {
   return <p className="rb-small">Scored with thinking off · {index.corePasses + index.hardPasses} of 109 correct</p>;
 }
 
-export function Breakdown({ data }: { data: Summary }) {
+export function Breakdown({ data, run }: { data: Summary; run?: Run }) {
   const index = data.index;
   if (!index)
     return <p>Scoring needs validated task times (both thinking modes for v0.8) and repeated speed results for 1, 4 and 8 streams.</p>;
@@ -126,6 +127,16 @@ export function Breakdown({ data }: { data: Summary }) {
               <strong className="rb-warning">Safety cap (max 75)</strong> (5+ warnings in one mode).
             </>
           )}
+          {run && isBundle2Run(run) && (() => {
+            const full = scoreV8(run, { includeBundle2: true });
+            if (!full || full.measuredMax <= index.measuredMax) return null;
+            return (
+              <>
+                {" "}Full bundle/2 preview: <strong>{full.total.toFixed(2)} / 100</strong>{" "}
+                ({full.raw.toFixed(2)}/{full.measuredMax} measured; held at {index.measuredMax}/100 on the shared board until the 3-submitter / 5-run cutover).
+              </>
+            );
+          })()}
         </p>
       </>
     );

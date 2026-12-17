@@ -22,6 +22,9 @@ NAME_CAPS = [
     (re.compile(r"^manifest\.json$"), 64 * KIB),
     (re.compile(r"^manifest\.sig$"), 4 * KIB),
     (re.compile(r"^result\.json$"), 64 * KIB),
+    (re.compile(r"^disclosure\.json$"), 32 * KIB),
+    (re.compile(r"^probes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$"), 256 * KIB),
+    (re.compile(r"^provenance/ranks/rank-[0-9]{1,3}\.json$"), 32 * KIB),
     (re.compile(r"^provenance/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$"), 256 * KIB),
     (re.compile(r"^raw/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.csv$"), 5 * MIB),
     (re.compile(r"^raw/tool-eval-(?:think|no_think)\.json$"), 20 * MIB),
@@ -63,10 +66,10 @@ def canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def write(files, out, key, created_at):
+def write(files, out, key, created_at, bundle_format=BUNDLE_FORMAT):
     pub = raw_public(key)
     manifest = {
-        "format": BUNDLE_FORMAT,
+        "format": bundle_format,
         "created_at": created_at,
         "signer_key_id": key_id(pub),
         "public_key": base64.b64encode(pub).decode(),

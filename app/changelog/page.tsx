@@ -10,6 +10,27 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "cli-v0-4-0-prep",
+    version: "CLI 0.4.0 (pending PyPI)",
+    date: "2026-12-17",
+    title: "receiptbench-bundle/2 probes, structured disclosure, and ingest readiness",
+    scopes: ["cli", "standard", "site"],
+    items: [
+      {
+        scope: "cli",
+        text: "Implemented receiptbench-bundle/2 with zero new Python dependencies: passive loopback SSE smoothness observer (TTFT p95/p99, ITL chunk percentiles, TBT, burst ratio, malformed vs keep-alive separation), staggered 4x16K mixed prefill+decode probe, 32K replay cache-reuse and greedy first-8-token parity, C8-vs-C1 greedy batch parity, 3-image CC0 vision sanity probe, context-boundary probe, all-rank GPU provenance (hashed UUIDs), and explicit 5-component error counts.",
+      },
+      {
+        scope: "standard",
+        text: "Added structured disclosure.json (strictly allowlisted non-secret serving flags, streaming local weight SHA-256 manifest, setup completeness, and optional routing disclosure) and documented the full schema, validator bounds, and anti-spoofing rules in docs/bundle-v2-schema.md. Existing bundle/1 receipts stay 100% valid.",
+      },
+      {
+        scope: "site",
+        text: "Added bot ingest, strict row sanitization, bundle/2 receipt badges, and a full 100-point cutover gate indicator on Scoring comparison. Website copy-paste commands remain pinned to CLI 0.3.2 until CLI 0.4.0 is published on PyPI, and the shared leaderboard stays on the 83/100 baseline until 3 independent submitters publish 5 full bundle/2 runs spanning Exact and Approximate.",
+      },
+    ],
+  },
+  {
     id: "receiptindex-v08",
     version: "ReceiptIndex v0.8",
     date: "2026-12-17",

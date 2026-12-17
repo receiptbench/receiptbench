@@ -1,13 +1,15 @@
 import csv
 import json
+import math
 import re
 from decimal import Decimal
 
-from . import bundle, lineage
+from . import bundle, disclosure, lineage, probes_v2, smoothness
 from .metrics import finite_number, parse_csv, summarize, summarize_thermal, workload_worst_spread
-from .pins import (BUNDLE_FORMAT, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG,
-                   QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING, SPEC_VERSION, TOLERANCE,
-                   TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS, UNKNOWN_GPU_NAMES, WORKLOADS)
+from .pins import (BUNDLE_FORMAT, BUNDLE_FORMAT_V1, CONCURRENCY, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESSES,
+                   MEASURE_SECONDS, NOISE_FAIL, NOISE_FLAG, QUALITY_TOLERANCE_POINTS, REPEATS, SPARKLAB_SAMPLING,
+                   SPEC_VERSION, SUPPORTED_BUNDLE_FORMATS, TOLERANCE, TOOL_EVAL_MIN_COMPLETION, TOOL_EVAL_SCENARIOS,
+                   UNKNOWN_GPU_NAMES, WORKLOADS)
 from .rows import MAX_REPEATS, SUBMITTER
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -55,9 +57,23 @@ def validate_members(members, registered_keys=None):
     if not isinstance(manifest, dict):
         rep.add("integrity", "manifest.json is an object", False)
         return rep, None
-    rep.add("integrity", "Bundle format " + BUNDLE_FORMAT, manifest.get("format") == BUNDLE_FORMAT)
+    fmt = manifest.get("format")
+    fmt_ok = fmt in SUPPORTED_BUNDLE_FORMATS
+    rep.add(
+        "integrity",
+        "Bundle format " + (fmt if fmt_ok else BUNDLE_FORMAT),
+        fmt_ok,
+        "" if fmt_ok else "expected one of: " + ", ".join(SUPPORTED_BUNDLE_FORMATS),
+    )
     listed = _dict(manifest.get("files", {}))
     present = set(members) - {bundle.MANIFEST, bundle.SIGNATURE}
+    if fmt == BUNDLE_FORMAT_V1:
+        smuggled = sorted(
+            n for n in present
+            if n == "disclosure.json" or n.startswith("probes/") or n.startswith("provenance/ranks/")
+        )
+        if smuggled:
+            rep.add("integrity", "No bundle/2-only members in a bundle/1 archive", False, ", ".join(smuggled))
     missing = sorted(set(listed) - present)
     extra = sorted(present - set(listed))
     bad = sorted(n for n in set(listed) & present if bundle.sha256_bytes(members[n]) != listed[n])
@@ -92,7 +108,7 @@ def validate_members(members, registered_keys=None):
             rep.add("integrity", label, True)
         except (ValueError, RecursionError) as e:
             rep.add("integrity", label, False, str(e))
-    check_rank(rep, result, members)
+    check_rank(rep, result, members, bundle_format=fmt)
     return rep, result
 
 
@@ -107,7 +123,7 @@ def requires_nvidia_proof(hw_class, gpu_names):
     )
 
 
-def check_rank(rep, r, members):
+def check_rank(rep, r, members, bundle_format=BUNDLE_FORMAT_V1):
     def add(label, ok, note=""):
         rep.add("rank", label, ok, note)
 
@@ -130,7 +146,7 @@ def check_rank(rep, r, members):
         add("Cable declared for a multi-box rig", bool(_text(hw.get("cable")).strip()))
     m = _dict(r.get("metrics", {}))
     engine = _dict(r.get("software")).get("engine")
-    model = _check_sparklab(add, members, m, _dict(r.get("repeat_values")), engine)
+    model = _check_sparklab(add, members, m, _dict(r.get("repeat_values")), engine, bundle_format=bundle_format)
     retok = _dict(r.get("retokenized", {}))
     add("Tokens re-counted on the client, matched", retok.get("match") is True, retok.get("reason", "") if isinstance(retok.get("reason", ""), str) else "")
     _check_tool_eval(add, members, m, model)
@@ -145,6 +161,8 @@ def check_rank(rep, r, members):
             add("Kernel error log empty", bool(k.get("available")) and not lines, (k.get("reason") if isinstance(k.get("reason"), str) else "") or f"{len(lines)} lines")
     add("Weights hashed", bool(_dict(p.get("weights", {})).get("files")))
     _check_optional_probes(add, r, m, members)
+    if bundle_format == BUNDLE_FORMAT:
+        _check_bundle2(add, r, m, members)
 
 
 def _check_optional_probes(add, r, metrics, members):
@@ -220,12 +238,388 @@ def _matches_number(value, expected):
     return type(value) in (float, int) and value == expected
 
 
+def _close_number(value, expected, tol=1e-3):
+    if expected is None:
+        return value is None
+    if type(value) not in (float, int) or not math.isfinite(value):
+        return False
+    return abs(float(value) - float(expected)) <= tol
+
+
+def _is_nonneg_int(value):
+    return type(value) is int and value >= 0
+
+
+def _load_json_obj(members, name):
+    try:
+        obj = json.loads(members[name])
+    except (KeyError, ValueError, RecursionError, UnicodeDecodeError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+_ERROR_COMPONENT_KEYS = (
+    "requests_err",
+    "truncated_streams",
+    "malformed_sse_lines",
+    "ungraded_tool_eval_think",
+    "ungraded_tool_eval_no_think",
+)
+_RANK_FILE_RE = re.compile(r"^provenance/ranks/rank-([0-9]{1,3})\.json$")
+_KNOWN_PROBES = frozenset({
+    "probes/smoothness.json",
+    "probes/staggered_c4.json",
+    "probes/prefix_replay.json",
+    "probes/batch_parity.json",
+    "probes/vision.json",
+    "probes/context.json",
+})
+
+
+def _check_bundle2(add, r, metrics, members):
+    """Strict validation for receiptbench-bundle/2 disclosure, probes, ranks, and error counts."""
+    disc = _load_json_obj(members, "disclosure.json")
+    if disc is None:
+        add("Structured disclosure.json present and valid", False, "missing or unreadable disclosure.json")
+    else:
+        disc_errs = disclosure.validate_disclosure(disc, result_recipe_url=r.get("recipe_url"))
+        add("Structured disclosure.json present and valid", not disc_errs, "; ".join(disc_errs[:4]))
+
+    unknown_probes = sorted(n for n in members if n.startswith("probes/") and n not in _KNOWN_PROBES)
+    if unknown_probes:
+        add("All probe files match known bundle/2 probes", False, ", ".join(unknown_probes))
+
+    smooth = None
+    if "probes/smoothness.json" in members:
+        smooth = _load_json_obj(members, "probes/smoothness.json")
+        s_errs = _validate_smoothness_probe(smooth, metrics)
+        add("Smoothness probe matches signed per-repeat telemetry", not s_errs, "; ".join(s_errs[:4]))
+    elif any(metrics.get(k) is not None for k in ("ttft_p95_ms", "itl_chunk_p99_c1_ms", "itl_chunk_p95_c8_ms")):
+        add("Smoothness probe matches signed per-repeat telemetry", False, "metrics claim smoothness values without probes/smoothness.json")
+
+    if "probes/staggered_c4.json" in members:
+        stag = _load_json_obj(members, "probes/staggered_c4.json")
+        st_errs = _validate_staggered_probe(stag, metrics)
+        add("Staggered 4x16K probe matches signed repeats", not st_errs, "; ".join(st_errs[:4]))
+    elif metrics.get("staggered_c4_max_gap_ms") is not None:
+        add("Staggered 4x16K probe matches signed repeats", False, "metrics claim staggered_c4_max_gap_ms without probes/staggered_c4.json")
+
+    if "probes/prefix_replay.json" in members:
+        rep_p = _load_json_obj(members, "probes/prefix_replay.json")
+        rp_errs = _validate_prefix_replay_v2(rep_p, members, metrics)
+        add("32K prefix-replay parity probe valid", not rp_errs, "; ".join(rp_errs[:4]))
+    elif metrics.get("replay_reuse_ratio") is not None or metrics.get("replay_parity_match") is not None:
+        add("32K prefix-replay parity probe valid", False, "metrics claim replay parity without probes/prefix_replay.json")
+
+    if "probes/batch_parity.json" in members:
+        bp = _load_json_obj(members, "probes/batch_parity.json")
+        bp_errs = _validate_batch_parity_probe(bp)
+        add("C8-vs-C1 batch-parity probe valid", not bp_errs, "; ".join(bp_errs[:4]))
+
+    if "probes/vision.json" in members:
+        vis = _load_json_obj(members, "probes/vision.json")
+        v_errs = _validate_vision_probe(vis)
+        add("Vision sanity probe valid", not v_errs, "; ".join(v_errs[:4]))
+
+    if "probes/context.json" in members:
+        ctx = _load_json_obj(members, "probes/context.json")
+        c_errs = _validate_context_probe(ctx)
+        add("Context boundary probe valid", not c_errs, "; ".join(c_errs[:4]))
+
+    rank_files = []
+    for name in sorted(members):
+        m_rank = _RANK_FILE_RE.fullmatch(name)
+        if m_rank:
+            rank_files.append((int(m_rank.group(1)), name))
+    if rank_files:
+        rank_errs = []
+        indices = sorted(idx for idx, _ in rank_files)
+        if indices != list(range(len(indices))):
+            rank_errs.append("rank filenames must be contiguous starting at rank-0.json")
+        for idx, name in sorted(rank_files):
+            entry = _load_json_obj(members, name)
+            e_list = disclosure.validate_rank_entry(entry, idx)
+            for msg in e_list:
+                rank_errs.append(f"{name}: {msg}")
+        add("All-rank hardware provenance valid", not rank_errs, "; ".join(rank_errs[:4]))
+
+    has_err_components = any(k in metrics for k in _ERROR_COMPONENT_KEYS)
+    if not has_err_components:
+        add("Bundle/2 error counts match component evidence", False, "missing explicit bundle/2 error component fields in metrics")
+    else:
+        csv_rows = []
+        for n, v in sorted(members.items()):
+            if n.startswith("raw/") and n.endswith(".csv"):
+                try:
+                    csv_rows.extend(parse_csv(v.decode()))
+                except (csv.Error, UnicodeError):
+                    pass
+        think_rep = _load_json_obj(members, "raw/tool-eval-think.json")
+        no_think_rep = _load_json_obj(members, "raw/tool-eval-no_think.json")
+        expected_err = disclosure.build_error_counts(csv_rows, smooth, think_rep, no_think_rep)
+        e_errs = []
+        for k, exp_v in expected_err.items():
+            if not _is_nonneg_int(metrics.get(k)) or metrics.get(k) != exp_v:
+                e_errs.append(f"{k}: expected {exp_v}, got {metrics.get(k)!r}")
+        add("Bundle/2 error counts match component evidence", not e_errs, "; ".join(e_errs[:4]))
+
+    if metrics.get("ttfat_ms") is not None:
+        think_rep = _load_json_obj(members, "raw/tool-eval-think.json")
+        exp_ttfat = disclosure.extract_ttfat_ms(think_rep)
+        ok = exp_ttfat is not None and _close_number(metrics.get("ttfat_ms"), exp_ttfat, tol=1e-3)
+        add("ttfat_ms matches tool-eval-think.json", ok, f"expected {exp_ttfat}" if not ok else "")
+
+
+def _validate_smoothness_probe(data, metrics):
+    if data is None:
+        return ["unreadable JSON object"]
+    status = data.get("status")
+    if status not in ("measured", "csv_only", "unavailable", "skipped"):
+        return [f"invalid status {status!r}"]
+    if data.get("available") is not True:
+        if any(metrics.get(k) is not None for k in ("ttft_p95_ms", "itl_chunk_p99_c1_ms", "itl_chunk_p95_c8_ms")):
+            return ["metrics claim smoothness values while probe is unavailable"]
+        return []
+    if data.get("source") not in ("sse_observer", "sparklab_csv"):
+        return ["invalid source"]
+    groups = data.get("groups")
+    if not isinstance(groups, list) or len(groups) > 16:
+        return ["groups must be a list of at most 16 entries"]
+    errs = []
+    num_fields = (
+        "ttft_p50_ms", "ttft_p95_ms", "ttft_p99_ms",
+        "itl_chunk_p50_ms", "itl_chunk_p95_ms", "itl_chunk_p99_ms", "itl_chunk_max_ms",
+        "tbt_ms_mean", "tbt_ms_p95",
+    )
+    for g in groups:
+        if not isinstance(g, dict):
+            return ["group entry must be an object"]
+        reps = g.get("repeats")
+        if not isinstance(reps, list) or not (1 <= len(reps) <= MAX_REPEATS):
+            return ["group.repeats must be a non-empty bounded list"]
+        for rep in reps:
+            if not isinstance(rep, dict):
+                return ["repeat entry must be an object"]
+            for ik in ("streams", "malformed_sse_lines", "keepalive_sse_lines", "truncated_streams", "requests_err"):
+                if not _is_nonneg_int(rep.get(ik)):
+                    errs.append(f"repeat.{ik} must be a non-negative int")
+            for fk in num_fields:
+                v = rep.get(fk)
+                if v is not None and (type(v) not in (int, float) or not math.isfinite(v) or v < 0 or v > 1e7):
+                    errs.append(f"repeat.{fk} out of range")
+            p50 = rep.get("itl_chunk_p50_ms")
+            tbt = rep.get("tbt_ms_mean")
+            br = rep.get("burst_ratio")
+            if p50 is not None and tbt is not None and type(tbt) in (int, float) and tbt > 0:
+                if not _close_number(br, round(float(p50) / float(tbt), 4), tol=2e-3):
+                    errs.append("repeat.burst_ratio disagrees with itl_chunk_p50_ms / tbt_ms_mean")
+            elif br is not None:
+                errs.append("repeat.burst_ratio must be null without positive tbt_ms_mean")
+        if errs:
+            return errs
+        exp_g = smoothness.recompute_group_stats(reps)
+        for k, ev in exp_g.items():
+            if not _close_number(g.get(k), ev, tol=2e-3):
+                errs.append(f"group {g.get('workload')}/C{g.get('concurrency')}.{k} mismatch")
+    summary = data.get("summary")
+    if not isinstance(summary, dict):
+        return ["summary must be an object"]
+    exp_s = smoothness.recompute_smoothness_summary(groups)
+    for k, ev in exp_s.items():
+        if isinstance(ev, bool):
+            if summary.get(k) is not ev:
+                errs.append(f"summary.{k} mismatch")
+        elif isinstance(ev, int):
+            if not _is_nonneg_int(summary.get(k)) or summary.get(k) != ev:
+                errs.append(f"summary.{k} mismatch")
+        elif not _close_number(summary.get(k), ev, tol=2e-3):
+            errs.append(f"summary.{k} mismatch")
+    for mk, sk in (
+        ("ttft_p95_ms", "ttft_p95_c4_c8_ms"),
+        ("itl_chunk_p99_c1_ms", "itl_chunk_p99_c1_ms"),
+        ("itl_chunk_p95_c8_ms", "itl_chunk_p95_c8_ms"),
+    ):
+        if metrics.get(mk) is not None and not _close_number(metrics.get(mk), exp_s.get(sk), tol=2e-3):
+            errs.append(f"metrics.{mk} differs from smoothness summary")
+    return errs
+
+
+def _validate_staggered_probe(data, metrics):
+    if data is None:
+        return ["unreadable JSON object"]
+    status = data.get("status")
+    if status not in ("measured", "skipped", "error"):
+        return [f"invalid status {status!r}"]
+    if status != "measured" and data.get("available") is not True:
+        if metrics.get("staggered_c4_max_gap_ms") is not None:
+            return ["metrics claim staggered_c4_max_gap_ms while probe is not measured"]
+        return []
+    streams = data.get("streams")
+    if type(streams) is not int or not (1 <= streams <= 64):
+        return ["invalid streams count"]
+    reps = data.get("repeats")
+    if not isinstance(reps, list) or not (1 <= len(reps) <= MAX_REPEATS):
+        return ["repeats must be a non-empty bounded list"]
+    errs = []
+    for rep in reps:
+        if not isinstance(rep, dict):
+            return ["repeat entry must be an object"]
+        if rep.get("streams_ok") != streams:
+            errs.append("measured staggered probe requires all streams_ok == streams")
+        for fk, lo in (("wall_s", 1e-6), ("max_gap_ms", 0.0), ("p99_itl_ms", 0.0)):
+            v = rep.get(fk)
+            if type(v) not in (int, float) or not math.isfinite(v) or v < lo or v > 1e7:
+                errs.append(f"repeat.{fk} out of range")
+    if errs:
+        return errs
+    exp = probes_v2.recompute_staggered_summary(reps, streams)
+    if exp is None:
+        return ["unable to recompute staggered summary"]
+    for k in ("wall_s_median", "max_gap_ms", "max_gap_ms_worst", "p99_itl_ms"):
+        if not _close_number(data.get(k), exp.get(k), tol=2e-3):
+            errs.append(f"{k} disagrees with repeat values")
+    if metrics.get("staggered_c4_max_gap_ms") is not None and not _close_number(metrics.get("staggered_c4_max_gap_ms"), exp.get("max_gap_ms"), tol=2e-3):
+        errs.append("metrics.staggered_c4_max_gap_ms differs from staggered probe")
+    return errs
+
+
+def _validate_prefix_replay_v2(data, members, metrics):
+    if data is None:
+        return ["unreadable JSON object"]
+    if "provenance/prefix_replay.json" in members:
+        prov = _load_json_obj(members, "provenance/prefix_replay.json")
+        if prov != data:
+            return ["probes/prefix_replay.json differs from provenance/prefix_replay.json"]
+    if data.get("available") is not True:
+        if metrics.get("replay_reuse_ratio") is not None or metrics.get("replay_parity_match") is not None:
+            return ["metrics claim replay parity while probe is unavailable"]
+        return []
+    errs = []
+    pt = data.get("prompt_tokens")
+    if type(pt) is not int or not (1 <= pt <= 10_000_000):
+        errs.append("prompt_tokens must be a positive int")
+    wpt = data.get("warm_prompt_tokens")
+    if wpt is not None and (type(wpt) is not int or not (1 <= wpt <= 10_000_000)):
+        errs.append("warm_prompt_tokens must be a positive int or null")
+    cached = data.get("cached_tokens_reused")
+    if cached is not None and not _is_nonneg_int(cached):
+        errs.append("cached_tokens_reused must be a non-negative int or null")
+    rr = data.get("reuse_ratio")
+    if rr is not None:
+        if type(rr) not in (int, float) or not math.isfinite(rr) or not (0.0 <= float(rr) <= 1.0001):
+            errs.append("reuse_ratio must be in [0.0, 1.0001]")
+        elif cached is not None and (wpt or pt):
+            denom = wpt if wpt else pt
+            if abs(float(rr) - float(cached) / float(denom)) > 1e-4:
+                errs.append("reuse_ratio disagrees with cached_tokens_reused / prompt_tokens")
+    gpm = data.get("greedy_parity_match")
+    if gpm is not None and not isinstance(gpm, bool):
+        errs.append("greedy_parity_match must be boolean or null")
+    if data.get("parity_method") not in ("token_ids", "logprobs_tokens", "text_prefix", None):
+        errs.append("invalid parity_method")
+    if data.get("cold_tok_s") is not None and data.get("prefill_32k_toks") is not None:
+        if not _close_number(data.get("cold_tok_s"), data.get("prefill_32k_toks"), tol=1e-2):
+            errs.append("cold_tok_s differs from prefill_32k_toks")
+    if data.get("warm_ttft_s") is not None and data.get("replay_ttft_ms") is not None:
+        if not _close_number(data.get("warm_ttft_s"), float(data["replay_ttft_ms"]) / 1000.0, tol=1e-3):
+            errs.append("warm_ttft_s differs from replay_ttft_ms")
+    if metrics.get("replay_reuse_ratio") is not None and not _close_number(metrics.get("replay_reuse_ratio"), rr, tol=1e-6):
+        errs.append("metrics.replay_reuse_ratio differs from prefix_replay probe")
+    if metrics.get("replay_parity_match") is not None and metrics.get("replay_parity_match") is not gpm:
+        errs.append("metrics.replay_parity_match differs from prefix_replay probe")
+    return errs
+
+
+def _validate_batch_parity_probe(data):
+    if data is None:
+        return ["unreadable JSON object"]
+    status = data.get("status")
+    if status not in ("passed", "failed", "skipped", "error"):
+        return [f"invalid status {status!r}"]
+    if status in ("skipped", "error"):
+        return []
+    pc = data.get("prompt_count")
+    pp = data.get("per_prompt")
+    if type(pc) is not int or not (1 <= pc <= 64) or not isinstance(pp, list) or len(pp) != pc:
+        return ["prompt_count must match per_prompt length"]
+    exp = probes_v2.recompute_batch_parity_summary(pp)
+    if exp is None:
+        return ["invalid per_prompt entries"]
+    errs = []
+    if data.get("tokens_compared") != exp["tokens_compared"]:
+        errs.append("tokens_compared mismatch")
+    if data.get("tokens_matched") != exp["tokens_matched"]:
+        errs.append("tokens_matched mismatch")
+    rate = data.get("top1_match_rate")
+    if type(rate) not in (int, float) or not math.isfinite(rate) or not (0.0 <= float(rate) <= 1.0):
+        errs.append("top1_match_rate must be in [0.0, 1.0]")
+    elif abs(float(rate) - exp["top1_match_rate"]) > 1e-4:
+        errs.append("top1_match_rate disagrees with tokens_matched / tokens_compared")
+    mkl = data.get("mean_kl")
+    if mkl is not None:
+        if type(mkl) not in (int, float) or not math.isfinite(mkl) or float(mkl) < 0.0:
+            errs.append("mean_kl must be >= 0 or null")
+        elif exp["mean_kl"] is not None and abs(float(mkl) - exp["mean_kl"]) > 1e-4:
+            errs.append("mean_kl disagrees with per_prompt values")
+    elif exp["mean_kl"] is not None:
+        errs.append("mean_kl missing while per_prompt logprobs are present")
+    if data.get("passed") is not exp["passed"]:
+        errs.append("passed verdict disagrees with thresholds")
+    if status != ("passed" if exp["passed"] else "failed"):
+        errs.append("status disagrees with passed verdict")
+    return errs
+
+
+def _validate_vision_probe(data):
+    if data is None:
+        return ["unreadable JSON object"]
+    status = data.get("status")
+    if status not in disclosure.VISION_STATUSES:
+        return [f"invalid vision status {status!r}"]
+    total = data.get("total_count")
+    passed = data.get("passed_count")
+    if total != 3 or not _is_nonneg_int(passed) or passed > 3:
+        return ["vision total_count must be 3 and passed_count in 0..3"]
+    checks = data.get("checks")
+    if not isinstance(checks, list):
+        return ["vision checks must be a list"]
+    if status == "verified":
+        if passed != 3 or len(checks) != 3 or not all(isinstance(c, dict) and c.get("passed") is True for c in checks):
+            return ["verified vision status requires 3/3 passing checks"]
+    elif status == "failed":
+        actual = sum(1 for c in checks if isinstance(c, dict) and c.get("passed") is True)
+        if len(checks) != 3 or passed >= 3 or actual != passed:
+            return ["failed vision status requires 3 checks and matching passed_count < 3"]
+    return []
+
+
+def _validate_context_probe(data):
+    if data is None:
+        return ["unreadable JSON object"]
+    status = data.get("status")
+    if status not in ("measured", "failed", "skipped", "error"):
+        return [f"invalid context status {status!r}"]
+    if status != "measured":
+        return []
+    errs = []
+    if data.get("boundary_accepted") is not True:
+        errs.append("measured context status requires boundary_accepted=true")
+    for k in ("target_ctx", "native_ctx", "probed_ctx"):
+        v = data.get(k)
+        if type(v) is not int or not (1 <= v <= 100_000_000):
+            errs.append(f"context.{k} must be a positive int")
+    olr = data.get("over_limit_rejected")
+    if olr is not None and not isinstance(olr, bool):
+        errs.append("over_limit_rejected must be boolean or null")
+    return errs
+
+
 def _integer_csv(value, minimum=0):
     value = finite_number(value)
     return int(value) if value is not None and value.is_integer() and value >= minimum else None
 
 
-def _check_sparklab(add, members, metrics, repeats, engine):
+def _check_sparklab(add, members, metrics, repeats, engine, bundle_format=BUNDLE_FORMAT_V1):
     raw = [v for n, v in members.items() if n.startswith("raw/") and n.endswith(".csv")]
     max_rows = MAX_REPEATS * len(WORKLOADS) * len(CONCURRENCY)
     rows = []
@@ -272,7 +666,9 @@ def _check_sparklab(add, members, metrics, repeats, engine):
         return model
 
     summary = summarize(rows)
-    drift = [k for k in (*TOLERANCE, "repeats", "error_count") if not _matches_number(metrics.get(k), summary[k])]
+    use_v2_err = bundle_format == BUNDLE_FORMAT and any(k in metrics for k in _ERROR_COMPONENT_KEYS)
+    check_keys = (*TOLERANCE, "repeats") if use_v2_err else (*TOLERANCE, "repeats", "error_count")
+    drift = [k for k in check_keys if not _matches_number(metrics.get(k), summary[k])]
     for key, values in summary["repeat_values"].items():
         claimed = repeats.get(key)
         if not isinstance(claimed, list) or len(claimed) != len(values) or not all(_matches_number(a, b) for a, b in zip(claimed, values)):

@@ -4,7 +4,7 @@ import { Icon } from "@/components/Icon";
 import { SubmitFlow } from "@/components/SubmitFlow";
 import { SubmissionStatus } from "@/components/SubmissionStatus";
 import { CHECK_GROUPS, CHECKS } from "@/lib/checks";
-import { CLI_VERSION, DEFAULT_DATASET, datasetId } from "@/lib/site";
+import { CLI_VERSION, DEFAULT_DATASET, datasetId, SITE } from "@/lib/site";
 import { CURRENT_INDEX } from "@/lib/receipt-index";
 
 export const metadata: Metadata = { title: "Submit a run" };
@@ -39,6 +39,18 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
       </div>
 
       <SubmitFlow dsFlag={dsFlag} />
+
+      <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
+        <strong className="text-ink">CLI 0.4.0 (bundle/2) note:</strong>{" "}
+        The copy-paste commands above stay pinned to CLI {CLI_VERSION} until CLI 0.4.0 is published to PyPI.
+        Once published, CLI 0.4.0 will automatically run the new bundle/2 probes (smoothness observer, staggered 4x16K, 32K replay parity, C8-vs-C1 batch parity, vision sanity, and context boundary) and add optional disclosure flags such as{" "}
+        <code className="font-mono text-xs text-ink">--routing-exact</code>,{" "}
+        <code className="font-mono text-xs text-ink">--weights-dir</code>,{" "}
+        <code className="font-mono text-xs text-ink">--setup-completeness</code>, and{" "}
+        <code className="font-mono text-xs text-ink">--probe-native-ctx</code>.{" "}
+        All existing CLI {CLI_VERSION} flags stay valid.{" "}
+        <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">Read the bundle/2 schema</a>
+      </div>
 
       <section aria-labelledby="checks" className="space-y-3">
         <h2 id="checks" className="flex items-center gap-2 text-xl font-semibold"><Icon name="shield-check" size={20} className="text-gold" />The bot checks</h2>

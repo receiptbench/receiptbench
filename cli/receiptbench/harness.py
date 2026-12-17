@@ -3,6 +3,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -98,18 +99,44 @@ def _csv_spread_and_errors(csv_paths):
     return workload_worst_spread(rows), summarize(rows)["error_count"]
 
 
-def run_sparklab(path, args, outdir, quick=False):
+_SPARKLAB_PHASE_RE = re.compile(r"^===\s*c=(\d+)\s+repeat=(\d+)\s+\(([^)]+)\)\s*===$")
+
+
+def _run_sparklab_once(cmd, observer=None, workload=None, warm=0):
+    if observer is None:
+        subprocess.run(cmd, check=True)
+        return
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, bufsize=1)
+    assert proc.stdout is not None
+    try:
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            m = _SPARKLAB_PHASE_RE.match(line.strip())
+            if m:
+                observer.set_context(workload or m.group(3), int(m.group(1)), int(m.group(2)), warmup_seconds=warm)
+    finally:
+        proc.stdout.close()
+    rc = proc.wait()
+    if rc != 0:
+        raise subprocess.CalledProcessError(rc, cmd)
+
+
+def run_sparklab(path, args, outdir, quick=False, observer=None):
     csvs = []
-    base_url = normalize_openai_base_url(args.base_url)
+    base_url = observer.base_url if observer is not None else normalize_openai_base_url(args.base_url)
     conc = QUICK_CONCURRENCY if quick else CONCURRENCY
     reps = QUICK_REPEATS if quick else REPEATS
     warm = QUICK_WARMUP_SECONDS if quick else WARMUP_SECONDS
     meas = QUICK_MEASURE_SECONDS if quick else MEASURE_SECONDS
     for workload in WORKLOADS:
         before = set(outdir.glob("*.csv"))
+        if observer is not None:
+            observer.begin_attempt(workload, 0)
         cmd = _sparklab_cmd(path, base_url, args, workload, conc, reps, warm, meas, outdir)
-        subprocess.run(cmd, check=True)
+        _run_sparklab_once(cmd, observer=observer, workload=workload, warm=warm)
         chosen = sorted(set(outdir.glob("*.csv")) - before)
+        kept_attempt = 0
         if not quick and chosen:
             worst1, errs1 = _csv_spread_and_errors(chosen)
             if worst1 > NOISE_FAIL:
@@ -122,8 +149,10 @@ def run_sparklab(path, args, outdir, quick=False):
                 retry_dir = outdir / f"_retry_{workload}"
                 retry_dir.mkdir(parents=True, exist_ok=True)
                 try:
+                    if observer is not None:
+                        observer.begin_attempt(workload, 1)
                     retry_cmd = _sparklab_cmd(path, base_url, args, workload, conc, reps, warm, meas, retry_dir)
-                    subprocess.run(retry_cmd, check=True)
+                    _run_sparklab_once(retry_cmd, observer=observer, workload=workload, warm=warm)
                     retry_csvs = sorted(retry_dir.glob("*.csv"))
                     if retry_csvs:
                         worst2, errs2 = _csv_spread_and_errors(retry_csvs)
@@ -141,6 +170,7 @@ def run_sparklab(path, args, outdir, quick=False):
                                 new_p.replace(dest)
                                 moved.append(dest)
                             chosen = moved
+                            kept_attempt = 1
                         else:
                             print(
                                 f"Warm retry for '{workload}' had spread {worst2:.1%} (initial was {worst1:.1%}); keeping initial CSV.",
@@ -149,6 +179,8 @@ def run_sparklab(path, args, outdir, quick=False):
                             )
                 finally:
                     shutil.rmtree(retry_dir, ignore_errors=True)
+        if observer is not None:
+            observer.commit_attempt(workload, kept_attempt)
         csvs += chosen
     return csvs
 

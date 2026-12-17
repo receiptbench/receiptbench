@@ -1,6 +1,8 @@
 SPEC_VERSION = "0.1"
 HARNESS_VERSION = "0.1.0"
-BUNDLE_FORMAT = "receiptbench-bundle/1"
+BUNDLE_FORMAT_V1 = "receiptbench-bundle/1"
+BUNDLE_FORMAT = "receiptbench-bundle/2"
+SUPPORTED_BUNDLE_FORMATS = (BUNDLE_FORMAT_V1, BUNDLE_FORMAT)
 
 HARNESSES = {
     "sparklab": {

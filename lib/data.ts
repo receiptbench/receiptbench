@@ -1,5 +1,11 @@
 import { EXAMPLE_RUNS } from "./examples";
-import { checkRow } from "./rowcheck";
+import {
+  checkRow,
+  sanitizeBundle2Disclosure,
+  sanitizeBundle2Telemetry,
+  sanitizeDivisionEvidence,
+  sanitizeVisionStatus,
+} from "./rowcheck";
 import { effectiveLevel } from "./levels";
 import { datasetId, datasetUrl, DEFAULT_DATASET } from "./site";
 import type { Run, Submission } from "./types";
@@ -41,19 +47,46 @@ async function getDatasetRuns(): Promise<Run[]> {
       if (isRun(row) && !seen.has(row.run_id)) {
         seen.add(row.run_id);
         // Free text and derived client fields are dropped here so they are never shipped raw or spoofed.
+        const rawRow = row as Run & {
+          notes?: string;
+          v08_telemetry?: unknown;
+        };
         const {
           notes,
           inferred_division: _inferredDivision,
           division_reason: _divisionReason,
-          disclosure: _disclosure,
+          division: rawDivision,
+          division_evidence: rawDivisionEvidence,
+          disclosure: rawDisclosure,
+          bundle2_telemetry: rawBundle2Telemetry,
+          v08_telemetry: _v08Telemetry,
+          vision_status: rawVisionStatus,
+          probed_context_window: rawProbedCtx,
+          native_context_window: rawNativeCtx,
+          setup_completeness: rawSetupComp,
+          model_total_params_b: rawTotalParams,
+          model_active_params_b: rawActiveParams,
+          single_mode_model: rawSingleMode,
           ...rest
-        } = row as Run & { notes?: string };
+        } = rawRow;
         const { cooling: _cooling, ...hardware } = rest.hardware as Run["hardware"] & { cooling?: string };
         void _inferredDivision;
         void _divisionReason;
-        void _disclosure;
+        void _v08Telemetry;
         void _cooling;
         const isDefault = datasetId() === DEFAULT_DATASET;
+        const isV2 = row.bundle_format === "receiptbench-bundle/2";
+        const bundle2_telemetry = isV2 ? sanitizeBundle2Telemetry(rawBundle2Telemetry) : undefined;
+        const disclosure = isV2 ? sanitizeBundle2Disclosure(rawDisclosure, bundle2_telemetry) : undefined;
+        const division_evidence = isV2 && disclosure ? sanitizeDivisionEvidence(rawDivisionEvidence) : undefined;
+        const vision_status = isV2 ? sanitizeVisionStatus(rawVisionStatus) : undefined;
+        const probed_context_window = isV2 && typeof rawProbedCtx === "number" ? rawProbedCtx : undefined;
+        const native_context_window = isV2 && typeof rawNativeCtx === "number" ? rawNativeCtx : undefined;
+        const setup_completeness = isV2 && disclosure ? (rawSetupComp ?? disclosure.setup_completeness ?? undefined) : undefined;
+        const model_total_params_b = isV2 && typeof rawTotalParams === "number" ? rawTotalParams : undefined;
+        const model_active_params_b = isV2 && typeof rawActiveParams === "number" &&
+          (model_total_params_b === undefined || rawActiveParams <= model_total_params_b) ? rawActiveParams : undefined;
+        const single_mode_model = isV2 && typeof rawSingleMode === "boolean" ? rawSingleMode : undefined;
         // The original index lacks timing fields. Match validated historical projections
         // by both ID and bundle digest, only after the live listing passes visibility checks.
         const entry = isDefault && typeof row.bundle_sha256 === "string"
@@ -62,15 +95,32 @@ async function getDatasetRuns(): Promise<Run[]> {
         const { engine, engine_version, stack_hash, spec_decoding, launch_args } = row.software;
         const software = { engine, engine_version, stack_hash, spec_decoding };
         const inferred_fidelity = inferFidelityTier(row.quant, launch_args);
-        const division = inferDivision({ ...rest, notes, software: row.software }, isDefault);
+        const computed = inferDivision({ ...rest, disclosure, notes, software: row.software }, isDefault);
+        // Never allow a row labeled approximate by the submission bot to be promoted to exact.
+        const inferred_division = isV2 && rawDivision === "approximate" && computed.division === "exact"
+          ? "approximate"
+          : computed.division;
+        const division_reason = inferred_division === computed.division
+          ? computed.reason
+          : "Submission validator classified this run as approximate.";
         rows.push({
           ...rest,
+          ...(disclosure ? { disclosure } : {}),
+          ...(bundle2_telemetry ? { bundle2_telemetry } : {}),
+          ...(division_evidence ? { division_evidence } : {}),
+          ...(vision_status ? { vision_status } : {}),
+          ...(probed_context_window !== undefined ? { probed_context_window } : {}),
+          ...(native_context_window !== undefined ? { native_context_window } : {}),
+          ...(setup_completeness ? { setup_completeness } : {}),
+          ...(model_total_params_b !== undefined ? { model_total_params_b } : {}),
+          ...(model_active_params_b !== undefined ? { model_active_params_b } : {}),
+          ...(single_mode_model !== undefined ? { single_mode_model } : {}),
           evidence,
           hardware,
           software,
           inferred_fidelity,
-          inferred_division: division.division,
-          division_reason: division.reason,
+          inferred_division,
+          division_reason,
           example: false,
           cert_level: effectiveLevel(row),
         });

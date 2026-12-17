@@ -348,7 +348,26 @@ function IndexV08Method() {
           ))}
         </dl>
         <p className="rb-small">
-          Zero published bundle/1 runs claim Exact today. Exact requires structured bundle/2 disclosure, local served weight hashes, and the C8-vs-C1 greedy batch-parity probe.
+          Zero published bundle/1 runs claim Exact today. Exact requires structured bundle/2 disclosure, local served weight hashes, a public recipe URL, full setup disclosure, all-rank hardware provenance, and the C8-vs-C1 greedy batch-parity probe.
+        </p>
+      </div>
+      <div className="space-y-2">
+        <h3 className="text-base font-semibold">Bundle/2 probes and orthogonal badges (CLI 0.4.0)</h3>
+        <p className="text-sm text-muted">
+          CLI 0.4.0 adds <code className="font-mono text-xs text-ink">receiptbench-bundle/2</code> while keeping all existing <code className="font-mono text-xs text-ink">bundle/1</code> receipts valid.
+          The default board stays on the shared 83-point baseline until at least 3 independent submitters publish 5 full bundle/2 runs spanning Exact and Approximate divisions with zero open RFC objections.
+        </p>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
+          <li><strong className="text-ink">Passive SSE smoothness observer:</strong> Records TTFT p95/p99, inter-chunk ITL percentiles (p50/p95/p99/max), mean TBT, and burst ratio without changing SparkLab requests or CSVs. Separates malformed SSE lines from benign <code className="font-mono text-xs text-ink">:</code> keep-alive comments.</li>
+          <li><strong className="text-ink">Staggered 4x16K probe:</strong> Starts four salted 16K prompts one second apart for three repeats and tracks the worst inter-chunk pause while prefill and decode overlap.</li>
+          <li><strong className="text-ink">32K replay parity:</strong> Reads reported <code className="font-mono text-xs text-ink">cached_tokens</code> (never fabricated) and compares the first 8 greedy output tokens between cold and warm runs.</li>
+          <li><strong className="text-ink">C8-vs-C1 batch parity:</strong> Runs 8 salted prompts solo and concurrently at temperature 0, seed 42, checking top-1 match rate (&gt;= 0.98) or mean KL (&lt;= 0.005).</li>
+          <li><strong className="text-ink">Vision sanity &amp; context boundary:</strong> Runs 3 tiny deterministic CC0 PNG checks (OCR, color, count; text-only servers report unsupported or N/A) and a live context-window request (128K default, opt-in native plus +1 over-limit rejection).</li>
+          <li><strong className="text-ink">Disclosure &amp; all-rank provenance:</strong> Signs <code className="font-mono text-xs text-ink">disclosure.json</code> (allowlisted non-secret flags only, local weight SHA-256 manifest, setup completeness) and per-GPU rank files with hashed UUIDs. Raw environment values are never published to <code className="font-mono text-xs text-ink">runs.jsonl</code>.</li>
+          <li><strong className="text-ink">Orthogonal badges (zero bonus points):</strong> Receipts show Vision status, probed context window, setup completeness, total/active size class, and diagnostics (<code className="font-mono text-xs text-ink">Buffered-SSE</code> when burst ratio &gt;= 8, <code className="font-mono text-xs text-ink">Replay-Mismatch</code> when cache reuse or parity fails).</li>
+        </ul>
+        <p className="rb-small">
+          <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Read the full bundle/2 schema and ingest contract</a>
         </p>
       </div>
       <p className="text-sm text-muted">
@@ -405,6 +424,7 @@ Total = 100 * raw / measured_max   (capped at 75.0 if safety_cap applies)`}</cod
           </p>
           <div className="rb-row">
             <a className="rb-link" href={SITE.repo + "/blob/main/docs/receiptindex-v08-spec.md"}>Full v0.8 specification</a>
+            <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Bundle/2 schema</a>
             <a className="rb-link" href={SITE.repo + "/blob/main/docs/receiptindex-v08-rfc-2026-12-17.md"}>7-day RFC &amp; feedback</a>
             <a className="rb-link" href={SITE.repo + "/blob/main/lib/receipt-index.ts"}>Read the scoring code</a>
           </div>

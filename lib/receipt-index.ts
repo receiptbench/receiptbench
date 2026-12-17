@@ -1,5 +1,7 @@
+import { resolveDivision } from "./divisions.ts";
 import { loadKeys, readEvidence } from "./evidence.ts";
 import { spreadPct } from "./format.ts";
+import { isRanked } from "./levels.ts";
 import { median } from "./stats.ts";
 import type { LoadGrid, MetricKey, Run, TaskEvidence } from "./types";
 
@@ -42,6 +44,8 @@ export const V08_PENDING_BUNDLE2 = 11;
 export const V08_PENDING_LONG_CONTEXT = 6;
 export const V08_SAFETY_CAP = 75;
 export const V08_WARNING_CAP_THRESHOLD = 5;
+export const V08_CUTOVER_MIN_SUBMITTERS = 3;
+export const V08_CUTOVER_MIN_RUNS = 5;
 const V08_DENOM = 69 * 1 + 40 * 1.5; // 129 fixed weighted task denominator
 
 export function isV08Index(version: IndexVersion): version is "0.8" {
@@ -187,7 +191,40 @@ export type V08Options = {
   requireReplayParity?: boolean;
   /** Optional bundle/2 telemetry fields (11 pts + stream error deductions). */
   telemetry?: V08Telemetry;
+  /**
+   * Opt in to reading verified bundle/2 telemetry directly from the run (plus parity-checked
+   * 32K long-context points) for full 100/100 breakdowns. Defaults to false so the shared
+   * leaderboard stays strictly on the 83/100 baseline until the 3-submitter / 5-run cutover.
+   */
+  includeBundle2?: boolean;
 };
+
+export function isBundle2Run(run: Run): boolean {
+  return run.bundle_format === "receiptbench-bundle/2";
+}
+
+/** Extract validated bundle/2 scoring telemetry from a run, or undefined for bundle/1. */
+export function extractBundle2Telemetry(run: Run): V08Telemetry | undefined {
+  if (!isBundle2Run(run) || !run.bundle2_telemetry || typeof run.bundle2_telemetry !== "object") return undefined;
+  const b = run.bundle2_telemetry;
+  const tel: V08Telemetry = {};
+  if (nonNegative(b.ttft_p95_ms)) tel.ttftP95Ms = b.ttft_p95_ms;
+  if (nonNegative(b.itl_chunk_p99_c1_ms)) tel.itlC1P99Ms = b.itl_chunk_p99_c1_ms;
+  if (nonNegative(b.itl_chunk_p95_c8_ms)) tel.itlC8P95Ms = b.itl_chunk_p95_c8_ms;
+  if (nonNegative(b.staggered_c4_max_gap_ms)) tel.staggerMaxGapMs = b.staggered_c4_max_gap_ms;
+  if (nonNegative(b.probed_context_window)) tel.probedContext = b.probed_context_window;
+  if (positive(b.native_context_window)) tel.nativeContext = b.native_context_window;
+  if (typeof b.replay_reuse_ratio === "number" && Number.isFinite(b.replay_reuse_ratio) &&
+      b.replay_reuse_ratio >= 0 && b.replay_reuse_ratio <= 1.0001) {
+    tel.replayReuseRatio = b.replay_reuse_ratio;
+  }
+  if (typeof b.replay_parity_match === "boolean") tel.replayParityMatch = b.replay_parity_match;
+  const reqErr = nonNegative(b.requests_err) ? b.requests_err : 0;
+  const trunc = nonNegative(b.truncated_streams) ? b.truncated_streams : 0;
+  if (b.requests_err != null || b.truncated_streams != null) tel.reqErrOrTrunc = reqErr + trunc;
+  if (nonNegative(b.malformed_sse_lines)) tel.malformedSse = b.malformed_sse_lines;
+  return tel;
+}
 
 export type V08Score = {
   version: "0.8";
@@ -270,7 +307,9 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
   const input = validatedInputs(run);
   if (!input) return null;
   const { evidence, tasks, draft, adv, c4, c8, wait, worst } = input;
-  const tel = options.telemetry ?? {};
+  const useBundle2 = options.includeBundle2 === true && isBundle2Run(run);
+  const tel = useBundle2 ? { ...(extractBundle2Telemetry(run) ?? {}), ...(options.telemetry ?? {}) } : (options.telemetry ?? {});
+  const includeLongContext = options.includeLongContext ?? useBundle2;
 
   const off = modeStats(tasks);
   const accOff = (off.core + 1.5 * off.hard) / V08_DENOM;
@@ -344,7 +383,7 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
   const reuseDefined = reuseRatio !== undefined && reuseRatio !== null;
   const reuseInvalid = reuseDefined && (!Number.isFinite(reuseRatio) || reuseRatio < 0 || reuseRatio > 1.0001);
   const reuseLow = nonNegative(reuseRatio) && reuseRatio < 0.8;
-  const parityMissing = Boolean(options.includeLongContext) && requireParity && (!reuseDefined || tel.replayParityMatch !== true);
+  const parityMissing = Boolean(includeLongContext) && requireParity && (!reuseDefined || tel.replayParityMatch !== true);
   const replayMismatch = reuseInvalid || reuseLow || tel.replayParityMatch === false || parityMissing;
   const rawReplay = nonNegative(run.metrics.replay_32k_ttft_ms)
     ? (replayMismatch ? 0 : 3 * hypCredit(run.metrics.replay_32k_ttft_ms / 1000, 0.5, 3.0))
@@ -353,7 +392,7 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
   let context = 0, contextMax = 0;
   let cold32k: number | null = null;
   let warmReplay: number | null = null;
-  if (options.includeLongContext) {
+  if (includeLongContext) {
     if (rawCold !== null) { cold32k = rawCold; context += rawCold; contextMax += 3; }
     if (rawReplay !== null) { warmReplay = rawReplay; context += rawReplay; contextMax += 3; }
   }
@@ -362,7 +401,7 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
     : null;
   if (verifiedContext !== null) { context += verifiedContext; contextMax += 2; }
 
-  const longContextObserved = !options.includeLongContext && (rawCold !== null || rawReplay !== null)
+  const longContextObserved = !includeLongContext && (rawCold !== null || rawReplay !== null)
     ? {
         earned: (rawCold ?? 0) + (rawReplay ?? 0),
         max: (rawCold !== null ? 3 : 0) + (rawReplay !== null ? 3 : 0),
@@ -415,6 +454,56 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
       cold32k, warmReplay, verifiedContext,
     },
     longContextObserved,
+  };
+}
+
+export type V08CutoverStatus = {
+  ready: boolean;
+  bundle2Runs: number;
+  independentSubmitters: number;
+  hasExact: boolean;
+  hasApproximate: boolean;
+  openRfcObjections: number;
+  minSubmitters: number;
+  minRuns: number;
+};
+
+/**
+ * Evaluate the documented full 100/100 v0.8 activation gate:
+ * >= 3 independent submitters, >= 5 valid full-100 bundle/2 runs spanning Exact and
+ * Approximate divisions, and 0 open RFC objections. Does not switch the default board.
+ */
+export function canActivateFullV08(runs: Run[], openRfcObjections = 0, defaultDataset = false): V08CutoverStatus {
+  const submitters = new Set<string>();
+  let bundle2Runs = 0;
+  let hasExact = false;
+  let hasApproximate = false;
+  for (const run of runs) {
+    if (run.hidden || run.example || !isRanked(run.cert_level) || !isBundle2Run(run)) continue;
+    const full = scoreV8(run, { includeBundle2: true });
+    if (!full || full.measuredMax !== 100) continue;
+    bundle2Runs += 1;
+    submitters.add(run.submitter.trim().toLowerCase());
+    const div = resolveDivision(run, defaultDataset).division;
+    if (div === "exact") hasExact = true;
+    else if (div === "approximate") hasApproximate = true;
+  }
+  const independentSubmitters = submitters.size;
+  const objections = Number.isFinite(openRfcObjections) && openRfcObjections > 0 ? Math.floor(openRfcObjections) : 0;
+  return {
+    ready:
+      independentSubmitters >= V08_CUTOVER_MIN_SUBMITTERS &&
+      bundle2Runs >= V08_CUTOVER_MIN_RUNS &&
+      hasExact &&
+      hasApproximate &&
+      objections === 0,
+    bundle2Runs,
+    independentSubmitters,
+    hasExact,
+    hasApproximate,
+    openRfcObjections: objections,
+    minSubmitters: V08_CUTOVER_MIN_SUBMITTERS,
+    minRuns: V08_CUTOVER_MIN_RUNS,
   };
 }
 

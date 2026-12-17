@@ -10,6 +10,7 @@ import { SITE } from "@/lib/site";
 import { isRanked } from "@/lib/levels";
 import { useActiveView, useViewFragment } from "./ViewNavigation";
 import type { Run } from "@/lib/types";
+import { Bundle2Badges } from "./Badge";
 import { CopyButton } from "./CopyButton";
 import { Breakdown, Tags, Limit, ScoredTasks } from "./RunSummary";
 import { TaskEvidence } from "./TaskEvidence";
@@ -349,6 +350,7 @@ export function ReceiptView({
                   : "Thinking off"}
             </span>
             <Tags data={data} />
+            <Bundle2Badges run={r} />
           </div>
           <div className="rb-row">
             {place != null && (
@@ -404,7 +406,7 @@ export function ReceiptView({
                 </strong>
               </div>
               {(v08Index || s.mode === "think") && <ScoredTasks index={index} />}
-              <Breakdown data={data} />
+              <Breakdown data={data} run={r} />
               <p className="rb-small">
                 {v08Index
                   ? "Missing fields are excluded from the denominator, never scored as zero. "

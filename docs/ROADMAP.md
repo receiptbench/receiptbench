@@ -7,9 +7,9 @@
    - Read-only routing division labels (`Exact (Unpruned)`, `Approximate / Pruned`, `Undisclosed / Legacy`) appear with zero bonus points.
    - `v0.7`, `v0.6`, `v0.5`, and `v0.4` stay frozen in View options and permanent links.
    - Open feedback window runs through December 24, 2026 (see [`docs/receiptindex-v08-rfc-2026-12-17.md`](receiptindex-v08-rfc-2026-12-17.md)).
-2. **Next: CLI `0.4.0` (`receiptbench-bundle/2`).**
-   - Separate release adding the remaining `11` telemetry points (`TTFT p95`, `ITL chunk p99` C1, `ITL chunk p95` C8, staggered `4x16K` max pause, and verified context window).
-   - Adds warm `32K` replay cache-reuse ratio (`>= 80%`) and greedy output parity checks, C8-vs-C1 greedy batch-parity probe, vision sanity probe, structured `disclosure.json`, local served weight SHA-256 hashes, and all-rank GPU provenance.
+2. **In progress: CLI `0.4.0` (`receiptbench-bundle/2`) implemented; pending PyPI release and site pin bump.**
+   - Implemented in the repository (PR A) with full backend validation, `hfbot.py` ingest, site sanitization, and [`docs/bundle-v2-schema.md`](bundle-v2-schema.md). Website copy-paste commands remain pinned to `0.3.2` until `cli-v0.4.0` is tagged and verified on PyPI (PR B).
+   - Supplies the remaining `11` telemetry points (`TTFT p95`, `ITL chunk p99` C1, `ITL chunk p95` C8, staggered `4x16K` max pause, and verified context window) plus warm `32K` replay cache-reuse ratio (`>= 80%`) and greedy output parity, C8-vs-C1 greedy batch-parity probe, vision sanity probe, structured `disclosure.json`, local served weight SHA-256 hashes, all-rank GPU provenance, explicit error component sums, and `ttfat_ms`.
 3. **Full `100 / 100` `bundle/2` promotion gate.**
    - Enable the full `100 / 100` `v0.8` denominator on the shared board once at least **3 independent submitters** and at least **5** valid `bundle/2` runs (spanning `Exact` and `Approximate`) are published and no open math or telemetry objections remain.
    - Keep legacy `bundle/1` runs clearly labeled and never rank them silently ahead of full `100 / 100` runs.
