@@ -41,14 +41,13 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
       <SubmitFlow dsFlag={dsFlag} />
 
       <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
-        <strong className="text-ink">CLI 0.4.0 (bundle/2) note:</strong>{" "}
-        The copy-paste commands above stay pinned to CLI {CLI_VERSION} until CLI 0.4.0 is published to PyPI.
-        Once published, CLI 0.4.0 will automatically run the new bundle/2 probes (smoothness observer, staggered 4x16K, 32K replay parity, C8-vs-C1 batch parity, vision sanity, and context boundary) and add optional disclosure flags such as{" "}
+        <strong className="text-ink">CLI {CLI_VERSION} (bundle/2):</strong>{" "}
+        The copy-paste commands above use CLI {CLI_VERSION} from PyPI and automatically run the bundle/2 probes (smoothness observer, staggered 4x16K, 32K replay parity, C8-vs-C1 batch parity, vision sanity, and context boundary), plus optional disclosure flags such as{" "}
         <code className="font-mono text-xs text-ink">--routing-exact</code>,{" "}
         <code className="font-mono text-xs text-ink">--weights-dir</code>,{" "}
         <code className="font-mono text-xs text-ink">--setup-completeness</code>, and{" "}
         <code className="font-mono text-xs text-ink">--probe-native-ctx</code>.{" "}
-        All existing CLI {CLI_VERSION} flags stay valid.{" "}
+        All earlier CLI 0.3.2 flags stay valid.{" "}
         <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">Read the bundle/2 schema</a>
       </div>
 

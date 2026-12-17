@@ -1,6 +1,6 @@
 # `receiptbench-bundle/2` Schema and Ingest Contract
 
-**Status:** Implemented in CLI `0.4.0` (pending PyPI publish and site `CLI_VERSION` bump)
+**Status:** Live in CLI `0.4.0` (published on PyPI and pinned on the website)
 **Date:** 2026-12-17
 **Companion spec:** [`docs/receiptindex-v08-spec.md`](receiptindex-v08-spec.md)
 **Reference code:** [`cli/receiptbench/bundle.py`](../cli/receiptbench/bundle.py), [`cli/receiptbench/validate.py`](../cli/receiptbench/validate.py), [`cli/receiptbench/disclosure.py`](../cli/receiptbench/disclosure.py), [`cli/receiptbench/smoothness.py`](../cli/receiptbench/smoothness.py), [`cli/receiptbench/probes_v2.py`](../cli/receiptbench/probes_v2.py), [`cli/receiptbench/rows.py`](../cli/receiptbench/rows.py), [`lib/rowcheck.ts`](../lib/rowcheck.ts), [`lib/data.ts`](../lib/data.ts)
