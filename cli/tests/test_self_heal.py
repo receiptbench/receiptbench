@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from receiptbench import bundle, capture, cli, harness, metrics, retok
 from receiptbench.fixture import tool_eval_fixture
-from receiptbench.pins import HARNESSES, MEASURE_SECONDS, NOISE_FAIL, SPARKLAB_SAMPLING, SPEC_VERSION
+from receiptbench.pins import BUNDLE_FORMAT_V1, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, SPARKLAB_SAMPLING, SPEC_VERSION
 from receiptbench.validate import validate_members
 
 
@@ -600,7 +600,7 @@ class WarmRetrySparklabTests(unittest.TestCase):
         }
         files["result.json"] = json.dumps(result).encode()
         rbz = self.tmp / "noisy.rbz"
-        bundle.write(files, rbz, key, "2026-12-10T00:00:00+00:00")
+        bundle.write(files, rbz, key, "2026-12-10T00:00:00+00:00", bundle_format=BUNDLE_FORMAT_V1)
         rep, _ = validate_members(bundle.read(rbz))
         self.assertEqual(rep.level, "submitted")
         noise_check = [c for c in rep.checks if "repeat noise" in c["label"].lower()][0]

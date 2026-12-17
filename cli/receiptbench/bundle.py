@@ -24,7 +24,7 @@ NAME_CAPS = [
     (re.compile(r"^result\.json$"), 64 * KIB),
     (re.compile(r"^disclosure\.json$"), 32 * KIB),
     (re.compile(r"^probes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$"), 256 * KIB),
-    (re.compile(r"^provenance/ranks/rank-[0-9]{1,3}\.json$"), 32 * KIB),
+    (re.compile(r"^provenance/ranks/rank-(?:[0-9]|1[0-5])\.json$"), 32 * KIB),
     (re.compile(r"^provenance/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$"), 256 * KIB),
     (re.compile(r"^raw/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.csv$"), 5 * MIB),
     (re.compile(r"^raw/tool-eval-(?:think|no_think)\.json$"), 20 * MIB),

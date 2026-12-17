@@ -106,8 +106,13 @@ def _run_sparklab_once(cmd, observer=None, workload=None, warm=0):
     if observer is None:
         subprocess.run(cmd, check=True)
         return
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, bufsize=1)
+    run_cmd = list(cmd)
+    if run_cmd and run_cmd[0] == sys.executable and (len(run_cmd) < 2 or run_cmd[1] != "-u"):
+        run_cmd.insert(1, "-u")
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    proc = subprocess.Popen(run_cmd, stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
     assert proc.stdout is not None
+    aborted = False
     try:
         for line in proc.stdout:
             sys.stdout.write(line)
@@ -115,16 +120,39 @@ def _run_sparklab_once(cmd, observer=None, workload=None, warm=0):
             m = _SPARKLAB_PHASE_RE.match(line.strip())
             if m:
                 observer.set_context(workload or m.group(3), int(m.group(1)), int(m.group(2)), warmup_seconds=warm)
+    except BaseException:
+        aborted = True
+        raise
     finally:
-        proc.stdout.close()
-    rc = proc.wait()
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+        if proc.poll() is None:
+            if aborted:
+                proc.terminate()
+            try:
+                proc.wait(timeout=5 if aborted else None)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            except BaseException:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                raise
+    rc = proc.returncode if proc.returncode is not None else proc.wait()
     if rc != 0:
-        raise subprocess.CalledProcessError(rc, cmd)
+        raise subprocess.CalledProcessError(rc, run_cmd)
 
 
 def run_sparklab(path, args, outdir, quick=False, observer=None):
     csvs = []
-    base_url = observer.base_url if observer is not None else normalize_openai_base_url(args.base_url)
+    base_url = normalize_openai_base_url(observer.base_url if observer is not None else args.base_url)
     conc = QUICK_CONCURRENCY if quick else CONCURRENCY
     reps = QUICK_REPEATS if quick else REPEATS
     warm = QUICK_WARMUP_SECONDS if quick else WARMUP_SECONDS

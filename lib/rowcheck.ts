@@ -5,7 +5,9 @@
 import {
   MODEL_SOURCES,
   type Bundle2Telemetry,
+  type Division,
   type ModelLineage,
+  type ProbedCtxSource,
   type RunDisclosure,
   type SetupCompleteness,
   type VisionStatus,
@@ -27,7 +29,22 @@ export const START_STATES = ["cold", "warm"];
 export const BUNDLE_FORMATS = ["receiptbench-bundle/1", "receiptbench-bundle/2"] as const;
 export const VISION_STATUSES = ["verified", "failed", "unsupported", "not_applicable", "error"] as const;
 export const SETUP_COMPLETENESS_VALUES = ["full", "partial", "private"] as const;
+export const PROBED_CTX_SOURCES = ["usage", "estimated"] as const;
 export const DIVISIONS = ["exact", "approximate", "undisclosed"] as const;
+export const BUNDLE2_METRIC_KEYS = [
+  "ttft_p95_ms",
+  "itl_chunk_p99_c1_ms",
+  "itl_chunk_p95_c8_ms",
+  "staggered_c4_max_gap_ms",
+  "replay_reuse_ratio",
+  "replay_parity_match",
+  "ttfat_ms",
+  "requests_err",
+  "truncated_streams",
+  "malformed_sse_lines",
+  "ungraded_tool_eval_think",
+  "ungraded_tool_eval_no_think",
+] as const;
 const SPEC_MODES = ["none", "ngram", "draft", "eagle", "mtp"] as const;
 const PRUNING_FLAG_RE = /^[A-Za-z0-9][A-Za-z0-9._:=/-]{0,63}$/;
 const KV_DTYPE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
@@ -354,11 +371,29 @@ export function sanitizeBundle2Telemetry(raw: unknown): Bundle2Telemetry | undef
   for (const key of ["buffered_sse", "replay_parity_match", "batch_parity_passed", "over_limit_rejected", "single_mode_model"] as const) {
     if (typeof raw[key] === "boolean") out[key] = raw[key];
   }
+  if (typeof raw.probed_ctx_source === "string" && (PROBED_CTX_SOURCES as readonly string[]).includes(raw.probed_ctx_source)) {
+    out.probed_ctx_source = raw.probed_ctx_source as ProbedCtxSource;
+  }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** Minimum expected rank count matching cli/receiptbench/disclosure.py expected_min_ranks. */
+export function expectedMinRanks(hardwareClass?: string | null, gpus?: unknown): number {
+  const gpuCount = Array.isArray(gpus) ? gpus.length : 0;
+  let mult = 1;
+  if (typeof hardwareClass === "string") {
+    const m = /-(\d+)x$/.exec(hardwareClass);
+    if (m) mult = Math.max(1, Number(m[1]));
+  }
+  return Math.max(1, gpuCount, mult);
+}
+
 /** Rebuild a safe bundle/2 disclosure summary (never copies env_vars or free text). */
-export function sanitizeBundle2Disclosure(raw: unknown, telemetry?: Bundle2Telemetry): RunDisclosure | undefined {
+export function sanitizeBundle2Disclosure(
+  raw: unknown,
+  telemetry?: Bundle2Telemetry,
+  hardware?: { hardware_class?: string | null; gpus?: unknown },
+): RunDisclosure | undefined {
   if (!isObj(raw)) return undefined;
   if (raw.schema_version !== 1) return undefined;
   const routing_exact = typeof raw.routing_exact === "boolean" ? raw.routing_exact : null;
@@ -380,11 +415,17 @@ export function sanitizeBundle2Disclosure(raw: unknown, telemetry?: Bundle2Telem
   if (telemetry?.batch_parity_passed === false) {
     batch_parity_passed = false;
   } else if (batch_parity_passed === true) {
-    const confirmed = telemetry?.batch_parity_passed === true && (telemetry.batch_parity_prompt_count ?? 0) >= 8;
+    const rateOk = typeof telemetry?.batch_parity_top1_match_rate === "number" && telemetry.batch_parity_top1_match_rate >= 0.98;
+    const klOk = typeof telemetry?.batch_parity_mean_kl === "number" && telemetry.batch_parity_mean_kl <= 0.005;
+    const confirmed =
+      telemetry?.batch_parity_passed === true &&
+      (telemetry.batch_parity_prompt_count ?? 0) >= 8 &&
+      (rateOk || klOk);
     if (!confirmed) batch_parity_passed = null;
   }
   const rank_count = finiteIn(raw.rank_count, 0, 16, true) ?? 0;
-  const all_ranks_captured = raw.all_ranks_captured === true && rank_count >= 1;
+  const minRanks = expectedMinRanks(hardware?.hardware_class, hardware?.gpus);
+  const all_ranks_captured = raw.all_ranks_captured === true && rank_count >= minRanks;
   const spec_decoding_mode = typeof raw.spec_decoding_mode === "string" &&
     (SPEC_MODES as readonly string[]).includes(raw.spec_decoding_mode)
     ? raw.spec_decoding_mode
@@ -420,6 +461,21 @@ export function sanitizeVisionStatus(raw: unknown): VisionStatus | undefined {
   return typeof raw === "string" && (VISION_STATUSES as readonly string[]).includes(raw)
     ? (raw as VisionStatus)
     : undefined;
+}
+
+/** Combine bot-assigned bundle/2 division with client recomputation (never upgrade past the bot). */
+export function resolvePublishedDivision(
+  isV2: boolean,
+  rawDivision: unknown,
+  computed: { division: Division; reason: string },
+): { division: Division; reason: string } {
+  if (isV2 && rawDivision === "approximate" && computed.division !== "approximate") {
+    return { division: "approximate", reason: "Submission validator classified this run as approximate." };
+  }
+  if (isV2 && rawDivision === "undisclosed" && computed.division === "exact") {
+    return { division: "undisclosed", reason: "Submission validator did not grant Exact division." };
+  }
+  return { division: computed.division, reason: computed.reason };
 }
 
 /** POSIX single-quote a value for copy-paste shell commands: wrap in ' and escape ' as '\''. */

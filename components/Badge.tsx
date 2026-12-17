@@ -72,7 +72,7 @@ export function ExampleTag() {
 }
 
 function formatCtxLabel(tokens: number): string {
-  if (tokens >= 1_000_000) {
+  if (tokens >= 1_048_576) {
     const m = tokens / 1_048_576;
     return (Number.isInteger(m) ? m.toFixed(0) : m.toFixed(1)) + "M";
   }
@@ -99,11 +99,28 @@ export function Bundle2Badges({ run }: { run: Run }) {
   } else if (vis === "not_applicable") {
     pills.push({ key: "vision", label: "Vision: N/A", title: "Marked text-only or vision probe skipped." });
   }
-  if (typeof run.probed_context_window === "number" && run.probed_context_window >= 1024) {
+  const tel = run.bundle2_telemetry;
+  if (
+    tel?.probed_ctx_source === "usage" &&
+    typeof run.probed_context_window === "number" &&
+    run.probed_context_window >= 1024
+  ) {
     pills.push({
       key: "ctx",
       label: "Probed " + formatCtxLabel(run.probed_context_window),
-      title: `Live accepted context boundary: ${run.probed_context_window.toLocaleString("en-US")} tokens.`,
+      title: `Live accepted context boundary confirmed by usage.prompt_tokens: ${run.probed_context_window.toLocaleString("en-US")} tokens.`,
+    });
+  } else if (
+    tel?.probed_ctx_source === "estimated" ||
+    typeof run.native_context_window === "number" ||
+    typeof run.context_window === "number"
+  ) {
+    pills.push({
+      key: "ctx",
+      label: "Declared only",
+      title: tel?.probed_ctx_source === "estimated"
+        ? "Server omitted usage.prompt_tokens on the context probe; treated as unconfirmed."
+        : "Context window was declared without a usage-confirmed boundary probe.",
     });
   }
   const setup = run.setup_completeness;
@@ -118,7 +135,6 @@ export function Bundle2Badges({ run }: { run: Run }) {
       title: `Declared total parameters: ${run.model_total_params_b}B (filter metadata, never a handicap).`,
     });
   }
-  const tel = run.bundle2_telemetry;
   if (tel?.buffered_sse === true) {
     pills.push({ key: "buffered", label: "Buffered-SSE", tone: "warn", title: "High burst ratio detected (itl_chunk_p50_ms / tbt_ms_mean >= 8.0)." });
   }

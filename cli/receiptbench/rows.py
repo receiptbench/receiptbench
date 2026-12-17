@@ -53,6 +53,16 @@ ERROR_COMPONENT_KEYS = (
     "ungraded_tool_eval_think",
     "ungraded_tool_eval_no_think",
 )
+BUNDLE2_METRIC_KEYS = frozenset({
+    "ttft_p95_ms",
+    "itl_chunk_p99_c1_ms",
+    "itl_chunk_p95_c8_ms",
+    "staggered_c4_max_gap_ms",
+    "replay_reuse_ratio",
+    "replay_parity_match",
+    "ttfat_ms",
+    *ERROR_COMPONENT_KEYS,
+})
 REPEAT_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")
 HARNESS_NAMES = ("sparklab", "tool-eval-bench")
 
@@ -404,16 +414,20 @@ def _opt_num(val, lo, hi, integer=False):
     return val if lo <= val <= hi else None
 
 
-_RANK_NAME_RE = re.compile(r"^provenance/ranks/rank-([0-9]{1,3})\.json$")
+_RANK_NAME_RE = re.compile(r"^provenance/ranks/rank-([0-9]|1[0-5])\.json$")
 
 
 def attach_bundle2_fields(row, members, result, bundle_format, csv_rows=None):
     """Attach server-verified bundle/2 metadata, telemetry, and division to a published row.
 
     Reads strictly from already-validated signed archive members, never from untrusted
-    client-supplied summary claims or free-text fields. Does nothing for bundle/1.
+    client-supplied summary claims or free-text fields. Strips bundle/2-only metric keys
+    for bundle/1 rows.
     """
     if bundle_format != BUNDLE_FORMAT or not isinstance(members, dict):
+        if isinstance(row.get("metrics"), dict):
+            for k in BUNDLE2_METRIC_KEYS:
+                row["metrics"].pop(k, None)
         return row
 
     disc = _read_member_obj(members, "disclosure.json")
@@ -528,9 +542,13 @@ def attach_bundle2_fields(row, members, result, bundle_format, csv_rows=None):
     if isinstance(ctx, dict) and ctx.get("status") == "measured" and ctx.get("boundary_accepted") is True:
         pc = _opt_num(ctx.get("probed_ctx"), 1, 100_000_000, integer=True)
         nc = _opt_num(ctx.get("native_ctx"), 1, 100_000_000, integer=True)
+        src = ctx.get("probed_ctx_source")
+        if src in ("usage", "estimated"):
+            tel["probed_ctx_source"] = src
         if pc is not None:
             tel["probed_context_window"] = pc
-            row["probed_context_window"] = pc
+            if src == "usage":
+                row["probed_context_window"] = pc
         if nc is not None:
             tel["native_context_window"] = nc
             row["native_context_window"] = nc

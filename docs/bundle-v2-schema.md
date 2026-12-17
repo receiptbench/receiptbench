@@ -1,8 +1,8 @@
 # `receiptbench-bundle/2` Schema and Ingest Contract
 
-**Status:** Implemented in CLI `0.4.0` (pending PyPI publish and site `CLI_VERSION` bump)  
-**Date:** 2026-12-17  
-**Companion spec:** [`docs/receiptindex-v08-spec.md`](receiptindex-v08-spec.md)  
+**Status:** Implemented in CLI `0.4.0` (pending PyPI publish and site `CLI_VERSION` bump)
+**Date:** 2026-12-17
+**Companion spec:** [`docs/receiptindex-v08-spec.md`](receiptindex-v08-spec.md)
 **Reference code:** [`cli/receiptbench/bundle.py`](../cli/receiptbench/bundle.py), [`cli/receiptbench/validate.py`](../cli/receiptbench/validate.py), [`cli/receiptbench/disclosure.py`](../cli/receiptbench/disclosure.py), [`cli/receiptbench/smoothness.py`](../cli/receiptbench/smoothness.py), [`cli/receiptbench/probes_v2.py`](../cli/receiptbench/probes_v2.py), [`cli/receiptbench/rows.py`](../cli/receiptbench/rows.py), [`lib/rowcheck.ts`](../lib/rowcheck.ts), [`lib/data.ts`](../lib/data.ts)
 
 ## Plain-English summary
@@ -40,7 +40,7 @@ A `.rbz` archive is a gzip-compressed tar archive containing only regular files 
 | `raw/*.csv` | 5 MiB | Required | Required | Unmodified signed SparkLab CSV outputs |
 | `raw/tool-eval-{think,no_think}.json` | 20 MiB | Required | Required | Unmodified signed Tool-Eval Hard Mode reports |
 
-To keep `result.json` safely under its 64 KiB cap, CLI `0.4.0` writes `disclosure.json`, `probes/*.json`, and `provenance/ranks/rank-*.json` only as standalone signed files and does not embed them inside `result.json`'s `provenance` object. For backward compatibility with `evidence.py`, `provenance/prefix_replay.json` is kept identical to `probes/prefix_replay.json`, and `validate.py` verifies exact JSON equality when both exist.
+To keep `result.json` safely under its 64 KiB cap, CLI `0.4.0` writes `disclosure.json`, `provenance/ranks/rank-*.json`, and all new `bundle/2` probes (`smoothness`, `staggered_c4`, `batch_parity`, `vision`, `context`) strictly as standalone signed files without embedding them inside `result.json`'s `provenance` object. For backward compatibility with `evidence.py`, the compact `prefix_replay` summary (~1 KiB) remains in `result.json`'s `provenance` object alongside `provenance/prefix_replay.json` and `probes/prefix_replay.json`, and `validate.py` verifies exact JSON equality between `probes/prefix_replay.json` and `provenance/prefix_replay.json` when both exist.
 
 ---
 
@@ -53,7 +53,7 @@ To keep `result.json` safely under its 64 KiB cap, CLI `0.4.0` writes `disclosur
 | `schema_version` | integer | No | Must equal `1` |
 | `routing_exact` | boolean | Yes | Default `null` (never auto-`true`) |
 | `pruning_flags` | array of strings | No | 0 to 32 items matching `^[A-Za-z0-9][A-Za-z0-9._:=/-]{0,63}$` |
-| `env_vars` | object | No | Keys strictly in `ALLOWED_ENV_VARS` (see Section 5); never copied to `runs.jsonl` |
+| `env_vars` | object | No | Keys strictly in `ALLOWED_ENV_VARS` (see Section 4); never copied to `runs.jsonl` |
 | `served_weights_sha256` | string | Yes | 64-char lowercase hex SHA-256 of canonical `{"files":{rel_posix:sha256}}` |
 | `weights_file_count` | integer | No | `1..2048` when `served_weights_sha256` is non-null, else `0` |
 | `spec_decoding_mode` | string | No | `none`, `ngram`, `draft`, `eagle`, or `mtp` |
@@ -61,7 +61,7 @@ To keep `result.json` safely under its 64 KiB cap, CLI `0.4.0` writes `disclosur
 | `kv_cache_dtype` | string | Yes | Matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$` |
 | `model_total_params_b` | number | Yes | `(0, 100000]` |
 | `model_active_params_b` | number | Yes | `(0, 100000]` and `<= model_total_params_b` |
-| `recipe_url` | string | Yes | `https://` URL, `<= 300` chars, no `user:pass@` credentials; must match `result.recipe_url` |
+| `recipe_url` | string | Yes | `https://` URL, `<= 300` chars, no `user:pass@` credentials, no leading/trailing whitespace or control chars; must match `result.recipe_url` |
 | `setup_completeness` | string | No | `full`, `partial` (default), or `private` |
 | `single_mode_model` | boolean | Yes | `true` when model lacks a native thinking toggle, else `false` or `null` |
 
@@ -109,8 +109,8 @@ Three streaming passes over `/v1/chat/completions` (`temperature = 0`, `seed = 4
 - `cold_tok_s`: equals `prefill_32k_toks`.
 - `warm_ttft_s`: `round(replay_ttft_ms / 1000.0, 4)`.
 - `cached_tokens_reused`: non-negative int from Pass 2 `usage.prompt_tokens_details.cached_tokens`, or `null` if omitted by the server.
-- `reuse_ratio`: `round(cached_tokens_reused / denom, 6)` in `[0.0, 1.0001]` where `denom = warm_prompt_tokens or prompt_tokens`; `null` if omitted or if `cached_tokens_reused / denom > 1.0001`.
-- `greedy_parity_match`: boolean or `null` (when parity pass fails).
+- `reuse_ratio`: `round(cached_tokens_reused / denom, 6)` in `[0.0, 1.0001]` where `denom = warm_prompt_tokens or prompt_tokens`; must be `null` when `cached_tokens_reused` is `null` or exceeds `1.0001 * denom`, and is required to match within `1e-4` whenever `cached_tokens_reused` is present and in range.
+- `greedy_parity_match`: boolean or `null` (when parity pass fails). Whenever non-null, `parity_method` must be non-null and `compared_tokens` must be an integer `>= 1`.
 - `parity_method`: `"token_ids"` (when integer token IDs are returned), `"logprobs_tokens"` (when `logprobs.content[].token` strings are returned), `"text_prefix"` (normalized whitespace tokens), or `null`.
 - `compared_tokens`, `cold_sample`, `warm_sample` (scrubbed, capped at 160 chars).
 
@@ -123,8 +123,8 @@ Three streaming passes over `/v1/chat/completions` (`temperature = 0`, `seed = 4
 - `tokens_compared`, `tokens_matched`: integers summing `per_prompt[*]`. Per-prompt comparison uses `max(len(solo), len(batch))` so truncated batch output cannot score 100%.
 - `top1_match_rate`: `round(tokens_matched / tokens_compared, 6)` in `[0.0, 1.0]`.
 - `mean_kl`: non-negative float (weighted mean of normalized `KL(P || Q)` over overlapping top-logprob unions) or `null` when logprobs are unavailable.
-- `passed`: `top1_match_rate >= 0.98` or `(mean_kl is not None and mean_kl <= 0.005)`.
-- `per_prompt[]`: numeric-only records (`index`, `tokens_compared`, `tokens_matched`, `match_rate`, `mean_kl`, `kl_positions`, `comparison_mode`).
+- `passed`: `top1_match_rate >= 0.98` or (`mean_kl is not None`, `mean_kl <= 0.005`, and total `kl_positions >= 0.95 * tokens_compared` so sparse single-token KL cannot bypass `top1_match_rate`). Must be `null` when `status` is `skipped` or `error`.
+- `per_prompt[]`: numeric-only records (`index`, `tokens_compared`, `tokens_matched`, `match_rate`, `mean_kl`, `kl_positions`, `comparison_mode`). Validator enforces `0 <= kl_positions <= tokens_compared`, `(mean_kl is None) == (kl_positions == 0)`, and `match_rate == tokens_matched / tokens_compared` within `1e-4`.
 
 ### 2.6 `probes/vision.json`
 
@@ -136,21 +136,23 @@ Three streaming passes over `/v1/chat/completions` (`temperature = 0`, `seed = 4
 
 - `status`: `verified` (3/3 pass), `failed` (accepted images, `< 3` pass), `unsupported` (HTTP 400/422 or explicit unsupported-image error), `not_applicable` (`--text-only` / `--skip-vision-probe`), or `error` (timeout/5xx).
 - `total_count`: `3`; `passed_count`: `0..3`.
-- `checks[]`: `check`, `image_sha256`, `passed`, `http_status`, `answer_len` (no raw model text stored).
+- `checks[]`: exact allowlisted keys `check`, `image_sha256`, `passed`, `http_status`, `answer_len` (no raw model text or extra keys allowed). For `verified` and `failed`, all 3 distinct canonical names and canonical `image_sha256` digests are required. Sends `chat_template_kwargs: {"enable_thinking": false}` (retrying once without it on HTTP 400/422) and retries once with `max_tokens = 256` if a thinking-by-default model returns empty `content` with non-empty `reasoning_content`.
 
 ### 2.7 `probes/context.json`
 
-Live request at `target_ctx` (`131072` default when declared `context_window >= 131072`, else declared `context_window`; `--probe-native-ctx` probes `native_context_window` up to `4,000,000` tokens subject to a `16 MiB` payload cap). Skipped on `--quick`, `--skip-context-probe`, or missing/`< 1024` `context_window`.
+Live request at `target_ctx` (`131072` default when declared `context_window >= 131072`, else declared `context_window`; `--probe-native-ctx` probes `native_context_window` up to `4,000,000` tokens subject to a `16 MiB` payload cap). Skipped on `--quick`, `--skip-context-probe`, or missing/`< 1024` `context_window`. Runs a small 64-unit calibration request first when `usage.prompt_tokens` is available to measure tokenizer density before sizing the boundary payload and scaling the `+1` over-limit check.
 
 - `status`: `measured`, `failed`, `skipped`, or `error`.
 - `boundary_accepted`: boolean or `null`.
 - `target_ctx`, `declared_ctx`, `native_ctx`, `probed_ctx`, `prompt_tokens`: positive integers or `null`.
-- `probed_ctx_source`: `"usage"` or `"estimated"` (or `null`).
+- `probed_ctx_source`: `"usage"` or `"estimated"` (required when `status == "measured"`).
+  - When `"usage"`, `validate.py` requires `probed_ctx == prompt_tokens` (positive integer). **Only `"usage"`-confirmed probes earn the 2 `verifiedContext` points in `scoreV8`, populate top-level `probed_context_window`, and display the `Probed ...` badge.**
+  - When `"estimated"`, `validate.py` requires `prompt_tokens is null` and `0 < probed_ctx <= target_ctx`. The estimate stays recorded inside `bundle2_telemetry` for transparency, is excluded from `measuredMax` (not scored), and displays `Declared only`.
 - `over_limit_checked`, `over_limit_rejected`, `over_limit_status`: checked when `boundary_accepted` and `probe_native_ctx` or `target_ctx == native_ctx` (uncapped).
 
 ### 2.8 `provenance/ranks/rank-N.json`
 
-One file per GPU/rank (`rank-0.json` through `rank-(N-1).json`, max 16), captured via `nvidia-smi`, falling back to `rocm-smi`, Apple Silicon `sysctl`, or CPU info, plus optional local peer JSON files passed via `--rank-provenance` (never SSH or `sudo`).
+One file per GPU/rank (`rank-0.json` through `rank-15.json`, max 16, strict regex `^provenance/ranks/rank-(?:[0-9]|1[0-5])\.json$`, no leading zeros), captured via `nvidia-smi`, falling back to `rocm-smi`, or (when no `--rank-provenance` peer files are supplied) Apple Silicon `sysctl` or CPU info, plus optional local peer JSON files passed via `--rank-provenance` (never SSH or `sudo`).
 
 - `gpu_uuid_sha256_16`: first 16 lowercase hex chars of SHA-256 of the GPU UUID (or `null`). Raw UUID fields (`uuid`, `gpu_uuid`) are forbidden by `validate.py`.
 - `vendor`: `nvidia`, `amd`, `apple`, `cpu`, or `other`.
@@ -168,8 +170,8 @@ One file per GPU/rank (`rank-0.json` through `rank-(N-1).json`, max 16), capture
 
 ## 3. Validation, ingest, and anti-spoofing rules
 
-1. **`validate.py`:** Accepts `receiptbench-bundle/1` (unchanged checks, plus rejects any smuggled `disclosure.json`, `probes/*`, or `provenance/ranks/*` member) and `receiptbench-bundle/2` (requires valid `disclosure.json`, explicit error component fields matching their sum, valid rank entries, known probes only, exact equality between `probes/prefix_replay.json` and `provenance/prefix_replay.json`, strict bounds, and median/summary recomputation against signed per-repeat/per-prompt records). Also rejects `result.json` metrics claiming smoothness, staggered, or replay-parity numbers when the corresponding probe is missing or unavailable.
-2. **`rows.py` + `hfbot.py`:** `build_row` ignores any client-supplied `division`, `division_evidence`, `inferred_division`, `division_reason`, `disclosure`, `bundle_format`, `bundle2_telemetry`, or `v08_telemetry` in `result.json`. After `validate_members` succeeds, `hfbot.py` reads `manifest.json["format"]` and calls `rows.attach_bundle2_fields`, which reconstructs `bundle_format`, sanitized `disclosure` (without `env_vars`), server-computed `division` + `division_evidence`, `bundle2_telemetry`, and orthogonal badge metadata strictly from the signed archive members.
+1. **`validate.py`:** Accepts `receiptbench-bundle/1` (unchanged checks, plus rejects any smuggled `disclosure.json`, `probes/*`, `provenance/ranks/*` member, or `bundle/2`-only metric keys in `result.json`) and `receiptbench-bundle/2` (requires valid `disclosure.json`, explicit error component fields matching their sum, valid rank entries with strict filenames, known probes only, exact equality between `probes/prefix_replay.json` and `provenance/prefix_replay.json`, strict bounds, and median/summary recomputation against signed per-repeat/per-prompt records). Also rejects `result.json` metrics claiming smoothness, staggered, or replay-parity numbers when the corresponding probe is missing or unavailable.
+2. **`rows.py` + `hfbot.py`:** `build_row` ignores any client-supplied `division`, `division_evidence`, `inferred_division`, `division_reason`, `disclosure`, `bundle_format`, `bundle2_telemetry`, or `v08_telemetry` in `result.json`. After `validate_members` succeeds, `hfbot.py` reads `manifest.json["format"]` and calls `rows.attach_bundle2_fields`, which strips `bundle/2`-only metric keys on `bundle/1` and otherwise reconstructs `bundle_format`, sanitized `disclosure` (without `env_vars`), server-computed `division` + `division_evidence`, `bundle2_telemetry`, and orthogonal badge metadata strictly from the signed archive members.
 3. **Why `Exact` is never self-asserted:** Both `disclosure.compute_division` (bot) and `lib/divisions.ts` (site) grant `exact` **only** when all 9 conditions hold:
    - `bundle_format == "receiptbench-bundle/2"`
    - No non-negated pruning/coalescing token in `quant`, `engine_version`, `launch_args`, or `notes` (and no archived pruning record match on `receiptbench/results`)
@@ -180,7 +182,7 @@ One file per GPU/rank (`rank-0.json` through `rank-(N-1).json`, max 16), capture
    - `recipe_url` is a valid `https://` URL without credentials matching `disclosure.recipe_url`
    - `disclosure.setup_completeness === "full"`
    - `all_ranks_captured === true` (contiguous valid rank files covering at least `max(1, len(gpus), hardware_class_multiplier)`)
-4. **`lib/rowcheck.ts` + `lib/data.ts`:** `getDatasetRuns` strips `notes`, `inferred_division`, `division_reason`, raw `division`, `division_evidence`, `disclosure`, `bundle2_telemetry`, `v08_telemetry`, and badge fields from every row first. Only when `bundle_format === "receiptbench-bundle/2"` does it rebuild sanitized `disclosure` and `bundle2_telemetry` objects via `sanitizeBundle2Disclosure` and `sanitizeBundle2Telemetry`, and recompute `inferred_division` server-side (never promoting a bot-marked `approximate` row to `exact`).
+4. **`lib/rowcheck.ts` + `lib/data.ts`:** `getDatasetRuns` strips `notes`, `inferred_division`, `division_reason`, raw `division`, `division_evidence`, `disclosure`, `bundle2_telemetry`, `v08_telemetry`, and badge fields from every row first (and strips `bundle/2`-only metric keys when not `bundle/2`). Only when `bundle_format === "receiptbench-bundle/2"` does it rebuild sanitized `disclosure` and `bundle2_telemetry` objects via `sanitizeBundle2Disclosure` (cross-checking batch-parity thresholds and minimum rank count against `hardware`) and `sanitizeBundle2Telemetry`, deriving `probed_context_window` (only when `probed_ctx_source === "usage"`) and `setup_completeness` strictly from those sanitized objects, and combining division via `resolvePublishedDivision` (preserving bot-assigned `approximate` over any non-approximate recomputation, and never promoting bot-assigned `undisclosed` to `exact`).
 
 ---
 
@@ -188,7 +190,7 @@ One file per GPU/rank (`rank-0.json` through `rank-(N-1).json`, max 16), capture
 
 `disclosure.json` never reads `os.environ`. Only variables explicitly passed via `--disclose-env KEY=VAL` or `--env-file FILE` are inspected, and `redact.redact_env_vars` keeps **only** keys listed in `ALLOWED_ENV_VARS` (`cli/receiptbench/redact.py`) covering non-secret CUDA, ROCm, NCCL, PyTorch, vLLM, SGLang, llama.cpp, Ollama, FlashInfer, tokenizers, and ExLlama tuning flags.
 
-- Any key outside `ALLOWED_ENV_VARS` or matching `SECRET_ENV_NAME` (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PWD`, `PASS`, `AUTH`, `CREDENTIAL`, `BEARER`, `COOKIE`, `SESSION`, `PRIVATE_KEY`, `ACCESS_KEY`) is dropped completely.
+- Any key outside `ALLOWED_ENV_VARS` or matching `SECRET_ENV_NAME` (`API_KEY`, `TOKEN` excluding exact `TOKENIZERS_PARALLELISM`, `SECRET`, `PASSWORD`, `PASSWD`, `PWD`, `PASS`, `AUTH`, `CREDENTIAL`, `BEARER`, `COOKIE`, `SESSION`, `PRIVATE_KEY`, `ACCESS_KEY`) is dropped completely.
 - Any value containing `/`, `\`, `@`, `~`, control chars, IP addresses, private/Tailscale hostnames, UUIDs, URL userinfo, or secret-like prefixes/entropy is replaced with `<redacted>`.
 - Even allowlisted `env_vars` stay inside the signed `.rbz` archive and are **not** copied into `runs.jsonl`.
 

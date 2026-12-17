@@ -334,7 +334,7 @@ function Bundle2Table({ rows }: { rows: Bundle2Row[] }) {
 export default async function ScoringPreview({ searchParams }: { searchParams: Promise<{ by?: string }> }) {
   await connection();
   const byHardware = (await searchParams).by === "hardware";
-  const { sections, extended, bundle2, cutover, count, omitted, changes } = scoringPreview(await getRuns(), byHardware);
+  const { sections, extended, bundle2, cutover, count, omitted, changes } = scoringPreview(await getRuns(), byHardware, 0);
   const rows = sections.flatMap(group => group.rows);
   const limit = Math.ceil(Math.max(1, ...rows.map(row => Math.abs(row.delta))) * 10) / 10;
   return (
@@ -395,7 +395,8 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
         {cutover.bundle2Runs} / {cutover.minRuns} full bundle/2 runs ·{" "}
         {cutover.independentSubmitters} / {cutover.minSubmitters} independent submitters ·{" "}
         Exact: {cutover.hasExact ? "yes" : "needed"} ·{" "}
-        Approximate: {cutover.hasApproximate ? "yes" : "needed"}.{" "}
+        Approximate: {cutover.hasApproximate ? "yes" : "needed"} ·{" "}
+        {cutover.openRfcObjections} open RFC {cutover.openRfcObjections === 1 ? "objection" : "objections"}.{" "}
         <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Bundle/2 schema</a>
       </p>
 

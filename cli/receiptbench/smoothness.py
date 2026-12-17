@@ -8,6 +8,7 @@ and separates malformed SSE lines from benign ':' keep-alive comments.
 import http.client
 import json
 import math
+import re
 import ssl
 import statistics
 import threading
@@ -20,6 +21,8 @@ from .pins import WORKLOADS
 
 BUFFERED_SSE_BURST_THRESHOLD = 8.0
 _MAX_REQ_BODY_BYTES = 64 * 1024 * 1024
+MAX_SSE_LINE_BYTES = 1024 * 1024
+_HEX_CHUNK_RE = re.compile(rb"^[0-9a-fA-F]{1,16}$")
 _HOP_BY_HOP = frozenset({
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailers", "transfer-encoding", "upgrade",
@@ -181,7 +184,11 @@ def recompute_smoothness_summary(groups):
 
     Shared by SmoothnessObserverProxy.summarize() and validate.py so validation cannot drift.
     """
-    by_key = {(g.get("workload"), g.get("concurrency")): g for g in groups if isinstance(g, dict)}
+    by_key = {
+        (g.get("workload"), g.get("concurrency")): g
+        for g in (groups or ())
+        if isinstance(g, dict) and isinstance(g.get("workload"), str) and type(g.get("concurrency")) is int
+    }
 
     def _pair_mean(c, field):
         d = by_key.get(("draftable", c), {}).get(field)
@@ -208,6 +215,9 @@ def recompute_smoothness_summary(groups):
         and not isinstance(g.get("itl_chunk_max_ms"), bool)
         and math.isfinite(g["itl_chunk_max_ms"])
     ]
+    def _nonneg_int(val):
+        return val if type(val) is int and val >= 0 else 0
+
     return {
         "ttft_p95_c4_c8_ms": ttft_p95_c4_c8,
         "itl_chunk_p99_c1_ms": itl_c1_p99,
@@ -222,10 +232,10 @@ def recompute_smoothness_summary(groups):
         "tbt_ms_p95": _med(groups, "tbt_ms_p95"),
         "burst_ratio": burst,
         "buffered_sse": bool(burst is not None and burst >= BUFFERED_SSE_BURST_THRESHOLD),
-        "malformed_sse_lines": sum(int(r.get("malformed_sse_lines") or 0) for r in all_reps),
-        "keepalive_sse_lines": sum(int(r.get("keepalive_sse_lines") or 0) for r in all_reps),
-        "truncated_streams": sum(int(r.get("truncated_streams") or 0) for r in all_reps),
-        "requests_err": sum(int(r.get("requests_err") or 0) for r in all_reps),
+        "malformed_sse_lines": sum(_nonneg_int(r.get("malformed_sse_lines")) for r in all_reps),
+        "keepalive_sse_lines": sum(_nonneg_int(r.get("keepalive_sse_lines")) for r in all_reps),
+        "truncated_streams": sum(_nonneg_int(r.get("truncated_streams")) for r in all_reps),
+        "requests_err": sum(_nonneg_int(r.get("requests_err")) for r in all_reps),
     }
 
 
@@ -247,7 +257,10 @@ def _read_request_body(handler):
             size_line = handler.rfile.readline(64)
             if not size_line:
                 break
-            size = int(size_line.split(b";", 1)[0].strip() or b"0", 16)
+            size_token = size_line.split(b";", 1)[0].strip()
+            if not _HEX_CHUNK_RE.fullmatch(size_token):
+                raise ValueError("invalid chunked transfer size")
+            size = int(size_token, 16)
             if size == 0:
                 handler.rfile.readline(64)
                 break
@@ -271,15 +284,18 @@ class SmoothnessObserverProxy:
         parsed = urlparse(upstream_base_url.rstrip("/"))
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise ValueError("invalid upstream base URL for smoothness observer")
+        if "@" in (parsed.netloc or ""):
+            raise ValueError("upstream base URL must not contain credentials")
         self._scheme = parsed.scheme
         self._host = parsed.hostname
         self._port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        self._host_header = parsed.netloc
+        host_disp = f"[{self._host}]" if ":" in self._host else self._host
+        self._host_header = f"{host_disp}:{parsed.port}" if parsed.port else host_disp
         self._base_path = parsed.path.rstrip("/")
         self._warmup_seconds = max(0.0, float(warmup_seconds))
         self._timeout = float(timeout)
         self._lock = threading.Lock()
-        self._ctx = ("unknown", 1, 1)
+        self._ctx = ("", 0, 0)
         self._attempt_id = 0
         self._phase_started = time.monotonic()
         # attempts[workload][attempt_id][(concurrency, repeat)] = [record, ...]
@@ -336,13 +352,21 @@ class SmoothnessObserverProxy:
 
     def begin_attempt(self, workload, attempt_id=0):
         with self._lock:
+            wl = str(workload)
             self._attempt_id = attempt_id
-            self._attempts.setdefault(workload, {})[attempt_id] = {}
-            self._committed.setdefault(workload, attempt_id)
+            # Reset to pre-marker context so requests before the first workload header never bleed across workloads.
+            self._ctx = (wl, 0, 0)
+            self._phase_started = time.monotonic()
+            self._attempts.setdefault(wl, {})[attempt_id] = {}
+            self._committed.setdefault(wl, attempt_id)
 
     def commit_attempt(self, workload, attempt_id):
         with self._lock:
-            self._committed[workload] = attempt_id
+            wl = str(workload)
+            self._committed[wl] = attempt_id
+            wl_map = self._attempts.get(wl)
+            if isinstance(wl_map, dict) and attempt_id in wl_map:
+                self._attempts[wl] = {attempt_id: wl_map[attempt_id]}
 
     def set_context(self, workload, concurrency, repeat, *, warmup_seconds=None):
         with self._lock:
@@ -352,7 +376,7 @@ class SmoothnessObserverProxy:
                 self._warmup_seconds = max(0.0, float(warmup_seconds))
 
     def _record(self, workload, attempt_id, concurrency, repeat, is_warmup, rec):
-        if is_warmup:
+        if is_warmup or not workload or concurrency <= 0 or repeat <= 0:
             return
         with self._lock:
             wl_map = self._attempts.setdefault(workload, {})
@@ -385,6 +409,7 @@ class SmoothnessObserverProxy:
         try:
             body = _read_request_body(handler)
         except ValueError:
+            handler.close_connection = True
             handler.send_response(413)
             handler.send_header("Content-Length", "0")
             handler.send_header("Connection", "close")
@@ -396,25 +421,43 @@ class SmoothnessObserverProxy:
             kl = k.lower()
             if kl in _HOP_BY_HOP or kl == "host" or kl == "content-length":
                 continue
+            if is_chat and kl == "accept-encoding":
+                continue
             out_headers[k] = v
+        if is_chat:
+            out_headers["Accept-Encoding"] = "identity"
         if body:
             out_headers["Content-Length"] = str(len(body))
         out_headers["Connection"] = "close"
 
         conn = None
         req_t0 = time.monotonic()
+        headers_sent = False
+        is_sse = False
+        recorded = False
+        tok_times = []
+        malformed = 0
+        keepalive = 0
+        client_closed = False
         try:
             conn = self._open_upstream()
             conn.request(handler.command, handler.path, body=body if body else None, headers=out_headers)
             resp = conn.getresponse()
             ctype = (resp.getheader("Content-Type") or "").lower()
             cl = resp.getheader("Content-Length")
-            is_sse = is_chat and resp.status == 200 and ("text/event-stream" in ctype or cl is None)
+            cenc = (resp.getheader("Content-Encoding") or "").strip().lower()
+            compressed = bool(cenc) and cenc != "identity"
+            is_sse = is_chat and resp.status == 200 and not compressed and (
+                "text/event-stream" in ctype or (not ctype and cl is None)
+            )
 
             if not is_sse:
                 data = resp.read()
                 if is_chat and resp.status >= 400:
                     self._record(wl, att_id, conc, rep, is_warmup, {"error": True})
+                    recorded = True
+                headers_sent = True
+                handler.close_connection = True
                 handler.send_response(resp.status, resp.reason)
                 for k, v in resp.getheaders():
                     kl = k.lower()
@@ -429,6 +472,8 @@ class SmoothnessObserverProxy:
                 handler.wfile.flush()
                 return
 
+            headers_sent = True
+            handler.close_connection = True
             handler.send_response(resp.status, resp.reason)
             for k, v in resp.getheaders():
                 kl = k.lower()
@@ -439,18 +484,17 @@ class SmoothnessObserverProxy:
             handler.send_header("Connection", "close")
             handler.end_headers()
 
-            tok_times = []
             completion_tokens = None
-            malformed = 0
-            keepalive = 0
             saw_done = False
             saw_finish = False
-            client_closed = False
 
             while True:
-                raw = resp.readline()
+                raw = resp.readline(MAX_SSE_LINE_BYTES + 1)
                 if not raw:
                     break
+                if len(raw) > MAX_SSE_LINE_BYTES:
+                    malformed += 1
+                    raise ValueError("SSE line exceeds 1 MiB cap")
                 ts = time.monotonic()
                 kind, obj = classify_sse_line(raw)
                 if kind == "keepalive":
@@ -481,7 +525,7 @@ class SmoothnessObserverProxy:
                         client_closed = True
                         break
 
-            truncated = (not saw_done) and (not saw_finish)
+            truncated = (not client_closed) and (not saw_done) and (not saw_finish)
             if tok_times:
                 ttft_ms = (tok_times[0] - req_t0) * 1000.0
                 deltas = [(b - a) * 1000.0 for a, b in zip(tok_times, tok_times[1:])]
@@ -499,13 +543,15 @@ class SmoothnessObserverProxy:
                     "keepalive_sse_lines": keepalive,
                     "truncated": truncated,
                 })
-            else:
+                recorded = True
+            elif not client_closed:
                 self._record(wl, att_id, conc, rep, is_warmup, {
                     "error": True,
                     "malformed_sse_lines": malformed,
                     "keepalive_sse_lines": keepalive,
                     "truncated": truncated,
                 })
+                recorded = True
 
             if not client_closed:
                 try:
@@ -514,15 +560,26 @@ class SmoothnessObserverProxy:
                 except OSError:
                     client_closed = True
         except Exception:
-            if is_chat:
-                self._record(wl, att_id, conc, rep, is_warmup, {"error": True})
-            try:
-                handler.send_response(502)
-                handler.send_header("Content-Length", "0")
-                handler.send_header("Connection", "close")
-                handler.end_headers()
-            except OSError:
-                pass
+            handler.close_connection = True
+            if is_chat and not recorded:
+                if headers_sent and is_sse:
+                    self._record(wl, att_id, conc, rep, is_warmup, {
+                        "error": True,
+                        "truncated": True,
+                        "malformed_sse_lines": malformed,
+                        "keepalive_sse_lines": keepalive,
+                        "token_chunks": len(tok_times),
+                    })
+                else:
+                    self._record(wl, att_id, conc, rep, is_warmup, {"error": True})
+            if not headers_sent:
+                try:
+                    handler.send_response(502)
+                    handler.send_header("Content-Length", "0")
+                    handler.send_header("Connection", "close")
+                    handler.end_headers()
+                except OSError:
+                    pass
         finally:
             if conn is not None:
                 try:

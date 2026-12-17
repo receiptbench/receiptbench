@@ -212,7 +212,9 @@ export function extractBundle2Telemetry(run: Run): V08Telemetry | undefined {
   if (nonNegative(b.itl_chunk_p99_c1_ms)) tel.itlC1P99Ms = b.itl_chunk_p99_c1_ms;
   if (nonNegative(b.itl_chunk_p95_c8_ms)) tel.itlC8P95Ms = b.itl_chunk_p95_c8_ms;
   if (nonNegative(b.staggered_c4_max_gap_ms)) tel.staggerMaxGapMs = b.staggered_c4_max_gap_ms;
-  if (nonNegative(b.probed_context_window)) tel.probedContext = b.probed_context_window;
+  if (b.probed_ctx_source === "usage" && nonNegative(b.probed_context_window)) {
+    tel.probedContext = b.probed_context_window;
+  }
   if (positive(b.native_context_window)) tel.nativeContext = b.native_context_window;
   if (typeof b.replay_reuse_ratio === "number" && Number.isFinite(b.replay_reuse_ratio) &&
       b.replay_reuse_ratio >= 0 && b.replay_reuse_ratio <= 1.0001) {

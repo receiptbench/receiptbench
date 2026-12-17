@@ -1,6 +1,8 @@
 import { EXAMPLE_RUNS } from "./examples";
 import {
+  BUNDLE2_METRIC_KEYS,
   checkRow,
+  resolvePublishedDivision,
   sanitizeBundle2Disclosure,
   sanitizeBundle2Telemetry,
   sanitizeDivisionEvidence,
@@ -61,32 +63,49 @@ async function getDatasetRuns(): Promise<Run[]> {
           bundle2_telemetry: rawBundle2Telemetry,
           v08_telemetry: _v08Telemetry,
           vision_status: rawVisionStatus,
-          probed_context_window: rawProbedCtx,
+          probed_context_window: _rawProbedCtx,
           native_context_window: rawNativeCtx,
-          setup_completeness: rawSetupComp,
+          setup_completeness: _rawSetupComp,
           model_total_params_b: rawTotalParams,
           model_active_params_b: rawActiveParams,
-          single_mode_model: rawSingleMode,
+          single_mode_model: _rawSingleMode,
           ...rest
         } = rawRow;
         const { cooling: _cooling, ...hardware } = rest.hardware as Run["hardware"] & { cooling?: string };
         void _inferredDivision;
         void _divisionReason;
         void _v08Telemetry;
+        void _rawProbedCtx;
+        void _rawSetupComp;
+        void _rawSingleMode;
         void _cooling;
         const isDefault = datasetId() === DEFAULT_DATASET;
         const isV2 = row.bundle_format === "receiptbench-bundle/2";
         const bundle2_telemetry = isV2 ? sanitizeBundle2Telemetry(rawBundle2Telemetry) : undefined;
-        const disclosure = isV2 ? sanitizeBundle2Disclosure(rawDisclosure, bundle2_telemetry) : undefined;
+        const disclosure = isV2 ? sanitizeBundle2Disclosure(rawDisclosure, bundle2_telemetry, row.hardware) : undefined;
         const division_evidence = isV2 && disclosure ? sanitizeDivisionEvidence(rawDivisionEvidence) : undefined;
         const vision_status = isV2 ? sanitizeVisionStatus(rawVisionStatus) : undefined;
-        const probed_context_window = isV2 && typeof rawProbedCtx === "number" ? rawProbedCtx : undefined;
-        const native_context_window = isV2 && typeof rawNativeCtx === "number" ? rawNativeCtx : undefined;
-        const setup_completeness = isV2 && disclosure ? (rawSetupComp ?? disclosure.setup_completeness ?? undefined) : undefined;
+        const probed_context_window =
+          isV2 && bundle2_telemetry?.probed_ctx_source === "usage" && typeof bundle2_telemetry.probed_context_window === "number"
+            ? bundle2_telemetry.probed_context_window
+            : undefined;
+        const native_context_window = isV2
+          ? (typeof bundle2_telemetry?.native_context_window === "number"
+              ? bundle2_telemetry.native_context_window
+              : (typeof rawNativeCtx === "number" ? rawNativeCtx : undefined))
+          : undefined;
+        const setup_completeness = isV2 && disclosure ? (disclosure.setup_completeness ?? undefined) : undefined;
         const model_total_params_b = isV2 && typeof rawTotalParams === "number" ? rawTotalParams : undefined;
         const model_active_params_b = isV2 && typeof rawActiveParams === "number" &&
           (model_total_params_b === undefined || rawActiveParams <= model_total_params_b) ? rawActiveParams : undefined;
-        const single_mode_model = isV2 && typeof rawSingleMode === "boolean" ? rawSingleMode : undefined;
+        const single_mode_model = isV2 && typeof disclosure?.single_mode_model === "boolean"
+          ? disclosure.single_mode_model
+          : undefined;
+        const metrics = isV2 ? rest.metrics : (() => {
+          const clean = { ...rest.metrics };
+          for (const k of BUNDLE2_METRIC_KEYS) delete clean[k];
+          return clean;
+        })();
         // The original index lacks timing fields. Match validated historical projections
         // by both ID and bundle digest, only after the live listing passes visibility checks.
         const entry = isDefault && typeof row.bundle_sha256 === "string"
@@ -96,15 +115,12 @@ async function getDatasetRuns(): Promise<Run[]> {
         const software = { engine, engine_version, stack_hash, spec_decoding };
         const inferred_fidelity = inferFidelityTier(row.quant, launch_args);
         const computed = inferDivision({ ...rest, disclosure, notes, software: row.software }, isDefault);
-        // Never allow a row labeled approximate by the submission bot to be promoted to exact.
-        const inferred_division = isV2 && rawDivision === "approximate" && computed.division === "exact"
-          ? "approximate"
-          : computed.division;
-        const division_reason = inferred_division === computed.division
-          ? computed.reason
-          : "Submission validator classified this run as approximate.";
+        const resolved = resolvePublishedDivision(isV2, rawDivision, computed);
+        const inferred_division = resolved.division;
+        const division_reason = resolved.reason;
         rows.push({
           ...rest,
+          metrics,
           ...(disclosure ? { disclosure } : {}),
           ...(bundle2_telemetry ? { bundle2_telemetry } : {}),
           ...(division_evidence ? { division_evidence } : {}),

@@ -163,6 +163,10 @@ def check_rank(rep, r, members, bundle_format=BUNDLE_FORMAT_V1):
     _check_optional_probes(add, r, m, members)
     if bundle_format == BUNDLE_FORMAT:
         _check_bundle2(add, r, m, members)
+    elif bundle_format == BUNDLE_FORMAT_V1:
+        bad_b2_metrics = sorted(k for k in m if k in _BUNDLE2_METRIC_KEYS)
+        if bad_b2_metrics:
+            add("No bundle/2-only metric keys in a bundle/1 result", False, ", ".join(bad_b2_metrics))
 
 
 def _check_optional_probes(add, r, metrics, members):
@@ -265,7 +269,17 @@ _ERROR_COMPONENT_KEYS = (
     "ungraded_tool_eval_think",
     "ungraded_tool_eval_no_think",
 )
-_RANK_FILE_RE = re.compile(r"^provenance/ranks/rank-([0-9]{1,3})\.json$")
+_BUNDLE2_METRIC_KEYS = frozenset({
+    "ttft_p95_ms",
+    "itl_chunk_p99_c1_ms",
+    "itl_chunk_p95_c8_ms",
+    "staggered_c4_max_gap_ms",
+    "replay_reuse_ratio",
+    "replay_parity_match",
+    "ttfat_ms",
+    *_ERROR_COMPONENT_KEYS,
+})
+_RANK_FILE_RE = re.compile(r"^provenance/ranks/rank-([0-9]|1[0-5])\.json$")
 _KNOWN_PROBES = frozenset({
     "probes/smoothness.json",
     "probes/staggered_c4.json",
@@ -274,10 +288,15 @@ _KNOWN_PROBES = frozenset({
     "probes/vision.json",
     "probes/context.json",
 })
+_VISION_CANONICAL_SHA = {
+    name: bundle.sha256_bytes(png) for name, _, png, _ in probes_v2.build_vision_fixtures()
+}
+_VISION_CHECK_KEYS = frozenset({"check", "image_sha256", "passed", "http_status", "answer_len"})
 
 
 def _check_bundle2(add, r, metrics, members):
     """Strict validation for receiptbench-bundle/2 disclosure, probes, ranks, and error counts."""
+    is_quick_or_dry = bool(r.get("dry_run") or r.get("quick"))
     disc = _load_json_obj(members, "disclosure.json")
     if disc is None:
         add("Structured disclosure.json present and valid", False, "missing or unreadable disclosure.json")
@@ -299,14 +318,14 @@ def _check_bundle2(add, r, metrics, members):
 
     if "probes/staggered_c4.json" in members:
         stag = _load_json_obj(members, "probes/staggered_c4.json")
-        st_errs = _validate_staggered_probe(stag, metrics)
+        st_errs = _validate_staggered_probe(stag, metrics, is_quick_or_dry=is_quick_or_dry)
         add("Staggered 4x16K probe matches signed repeats", not st_errs, "; ".join(st_errs[:4]))
     elif metrics.get("staggered_c4_max_gap_ms") is not None:
         add("Staggered 4x16K probe matches signed repeats", False, "metrics claim staggered_c4_max_gap_ms without probes/staggered_c4.json")
 
     if "probes/prefix_replay.json" in members:
         rep_p = _load_json_obj(members, "probes/prefix_replay.json")
-        rp_errs = _validate_prefix_replay_v2(rep_p, members, metrics)
+        rp_errs = _validate_prefix_replay_v2(rep_p, members, metrics, is_quick_or_dry=is_quick_or_dry)
         add("32K prefix-replay parity probe valid", not rp_errs, "; ".join(rp_errs[:4]))
     elif metrics.get("replay_reuse_ratio") is not None or metrics.get("replay_parity_match") is not None:
         add("32K prefix-replay parity probe valid", False, "metrics claim replay parity without probes/prefix_replay.json")
@@ -326,13 +345,16 @@ def _check_bundle2(add, r, metrics, members):
         c_errs = _validate_context_probe(ctx)
         add("Context boundary probe valid", not c_errs, "; ".join(c_errs[:4]))
 
-    rank_files = []
-    for name in sorted(members):
-        m_rank = _RANK_FILE_RE.fullmatch(name)
-        if m_rank:
-            rank_files.append((int(m_rank.group(1)), name))
-    if rank_files:
+    all_rank_members = sorted(n for n in members if n.startswith("provenance/ranks/"))
+    if all_rank_members:
         rank_errs = []
+        rank_files = []
+        for name in all_rank_members:
+            m_rank = _RANK_FILE_RE.fullmatch(name)
+            if m_rank is None:
+                rank_errs.append(f"{name}: invalid rank filename (expected rank-0.json through rank-15.json)")
+            else:
+                rank_files.append((int(m_rank.group(1)), name))
         indices = sorted(idx for idx, _ in rank_files)
         if indices != list(range(len(indices))):
             rank_errs.append("rank filenames must be contiguous starting at rank-0.json")
@@ -376,16 +398,29 @@ def _validate_smoothness_probe(data, metrics):
     status = data.get("status")
     if status not in ("measured", "csv_only", "unavailable", "skipped"):
         return [f"invalid status {status!r}"]
-    if data.get("available") is not True:
+    avail = data.get("available")
+    if status in ("skipped", "unavailable"):
+        if avail is True:
+            return [f"status {status!r} must not set available=true"]
         if any(metrics.get(k) is not None for k in ("ttft_p95_ms", "itl_chunk_p99_c1_ms", "itl_chunk_p95_c8_ms")):
             return ["metrics claim smoothness values while probe is unavailable"]
         return []
-    if data.get("source") not in ("sse_observer", "sparklab_csv"):
+    if avail is not True:
+        return [f"status {status!r} requires available=true"]
+    source = data.get("source")
+    if source not in ("sse_observer", "sparklab_csv"):
         return ["invalid source"]
+    if status == "csv_only" and source == "sse_observer":
+        return ["status 'csv_only' cannot have source 'sse_observer'"]
+    if status == "measured" and source != "sse_observer":
+        return ["status 'measured' requires source 'sse_observer'"]
     groups = data.get("groups")
     if not isinstance(groups, list) or len(groups) > 16:
         return ["groups must be a list of at most 16 entries"]
+    if status == "measured" and not groups:
+        return ["status 'measured' requires non-empty groups"]
     errs = []
+    seen_groups = set()
     num_fields = (
         "ttft_p50_ms", "ttft_p95_ms", "ttft_p99_ms",
         "itl_chunk_p50_ms", "itl_chunk_p95_ms", "itl_chunk_p99_ms", "itl_chunk_max_ms",
@@ -394,12 +429,29 @@ def _validate_smoothness_probe(data, metrics):
     for g in groups:
         if not isinstance(g, dict):
             return ["group entry must be an object"]
+        wl = g.get("workload")
+        conc = g.get("concurrency")
+        if not isinstance(wl, str) or wl not in WORKLOADS:
+            return ["group.workload must be a recognized workload name"]
+        if type(conc) is not int or not (1 <= conc <= 256):
+            return ["group.concurrency must be an integer in 1..256"]
+        gkey = (wl, conc)
+        if gkey in seen_groups:
+            return [f"duplicate smoothness group {wl}/C{conc}"]
+        seen_groups.add(gkey)
         reps = g.get("repeats")
         if not isinstance(reps, list) or not (1 <= len(reps) <= MAX_REPEATS):
             return ["group.repeats must be a non-empty bounded list"]
+        seen_reps = set()
         for rep in reps:
             if not isinstance(rep, dict):
                 return ["repeat entry must be an object"]
+            rnum = rep.get("repeat")
+            if type(rnum) is not int or not (1 <= rnum <= MAX_REPEATS):
+                return ["repeat.repeat must be an integer in 1..MAX_REPEATS"]
+            if rnum in seen_reps:
+                return [f"duplicate repeat {rnum} in {wl}/C{conc}"]
+            seen_reps.add(rnum)
             for ik in ("streams", "malformed_sse_lines", "keepalive_sse_lines", "truncated_streams", "requests_err"):
                 if not _is_nonneg_int(rep.get(ik)):
                     errs.append(f"repeat.{ik} must be a non-negative int")
@@ -410,7 +462,10 @@ def _validate_smoothness_probe(data, metrics):
             p50 = rep.get("itl_chunk_p50_ms")
             tbt = rep.get("tbt_ms_mean")
             br = rep.get("burst_ratio")
-            if p50 is not None and tbt is not None and type(tbt) in (int, float) and tbt > 0:
+            if (
+                type(p50) in (int, float) and math.isfinite(p50)
+                and type(tbt) in (int, float) and math.isfinite(tbt) and tbt > 0
+            ):
                 if not _close_number(br, round(float(p50) / float(tbt), 4), tol=2e-3):
                     errs.append("repeat.burst_ratio disagrees with itl_chunk_p50_ms / tbt_ms_mean")
             elif br is not None:
@@ -420,7 +475,9 @@ def _validate_smoothness_probe(data, metrics):
         exp_g = smoothness.recompute_group_stats(reps)
         for k, ev in exp_g.items():
             if not _close_number(g.get(k), ev, tol=2e-3):
-                errs.append(f"group {g.get('workload')}/C{g.get('concurrency')}.{k} mismatch")
+                errs.append(f"group {wl}/C{conc}.{k} mismatch")
+    if errs:
+        return errs
     summary = data.get("summary")
     if not isinstance(summary, dict):
         return ["summary must be an object"]
@@ -444,26 +501,43 @@ def _validate_smoothness_probe(data, metrics):
     return errs
 
 
-def _validate_staggered_probe(data, metrics):
+def _validate_staggered_probe(data, metrics, is_quick_or_dry=False):
     if data is None:
         return ["unreadable JSON object"]
     status = data.get("status")
     if status not in ("measured", "skipped", "error"):
         return [f"invalid status {status!r}"]
-    if status != "measured" and data.get("available") is not True:
+    avail = data.get("available")
+    if status in ("skipped", "error"):
+        if avail is True:
+            return [f"status {status!r} must not set available=true"]
         if metrics.get("staggered_c4_max_gap_ms") is not None:
             return ["metrics claim staggered_c4_max_gap_ms while probe is not measured"]
         return []
+    if avail is not True:
+        return ["measured staggered probe requires available=true"]
     streams = data.get("streams")
-    if type(streams) is not int or not (1 <= streams <= 64):
-        return ["invalid streams count"]
+    if type(streams) is not int or streams != probes_v2.STAGGERED_STREAMS:
+        return [f"staggered probe requires streams == {probes_v2.STAGGERED_STREAMS}"]
+    reps_req = data.get("repeats_requested")
+    if type(reps_req) is not int or not (1 <= reps_req <= MAX_REPEATS):
+        return ["repeats_requested must be an integer in 1..MAX_REPEATS"]
+    if not is_quick_or_dry and data.get("partial") is not True and reps_req != probes_v2.STAGGERED_REPEATS:
+        return [f"full measured staggered probe requires repeats_requested == {probes_v2.STAGGERED_REPEATS}"]
     reps = data.get("repeats")
-    if not isinstance(reps, list) or not (1 <= len(reps) <= MAX_REPEATS):
-        return ["repeats must be a non-empty bounded list"]
+    if not isinstance(reps, list) or len(reps) != reps_req:
+        return ["repeats length must equal repeats_requested"]
     errs = []
+    seen_reps = set()
     for rep in reps:
         if not isinstance(rep, dict):
             return ["repeat entry must be an object"]
+        rnum = rep.get("repeat")
+        if type(rnum) is not int or not (1 <= rnum <= reps_req):
+            return ["repeat.repeat must be an integer in 1..repeats_requested"]
+        if rnum in seen_reps:
+            return [f"duplicate repeat index {rnum}"]
+        seen_reps.add(rnum)
         if rep.get("streams_ok") != streams:
             errs.append("measured staggered probe requires all streams_ok == streams")
         for fk, lo in (("wall_s", 1e-6), ("max_gap_ms", 0.0), ("p99_itl_ms", 0.0)):
@@ -483,7 +557,7 @@ def _validate_staggered_probe(data, metrics):
     return errs
 
 
-def _validate_prefix_replay_v2(data, members, metrics):
+def _validate_prefix_replay_v2(data, members, metrics, is_quick_or_dry=False):
     if data is None:
         return ["unreadable JSON object"]
     if "provenance/prefix_replay.json" in members:
@@ -505,23 +579,62 @@ def _validate_prefix_replay_v2(data, members, metrics):
     if cached is not None and not _is_nonneg_int(cached):
         errs.append("cached_tokens_reused must be a non-negative int or null")
     rr = data.get("reuse_ratio")
-    if rr is not None:
-        if type(rr) not in (int, float) or not math.isfinite(rr) or not (0.0 <= float(rr) <= 1.0001):
-            errs.append("reuse_ratio must be in [0.0, 1.0001]")
-        elif cached is not None and (wpt or pt):
-            denom = wpt if wpt else pt
-            if abs(float(rr) - float(cached) / float(denom)) > 1e-4:
+    if rr is not None and (type(rr) not in (int, float) or not math.isfinite(rr)):
+        errs.append("reuse_ratio must be a finite number or null")
+    if errs:
+        return errs
+
+    src = data.get("prompt_tokens_source")
+    if src is not None and src not in ("usage", "estimated"):
+        errs.append("prompt_tokens_source must be 'usage' or 'estimated'")
+    min_ok = data.get("prompt_tokens_min_ok")
+    expected_min_ok = bool(src == "usage" and pt >= 28_000)
+    if min_ok is not None and min_ok is not expected_min_ok:
+        errs.append("prompt_tokens_min_ok disagrees with prompt_tokens and prompt_tokens_source")
+    if not is_quick_or_dry and pt < 28_000 and min_ok is not False:
+        errs.append("full bundle/2 prefix_replay requires prompt_tokens >= 28000 (or prompt_tokens_min_ok=false)")
+
+    if cached is None:
+        if rr is not None:
+            errs.append("reuse_ratio must be null when cached_tokens_reused is null")
+    else:
+        denom = wpt if wpt is not None else pt
+        expected_ratio = float(cached) / float(denom)
+        if 0.0 <= expected_ratio <= 1.0001:
+            if rr is None:
+                errs.append("reuse_ratio is required when cached_tokens_reused is present")
+            elif not (0.0 <= float(rr) <= 1.0001) or abs(float(rr) - expected_ratio) > 1e-4:
                 errs.append("reuse_ratio disagrees with cached_tokens_reused / prompt_tokens")
+        else:
+            if rr is not None:
+                errs.append("reuse_ratio must be null when cached_tokens_reused exceeds prompt_tokens")
+
     gpm = data.get("greedy_parity_match")
+    pm = data.get("parity_method")
+    ct = data.get("compared_tokens")
     if gpm is not None and not isinstance(gpm, bool):
         errs.append("greedy_parity_match must be boolean or null")
-    if data.get("parity_method") not in ("token_ids", "logprobs_tokens", "text_prefix", None):
+    if pm not in ("token_ids", "logprobs_tokens", "text_prefix", None):
         errs.append("invalid parity_method")
-    if data.get("cold_tok_s") is not None and data.get("prefill_32k_toks") is not None:
-        if not _close_number(data.get("cold_tok_s"), data.get("prefill_32k_toks"), tol=1e-2):
+    if gpm is not None:
+        if pm not in ("token_ids", "logprobs_tokens", "text_prefix"):
+            errs.append("parity_method is required when greedy_parity_match is present")
+        if type(ct) is not int or not (1 <= ct <= 1000):
+            errs.append("compared_tokens must be a positive int when greedy_parity_match is present")
+
+    cold_ts = data.get("cold_tok_s")
+    prefill_ts = data.get("prefill_32k_toks")
+    if cold_ts is not None and prefill_ts is not None:
+        if type(prefill_ts) not in (int, float) or not math.isfinite(prefill_ts):
+            errs.append("prefill_32k_toks must be a finite number")
+        elif not _close_number(cold_ts, prefill_ts, tol=1e-2):
             errs.append("cold_tok_s differs from prefill_32k_toks")
-    if data.get("warm_ttft_s") is not None and data.get("replay_ttft_ms") is not None:
-        if not _close_number(data.get("warm_ttft_s"), float(data["replay_ttft_ms"]) / 1000.0, tol=1e-3):
+    warm_s = data.get("warm_ttft_s")
+    rep_ms = data.get("replay_ttft_ms")
+    if warm_s is not None and rep_ms is not None:
+        if type(rep_ms) not in (int, float) or not math.isfinite(rep_ms):
+            errs.append("replay_ttft_ms must be a finite number")
+        elif not _close_number(warm_s, float(rep_ms) / 1000.0, tol=1e-3):
             errs.append("warm_ttft_s differs from replay_ttft_ms")
     if metrics.get("replay_reuse_ratio") is not None and not _close_number(metrics.get("replay_reuse_ratio"), rr, tol=1e-6):
         errs.append("metrics.replay_reuse_ratio differs from prefix_replay probe")
@@ -537,6 +650,8 @@ def _validate_batch_parity_probe(data):
     if status not in ("passed", "failed", "skipped", "error"):
         return [f"invalid status {status!r}"]
     if status in ("skipped", "error"):
+        if data.get("passed") is not None:
+            return [f"status {status!r} must have passed=null"]
         return []
     pc = data.get("prompt_count")
     pp = data.get("per_prompt")
@@ -556,13 +671,10 @@ def _validate_batch_parity_probe(data):
     elif abs(float(rate) - exp["top1_match_rate"]) > 1e-4:
         errs.append("top1_match_rate disagrees with tokens_matched / tokens_compared")
     mkl = data.get("mean_kl")
-    if mkl is not None:
-        if type(mkl) not in (int, float) or not math.isfinite(mkl) or float(mkl) < 0.0:
-            errs.append("mean_kl must be >= 0 or null")
-        elif exp["mean_kl"] is not None and abs(float(mkl) - exp["mean_kl"]) > 1e-4:
-            errs.append("mean_kl disagrees with per_prompt values")
-    elif exp["mean_kl"] is not None:
-        errs.append("mean_kl missing while per_prompt logprobs are present")
+    if mkl is not None and (type(mkl) not in (int, float) or not math.isfinite(mkl) or float(mkl) < 0.0):
+        errs.append("mean_kl must be >= 0 or null")
+    elif not _close_number(mkl, exp["mean_kl"], tol=1e-4):
+        errs.append("mean_kl disagrees with per_prompt values")
     if data.get("passed") is not exp["passed"]:
         errs.append("passed verdict disagrees with thresholds")
     if status != ("passed" if exp["passed"] else "failed"):
@@ -578,17 +690,44 @@ def _validate_vision_probe(data):
         return [f"invalid vision status {status!r}"]
     total = data.get("total_count")
     passed = data.get("passed_count")
-    if total != 3 or not _is_nonneg_int(passed) or passed > 3:
+    if type(total) is not int or total != 3 or not _is_nonneg_int(passed) or passed > 3:
         return ["vision total_count must be 3 and passed_count in 0..3"]
     checks = data.get("checks")
-    if not isinstance(checks, list):
-        return ["vision checks must be a list"]
+    if not isinstance(checks, list) or len(checks) > 3:
+        return ["vision checks must be a list of at most 3 entries"]
+    seen_names = set()
+    actual_passed = 0
+    for c in checks:
+        if not isinstance(c, dict):
+            return ["vision check entry must be an object"]
+        extra_keys = sorted(set(c.keys()) - _VISION_CHECK_KEYS)
+        if extra_keys:
+            return [f"vision check contains disallowed keys: {', '.join(extra_keys)}"]
+        cname = c.get("check")
+        if not isinstance(cname, str) or cname not in _VISION_CANONICAL_SHA:
+            return [f"unknown vision check {cname!r}"]
+        if cname in seen_names:
+            return [f"duplicate vision check {cname!r}"]
+        seen_names.add(cname)
+        if c.get("image_sha256") != _VISION_CANONICAL_SHA[cname]:
+            return [f"vision check {cname!r} image_sha256 does not match canonical fixture"]
+        if not isinstance(c.get("passed"), bool):
+            return [f"vision check {cname!r} passed must be boolean"]
+        hs = c.get("http_status")
+        if type(hs) is not int or not (100 <= hs <= 599):
+            return [f"vision check {cname!r} http_status must be an HTTP status code"]
+        if "answer_len" in c and not _is_nonneg_int(c.get("answer_len")):
+            return [f"vision check {cname!r} answer_len must be a non-negative int"]
+        if c["passed"]:
+            actual_passed += 1
+    if status in ("verified", "failed"):
+        if seen_names != set(_VISION_CANONICAL_SHA.keys()):
+            return ["vision checks must contain exact canonical checks ocr_42, color_red, and count_3"]
     if status == "verified":
-        if passed != 3 or len(checks) != 3 or not all(isinstance(c, dict) and c.get("passed") is True for c in checks):
+        if passed != 3 or actual_passed != 3:
             return ["verified vision status requires 3/3 passing checks"]
     elif status == "failed":
-        actual = sum(1 for c in checks if isinstance(c, dict) and c.get("passed") is True)
-        if len(checks) != 3 or passed >= 3 or actual != passed:
+        if passed >= 3 or actual_passed != passed:
             return ["failed vision status requires 3 checks and matching passed_count < 3"]
     return []
 
@@ -608,6 +747,19 @@ def _validate_context_probe(data):
         v = data.get(k)
         if type(v) is not int or not (1 <= v <= 100_000_000):
             errs.append(f"context.{k} must be a positive int")
+    src = data.get("probed_ctx_source")
+    if src not in ("usage", "estimated"):
+        errs.append("context.probed_ctx_source must be 'usage' or 'estimated'")
+    if not errs:
+        pt = data.get("prompt_tokens")
+        if src == "usage":
+            if type(pt) is not int or not (1 <= pt <= 100_000_000) or data["probed_ctx"] != pt:
+                errs.append("context.probed_ctx must equal positive int prompt_tokens when probed_ctx_source is 'usage'")
+        else:
+            if pt is not None:
+                errs.append("context.prompt_tokens must be null when probed_ctx_source is 'estimated'")
+            if not (0 < data["probed_ctx"] <= data["target_ctx"]):
+                errs.append("context.probed_ctx must be in (0, target_ctx] when probed_ctx_source is 'estimated'")
     olr = data.get("over_limit_rejected")
     if olr is not None and not isinstance(olr, bool):
         errs.append("over_limit_rejected must be boolean or null")

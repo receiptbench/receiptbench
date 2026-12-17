@@ -5,6 +5,7 @@ export type StartState = "cold" | "warm";
 export type BundleFormat = "receiptbench-bundle/1" | "receiptbench-bundle/2";
 export type VisionStatus = "verified" | "failed" | "unsupported" | "not_applicable" | "error";
 export type SetupCompleteness = "full" | "partial" | "private";
+export type ProbedCtxSource = "usage" | "estimated";
 
 export type RunDisclosure = {
   schema_version?: number;
@@ -45,6 +46,7 @@ export type Bundle2Telemetry = {
   batch_parity_prompt_count?: number | null;
   batch_parity_passed?: boolean | null;
   probed_context_window?: number | null;
+  probed_ctx_source?: ProbedCtxSource | null;
   native_context_window?: number | null;
   over_limit_rejected?: boolean | null;
   requests_err?: number | null;

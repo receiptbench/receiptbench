@@ -321,7 +321,7 @@ async function RunDetails({run}: {run: Run}) {
     ["Long prompt replay", replay32kDisplay, ""],
     ["Draftable / adversarial ratio", draftRatio, "x"],
     ["Repeats", num(m.repeats), ""],
-    ["Request errors", num(m.error_count), ""],
+    [run.bundle_format === "receiptbench-bundle/2" ? "Total errors" : "Request errors", num(m.error_count), ""],
     ...(run.bundle_format === "receiptbench-bundle/2" && run.bundle2_telemetry ? ([
       ["TTFT p95 (C4/C8 avg)", num(run.bundle2_telemetry.ttft_p95_ms, 1), "ms"],
       ["ITL chunk p99 (C1)", num(run.bundle2_telemetry.itl_chunk_p99_c1_ms, 1), "ms"],
@@ -331,7 +331,7 @@ async function RunDetails({run}: {run: Run}) {
       ["Replay cache reuse", typeof run.bundle2_telemetry.replay_reuse_ratio === "number" ? (run.bundle2_telemetry.replay_reuse_ratio * 100).toFixed(1) + "%" : null, ""],
       ["Replay greedy parity", typeof run.bundle2_telemetry.replay_parity_match === "boolean" ? (run.bundle2_telemetry.replay_parity_match ? "Match" : "Mismatch") : null, ""],
       ["C8-vs-C1 batch parity", typeof run.bundle2_telemetry.batch_parity_top1_match_rate === "number" ? (run.bundle2_telemetry.batch_parity_top1_match_rate * 100).toFixed(2) + "%" : null, ""],
-      ["Probed context window", typeof run.probed_context_window === "number" ? num(run.probed_context_window, 0) : null, "tokens"],
+      ["Probed context window", run.bundle2_telemetry.probed_ctx_source === "usage" && typeof run.probed_context_window === "number" ? num(run.probed_context_window, 0) : null, "tokens"],
       ["Malformed SSE lines", num(run.bundle2_telemetry.malformed_sse_lines, 0), ""],
       ["TTFAT (thinking on)", num(run.bundle2_telemetry.ttfat_ms, 1), "ms"],
     ] as [string, string | null, string][]) : []),

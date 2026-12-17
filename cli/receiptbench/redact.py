@@ -57,7 +57,7 @@ FLAG_NAME = re.compile(r"^-{1,2}[A-Za-z][A-Za-z0-9_-]{0,63}$")
 SAFE_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,31}$")
 SAFE_ENV_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.,:+-]{0,63}$")
 SECRET_ENV_NAME = re.compile(
-    r"(api[-_]?key|token|secret|passw(?:or)?d|passwd|pwd|pass(?![a-z])|auth|credential|bearer|cookie|session|private[-_]?key|access[-_]?key)",
+    r"(api[-_]?key|(?<!^)token|token(?!izers_parallelism\Z)|secret|passw(?:or)?d|passwd|pwd|pass(?![a-z])|auth|credential|bearer|cookie|session|private[-_]?key|access[-_]?key)",
     re.I,
 )
 

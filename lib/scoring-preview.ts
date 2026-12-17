@@ -16,7 +16,7 @@ function positions<T>(rows: T[], score: (row: T) => number) {
 }
 
 /** Compare v0.7 against the default v0.8 score (shared measured fields, zero imputation). */
-export function scoringPreview(runs: Run[], byHardware = false) {
+export function scoringPreview(runs: Run[], byHardware = false, openRfcObjections = 0) {
   const listed = runs.filter(run => !run.hidden && !run.example && isRanked(run.cert_level));
   const scored = listed.flatMap(run => {
     const prior = provisionalIndex(run, "0.7");
@@ -95,7 +95,7 @@ export function scoringPreview(runs: Run[], byHardware = false) {
     rank: bundle2Raw.length > 1 ? b2After.get(row)! : null,
   })).sort((a, b) => b.score.total - a.score.total ||
     (a.run.pr ?? 0) - (b.run.pr ?? 0) || a.run.run_id.localeCompare(b.run.run_id));
-  const cutover = canActivateFullV08(runs);
+  const cutover = canActivateFullV08(runs, openRfcObjections);
   return {
     sections,
     extended,

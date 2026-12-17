@@ -5,13 +5,17 @@ and mock subprocess probes (never invoking real GPU tools or external network ca
 """
 import copy
 import csv
+import gzip
 import hashlib
 import io
 import json
 import os
 import platform
 import shutil
+import socket
 import struct
+import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -22,6 +26,7 @@ import urllib.request
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -31,6 +36,7 @@ from receiptbench import (
     bundle,
     cli,
     disclosure,
+    harness,
     hfbot,
     hub,
     prefix_replay,
@@ -287,13 +293,14 @@ def _build_full_bundle2(
         "top1_threshold": 0.98, "kl_threshold": 0.005, "salt_sha256": "e" * 64,
         **bp_agg, "per_prompt": per_prompt,
     }
+    vis_shas = {name: bundle.sha256_bytes(png) for name, _, png, _ in probes_v2.build_vision_fixtures()}
     vis = {
         "schema_version": 1, "available": True, "status": "verified",
         "total_count": 3, "passed_count": 3,
         "checks": [
-            {"check": "ocr_42", "image_sha256": "1" * 64, "passed": True, "http_status": 200, "answer_len": 2},
-            {"check": "color_red", "image_sha256": "2" * 64, "passed": True, "http_status": 200, "answer_len": 3},
-            {"check": "count_3", "image_sha256": "3" * 64, "passed": True, "http_status": 200, "answer_len": 1},
+            {"check": "ocr_42", "image_sha256": vis_shas["ocr_42"], "passed": True, "http_status": 200, "answer_len": 2},
+            {"check": "color_red", "image_sha256": vis_shas["color_red"], "passed": True, "http_status": 200, "answer_len": 3},
+            {"check": "count_3", "image_sha256": vis_shas["count_3"], "passed": True, "http_status": 200, "answer_len": 1},
         ],
     }
     ctx = {
@@ -1153,6 +1160,707 @@ class Bundle2ValidationAndIngestTests(unittest.TestCase):
         self.assertEqual(emitted[0]["division"], "undisclosed")
         self.assertIn("bundle2_telemetry", emitted[0])
         self.assertNotIn("env_vars", emitted[0]["disclosure"])
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    """Regression tests covering all review blockers, important items, and nits."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.key = Ed25519PrivateKey.generate()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _validate(self, path):
+        return validate.validate_members(bundle.read(path))
+
+    # B1: unbuffered child stdout, orphan cleanup on interrupt, and begin_attempt cross-workload reset.
+    def test_b1_sparklab_unbuffered_and_orphan_cleanup(self):
+        seen_cmd = {}
+        seen_env = {}
+
+        class _FakeProc:
+            def __init__(self, lines):
+                self.stdout = io.StringIO(lines)
+                self.returncode = None
+                self.terminated = False
+                self.killed = False
+                self.waited = False
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.terminated = True
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+            def wait(self, timeout=None):
+                self.waited = True
+                if self.terminated and not self.killed and timeout == 5:
+                    raise subprocess.TimeoutExpired(cmd="fake", timeout=5)
+                if self.returncode is None:
+                    self.returncode = 0
+                return self.returncode
+
+        proc_ok = _FakeProc("=== c=1 repeat=1 (draftable) ===\n")
+        obs = mock.MagicMock()
+
+        def _fake_popen(cmd, **kw):
+            seen_cmd["cmd"] = cmd
+            seen_env["env"] = kw.get("env") or {}
+            return proc_ok
+
+        with mock.patch.object(subprocess, "Popen", side_effect=_fake_popen):
+            harness._run_sparklab_once([sys.executable, "agent_bench.py"], observer=obs, workload="draftable", warm=2)
+        self.assertEqual(seen_cmd["cmd"][:2], [sys.executable, "-u"])
+        self.assertEqual(seen_env["env"].get("PYTHONUNBUFFERED"), "1")
+        obs.set_context.assert_called_once_with("draftable", 1, 1, warmup_seconds=2)
+
+        # Interrupt during stdout processing must terminate -> escalate to kill on timeout -> wait.
+        proc_hung = _FakeProc("=== c=4 repeat=2 (draftable) ===\n")
+        obs_bad = mock.MagicMock()
+        obs_bad.set_context.side_effect = KeyboardInterrupt("stop")
+        with mock.patch.object(subprocess, "Popen", return_value=proc_hung):
+            with self.assertRaises(KeyboardInterrupt):
+                harness._run_sparklab_once([sys.executable, "agent_bench.py"], observer=obs_bad, workload="draftable")
+        self.assertTrue(proc_hung.terminated)
+        self.assertTrue(proc_hung.killed)
+        self.assertTrue(proc_hung.waited)
+
+    def test_b1_begin_attempt_resets_context_prevents_cross_workload_bleed(self):
+        def _handler(h, method, path, body):
+            _send_sse(h, ['data: {"choices":[{"delta":{"content":"x"}}]}', "data: [DONE]"])
+
+        srv, t, upstream = _start_mock_server(_handler)
+        try:
+            with smoothness.SmoothnessObserverProxy(upstream, warmup_seconds=0.0, timeout=10) as proxy:
+                proxy.begin_attempt("draftable", 0)
+                proxy.set_context("draftable", 8, 3, warmup_seconds=0.0)
+                req = urllib.request.Request(
+                    proxy.base_url + "/chat/completions",
+                    data=json.dumps({"model": "demo", "stream": True}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    r.read()
+                proxy.commit_attempt("draftable", 0)
+
+                # Start adversarial without calling set_context yet: request must NOT land in draftable (8, 3).
+                proxy.begin_attempt("adversarial", 0)
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    r.read()
+                proxy.commit_attempt("adversarial", 0)
+
+                out = proxy.summarize()
+                self.assertEqual(len(out["groups"]), 1)
+                self.assertEqual(out["groups"][0]["workload"], "draftable")
+                self.assertEqual(out["groups"][0]["repeats"][0]["streams"], 1)
+        finally:
+            _stop_mock_server(srv, t)
+
+    # B2: no raw HTTP/1.1 502 injected after 200 chunked SSE headers are sent; counts preserved.
+    def test_b2_no_502_injected_into_started_sse_body(self):
+        class _DropResp:
+            status = 200
+            reason = "OK"
+
+            def __init__(self):
+                self._lines = [
+                    b": keep-alive\n",
+                    b"data: {bad\n",
+                    b'data: {"choices":[{"delta":{"content":"hi"}}]}\n',
+                ]
+
+            def getheader(self, k, default=None):
+                return "text/event-stream" if k.lower() == "content-type" else default
+
+            def getheaders(self):
+                return [("Content-Type", "text/event-stream")]
+
+            def readline(self, limit=-1):
+                if self._lines:
+                    return self._lines.pop(0)
+                raise RuntimeError("upstream dropped mid-stream")
+
+        class _DropConn:
+            def request(self, *a, **kw):
+                return
+
+            def getresponse(self):
+                return _DropResp()
+
+            def close(self):
+                return
+
+        with smoothness.SmoothnessObserverProxy("http://127.0.0.1:9/v1", warmup_seconds=0.0, timeout=5) as proxy:
+            proxy._open_upstream = lambda: _DropConn()
+            proxy.begin_attempt("draftable", 0)
+            proxy.set_context("draftable", 1, 1, warmup_seconds=0.0)
+            port = int(proxy.base_url.split(":")[2].split("/")[0])
+            payload = b'{"model":"demo","stream":true}'
+            raw_req = (
+                b"POST /v1/chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                + f"Content-Length: {len(payload)}\r\n".encode()
+                + b"Content-Type: application/json\r\nConnection: close\r\n\r\n"
+                + payload
+            )
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                sock.sendall(raw_req)
+                chunks = []
+                while True:
+                    d = sock.recv(4096)
+                    if not d:
+                        break
+                    chunks.append(d)
+            wire = b"".join(chunks)
+            self.assertTrue(wire.startswith(b"HTTP/1.1 200 OK\r\n"))
+            self.assertNotIn(b"HTTP/1.1 502", wire)
+            self.assertEqual(wire.count(b"HTTP/1.1 "), 1)
+            proxy.commit_attempt("draftable", 0)
+            # Wait briefly for proxy handler thread's except block to finish recording after closing socket.
+            out = proxy.summarize()
+            deadline = time.monotonic() + 2.0
+            while (not out.get("groups")) and time.monotonic() < deadline:
+                time.sleep(0.01)
+                out = proxy.summarize()
+            self.assertEqual(len(out["groups"]), 1)
+            rep = out["groups"][0]["repeats"][0]
+            self.assertEqual(rep["keepalive_sse_lines"], 1)
+            self.assertEqual(rep["malformed_sse_lines"], 1)
+            self.assertEqual(rep["truncated_streams"], 1)
+            self.assertEqual(rep["requests_err"], 1)
+
+    # B3: client-closed SSE not penalized as truncated; chunked JSON & gzip not treated as SSE; Accept-Encoding: identity.
+    def test_b3_client_close_chunked_json_gzip_and_accept_encoding(self):
+        seen_ae = []
+        mode = {"kind": "json"}
+        gate = threading.Event()
+
+        def _handler(h, method, path, body):
+            seen_ae.append(h.headers.get("Accept-Encoding"))
+            k = mode["kind"]
+            if k == "json":
+                payload = json.dumps({"choices": [{"message": {"content": "hello"}}]}).encode()
+                h.send_response(200)
+                h.send_header("Content-Type", "application/json")
+                h.send_header("Transfer-Encoding", "chunked")
+                h.send_header("Connection", "close")
+                h.end_headers()
+                h.wfile.write(f"{len(payload):x}\r\n".encode() + payload + b"\r\n0\r\n\r\n")
+                h.wfile.flush()
+            elif k == "gzip":
+                gz = gzip.compress(b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n')
+                h.send_response(200)
+                h.send_header("Content-Type", "text/event-stream")
+                h.send_header("Content-Encoding", "gzip")
+                h.send_header("Content-Length", str(len(gz)))
+                h.send_header("Connection", "close")
+                h.end_headers()
+                h.wfile.write(gz)
+                h.wfile.flush()
+            elif k == "slow_after_tok":
+                h.send_response(200)
+                h.send_header("Content-Type", "text/event-stream")
+                h.send_header("Transfer-Encoding", "chunked")
+                h.send_header("Connection", "close")
+                h.end_headers()
+                line1 = b'data: {"choices":[{"delta":{"content":"tok1"}}]}\n'
+                h.wfile.write(f"{len(line1):x}\r\n".encode() + line1 + b"\r\n")
+                h.wfile.flush()
+                gate.wait(timeout=2.0)
+                for _ in range(12):
+                    line_n = b'data: {"choices":[{"delta":{"content":"more"}}]}\n'
+                    try:
+                        h.wfile.write(f"{len(line_n):x}\r\n".encode() + line_n + b"\r\n")
+                        h.wfile.flush()
+                    except OSError:
+                        break
+                    time.sleep(0.01)
+
+        srv, t, upstream = _start_mock_server(_handler)
+        try:
+            with smoothness.SmoothnessObserverProxy(upstream, warmup_seconds=0.0, timeout=10) as proxy:
+                proxy.begin_attempt("draftable", 0)
+                proxy.set_context("draftable", 1, 1, warmup_seconds=0.0)
+                req = urllib.request.Request(
+                    proxy.base_url + "/chat/completions",
+                    data=b'{"model":"demo"}',
+                    headers={"Content-Type": "application/json", "Accept-Encoding": "gzip, deflate"},
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual(json.loads(r.read())["choices"][0]["message"]["content"], "hello")
+                self.assertEqual(seen_ae[-1], "identity")
+                self.assertFalse(proxy.has_samples())
+
+                mode["kind"] = "gzip"
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    raw_gz = r.read()
+                self.assertIn(b"hi", gzip.decompress(raw_gz))
+                self.assertFalse(proxy.has_samples())
+
+                # Client closes after reading first token chunk -> not truncated and not errored.
+                mode["kind"] = "slow_after_tok"
+                port = int(proxy.base_url.split(":")[2].split("/")[0])
+                raw_req = (
+                    b"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    b"Content-Length: 16\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+                    b'{"model":"demo"}'
+                )
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                    sock.sendall(raw_req)
+                    buf = b""
+                    while b"tok1" not in buf:
+                        buf += sock.recv(4096)
+                gate.set()
+                deadline = time.monotonic() + 3.0
+                while not proxy.has_samples() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                proxy.commit_attempt("draftable", 0)
+                out = proxy.summarize()
+                rep = out["groups"][0]["repeats"][0]
+                self.assertEqual(rep["streams"], 1)
+                self.assertEqual(rep["truncated_streams"], 0)
+                self.assertEqual(rep["requests_err"], 0)
+        finally:
+            gate.set()
+            _stop_mock_server(srv, t)
+
+    def test_b3_client_close_before_first_token_not_error(self):
+        class _KeepAliveResp:
+            status = 200
+            reason = "OK"
+
+            def __init__(self):
+                self._n = 0
+
+            def getheader(self, k, default=None):
+                return "text/event-stream" if k.lower() == "content-type" else default
+
+            def getheaders(self):
+                return [("Content-Type", "text/event-stream")]
+
+            def readline(self, limit=-1):
+                self._n += 1
+                if self._n <= 5:
+                    return b": ping\n"
+                return b""
+
+        class _BrokenWriter:
+            def write(self, data):
+                raise BrokenPipeError("client gone")
+
+            def flush(self):
+                pass
+
+        class _FakeConn:
+            def request(self, *a, **kw):
+                pass
+
+            def getresponse(self):
+                return _KeepAliveResp()
+
+            def close(self):
+                pass
+
+        proxy = smoothness.SmoothnessObserverProxy("http://127.0.0.1:9/v1", warmup_seconds=0.0, timeout=5)
+        proxy._open_upstream = lambda: _FakeConn()
+        proxy.begin_attempt("draftable", 0)
+        proxy.set_context("draftable", 1, 1, warmup_seconds=0.0)
+        handler = SimpleNamespace(
+            command="POST",
+            path="/v1/chat/completions",
+            headers={"Content-Type": "application/json", "Content-Length": "2"},
+            rfile=io.BytesIO(b"{}"),
+            wfile=_BrokenWriter(),
+            close_connection=False,
+            send_response=lambda *a, **kw: None,
+            send_header=lambda *a, **kw: None,
+            end_headers=lambda: None,
+        )
+        proxy._handle_request(handler)
+        self.assertFalse(proxy.has_samples())
+
+    # B4: context probed_ctx_source validation, clamping, and rows propagation.
+    def test_b4_context_probe_source_validation_and_rows(self):
+        def _run_ctx(ctx_obj):
+            p = self.tmp / f"ctx_{len(list(self.tmp.iterdir()))}.rbz"
+            res, _ = _build_full_bundle2(p, self.key, mutate_files=lambda f, r: f.__setitem__("probes/context.json", json.dumps(ctx_obj).encode()))
+            return self._validate(p)[0].level, bundle.read(p), res
+
+        base_ctx = {
+            "schema_version": 1, "available": True, "skipped": False, "status": "measured",
+            "declared_ctx": 131072, "native_ctx": 131072, "probe_native_ctx": False,
+            "target_ctx": 131072, "boundary_accepted": True, "boundary_status": 200,
+            "prompt_tokens": 131040, "probed_ctx": 131040, "probed_ctx_source": "usage",
+            "over_limit_checked": True, "over_limit_rejected": True, "over_limit_status": 400,
+        }
+        self.assertNotEqual(_run_ctx({**base_ctx, "probed_ctx": 131072})[0], "valid")
+        self.assertNotEqual(_run_ctx({**base_ctx, "prompt_tokens": None})[0], "valid")
+        self.assertNotEqual(_run_ctx({**base_ctx, "prompt_tokens": True, "probed_ctx": 1})[0], "valid")
+        self.assertNotEqual(_run_ctx({**base_ctx, "probed_ctx_source": "estimated"})[0], "valid")  # non-null prompt_tokens
+        self.assertNotEqual(_run_ctx({**base_ctx, "probed_ctx_source": "estimated", "prompt_tokens": None, "probed_ctx": 200000})[0], "valid")
+        self.assertNotEqual(_run_ctx({k: v for k, v in base_ctx.items() if k != "probed_ctx_source"})[0], "valid")
+
+        est_level, est_members, est_res = _run_ctx({**base_ctx, "probed_ctx_source": "estimated", "prompt_tokens": None, "probed_ctx": 131000})
+        self.assertEqual(est_level, "valid")
+        row = rows.build_row(est_res, "x.rbz", "f" * 64, 1, "alice", "2026-12-17T12:05:00Z")
+        rows.attach_bundle2_fields(row, est_members, est_res, BUNDLE_FORMAT, [])
+        self.assertEqual(row["bundle2_telemetry"]["probed_ctx_source"], "estimated")
+        self.assertEqual(row["bundle2_telemetry"]["probed_context_window"], 131000)
+        self.assertNotIn("probed_context_window", row)
+
+        # Clamping when server omits usage and target_ctx < declared.
+        srv, t, base = _start_mock_server(lambda h, m, p, b: _send_json(h, 200, {"choices": [{"message": {"content": "OK"}}]}))
+        try:
+            res = probes_v2.probe_context_boundary(base, "demo", context_window=2048, native_context_window=2048, timeout=10, salt="est1")
+            self.assertEqual(res["probed_ctx_source"], "estimated")
+            self.assertLessEqual(res["probed_ctx"], res["target_ctx"])
+        finally:
+            _stop_mock_server(srv, t)
+
+    # B5: batch-parity kl_positions coverage, nullability, match_rate, and skipped/error passed=true.
+    def test_b5_batch_parity_anti_spoofing(self):
+        # 1 sparse token out of 100 with mean_kl=0.0 must NOT pass when top1=0.0.
+        sparse = [{"tokens_compared": 100, "tokens_matched": 0, "match_rate": 0.0, "mean_kl": 0.0, "kl_positions": 1}]
+        agg_s = probes_v2.recompute_batch_parity_summary(sparse)
+        self.assertIsNotNone(agg_s)
+        self.assertFalse(agg_s["passed"])
+        # 95% coverage with mean_kl=0.004 DOES pass.
+        cov95 = [{"tokens_compared": 100, "tokens_matched": 0, "match_rate": 0.0, "mean_kl": 0.004, "kl_positions": 95}]
+        self.assertTrue(probes_v2.recompute_batch_parity_summary(cov95)["passed"])
+        # Reject bool/negative/>tc/mismatched nullability/bad match_rate.
+        for bad_row in (
+            {"tokens_compared": 10, "tokens_matched": 10, "match_rate": 1.0, "mean_kl": 0.0, "kl_positions": True},
+            {"tokens_compared": 10, "tokens_matched": 10, "match_rate": 1.0, "mean_kl": 0.0, "kl_positions": -1},
+            {"tokens_compared": 10, "tokens_matched": 10, "match_rate": 1.0, "mean_kl": 0.0, "kl_positions": 11},
+            {"tokens_compared": 10, "tokens_matched": 10, "match_rate": 1.0, "mean_kl": 0.0, "kl_positions": 0},
+            {"tokens_compared": 10, "tokens_matched": 10, "match_rate": 1.0, "mean_kl": None, "kl_positions": 5},
+            {"tokens_compared": 10, "tokens_matched": 5, "match_rate": 1.0, "mean_kl": None, "kl_positions": 0},
+        ):
+            self.assertIsNone(probes_v2.recompute_batch_parity_summary([bad_row]), bad_row)
+
+        # Validator rejects fabricated non-null mean_kl when per_prompt has None, and passed=True on skipped/error.
+        pp_none = [{"index": 0, "tokens_compared": 10, "tokens_matched": 10, "match_rate": 1.0, "mean_kl": None, "kl_positions": 0}]
+        fab = {"status": "passed", "prompt_count": 1, "per_prompt": pp_none, "tokens_compared": 10, "tokens_matched": 10, "top1_match_rate": 1.0, "mean_kl": 0.0, "passed": True}
+        self.assertTrue(validate._validate_batch_parity_probe(fab))
+        for st in ("skipped", "error"):
+            self.assertTrue(validate._validate_batch_parity_probe({"status": st, "passed": True}))
+            self.assertEqual(validate._validate_batch_parity_probe({"status": st, "passed": None}), [])
+
+    # B6 + I4 (prefix_replay): reuse_ratio null/omitted/exceeded bypass, parity_method/compared_tokens, prompt_tokens >= 28000.
+    def test_b6_prefix_replay_bypass_rejections(self):
+        base_rp = {
+            "available": True, "status": "measured", "version": "v2",
+            "prompt_tokens": 32000, "warm_prompt_tokens": 32000,
+            "prompt_tokens_source": "usage", "prompt_tokens_min_ok": True,
+            "cold_ttft_ms": 6400.0, "replay_ttft_ms": 400.0,
+            "prefill_32k_toks": 5000.0, "cold_tok_s": 5000.0, "warm_ttft_s": 0.4,
+            "cached_tokens_reused": 30000, "reuse_ratio": 0.9375,
+            "greedy_parity_match": True, "parity_method": "token_ids", "compared_tokens": 8,
+        }
+        self.assertEqual(validate._validate_prefix_replay_v2(base_rp, {}, {}), [])
+        # reuse_ratio set when cached_tokens_reused is None.
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "cached_tokens_reused": None, "reuse_ratio": 0.99}, {}, {}))
+        # reuse_ratio omitted when cached_tokens_reused is in range (hiding low reuse).
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "cached_tokens_reused": 1000, "reuse_ratio": None}, {}, {}))
+        # reuse_ratio set when cached > 1.0001 * denom; null accepted.
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "cached_tokens_reused": 40000, "reuse_ratio": 1.0}, {}, {}))
+        self.assertEqual(validate._validate_prefix_replay_v2({**base_rp, "cached_tokens_reused": 40000, "reuse_ratio": None}, {}, {}), [])
+        # greedy_parity_match without parity_method or compared_tokens >= 1.
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "parity_method": None}, {}, {}))
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "compared_tokens": 0}, {}, {}))
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "compared_tokens": True}, {}, {}))
+        # prompt_tokens < 28000 consistency.
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "prompt_tokens": 10000, "warm_prompt_tokens": 10000, "cached_tokens_reused": None, "reuse_ratio": None, "prompt_tokens_min_ok": True}, {}, {}))
+        self.assertTrue(validate._validate_prefix_replay_v2({**base_rp, "prompt_tokens": 10000, "warm_prompt_tokens": 10000, "cached_tokens_reused": None, "reuse_ratio": None, "prompt_tokens_min_ok": None}, {}, {}))
+        self.assertEqual(validate._validate_prefix_replay_v2({**base_rp, "prompt_tokens": 10000, "warm_prompt_tokens": 10000, "cached_tokens_reused": None, "reuse_ratio": None, "prompt_tokens_min_ok": False}, {}, {}), [])
+
+    # B7: adversarial malformed bundle/2 probe JSON must never crash validate_members.
+    def test_b7_adversarial_probe_json_no_crash(self):
+        cases = [
+            ("probes/smoothness.json", {"available": True, "status": "measured", "source": "sse_observer", "groups": [{"workload": ["x"], "concurrency": {"a": 1}, "repeats": []}], "summary": {}}),
+            ("probes/smoothness.json", {"available": True, "status": "measured", "source": "sse_observer", "groups": ["bad"], "summary": {}}),
+            ("probes/smoothness.json", {"available": True, "status": "measured", "source": "sse_observer", "groups": [{"workload": "draftable", "concurrency": True, "repeats": [1]}], "summary": {}}),
+            ("probes/prefix_replay.json", {"available": True, "prompt_tokens": "32000", "replay_ttft_ms": "bad", "warm_ttft_s": 0.4, "prefill_32k_toks": [], "cold_tok_s": 1.0, "reuse_ratio": "0.9"}),
+            ("probes/prefix_replay.json", {"available": True, "prompt_tokens": 32000, "replay_ttft_ms": "bad", "warm_ttft_s": 0.4, "prefill_32k_toks": {}, "cold_tok_s": 1.0}),
+            ("probes/batch_parity.json", {"status": "passed", "prompt_count": 1, "per_prompt": [[]]}),
+            ("probes/vision.json", {"status": "verified", "total_count": True, "passed_count": 3, "checks": [{"check": []}]}),
+            ("probes/staggered_c4.json", {"status": "measured", "available": True, "streams": True, "repeats_requested": 3, "repeats": [{"repeat": []}]}),
+            ("probes/context.json", {"status": "measured", "boundary_accepted": True, "target_ctx": True, "native_ctx": [], "probed_ctx": {}}),
+        ]
+        for idx, (fname, payload) in enumerate(cases):
+            p = self.tmp / f"adv_{idx}.rbz"
+
+            def _mut(files, result, fn=fname, pl=payload):
+                raw = json.dumps(pl).encode()
+                files[fn] = raw
+                if fn == "probes/prefix_replay.json":
+                    files["provenance/prefix_replay.json"] = raw
+
+            _build_full_bundle2(p, self.key, mutate_files=_mut)
+            rep, _ = self._validate(p)
+            self.assertNotEqual(rep.level, "valid", f"{fname}: {payload}")
+
+    # I1: TOKENIZERS_PARALLELISM vs SECRET_ENV_NAME disjointness.
+    def test_i1_allowed_env_vars_disjoint_from_secret_regex(self):
+        overlap = [k for k in sorted(redact.ALLOWED_ENV_VARS) if redact.SECRET_ENV_NAME.search(k)]
+        self.assertEqual(overlap, [])
+        clean, dropped = disclosure.collect_env_vars(cli_pairs=[
+            "TOKENIZERS_PARALLELISM=false",
+            "HF_TOKEN=abc",
+            "TOKEN=xyz",
+            "MY_TOKENIZERS_PARALLELISM=1",
+            "TOKENIZERS_PARALLELISM_FOO=1",
+        ])
+        self.assertEqual(clean, {"TOKENIZERS_PARALLELISM": "false"})
+        self.assertEqual(dropped, 4)
+        for sec in ("HF_TOKEN", "TOKEN", "MY_TOKENIZERS_PARALLELISM", "TOKENIZERS_PARALLELISM_FOO"):
+            self.assertIsNotNone(redact.SECRET_ENV_NAME.search(sec), sec)
+
+    # I2: context probe token-density calibration and scaled +1 over-limit check.
+    def test_i2_context_probe_calibration_and_scaled_over_limit(self):
+        calls = []
+
+        def _handler(h, method, path, body):
+            req = json.loads(body.decode("utf-8"))
+            text = req["messages"][0]["content"]
+            # Dense tokenizer: 4 tokens per 10-digit unit + 3 overhead tokens.
+            unit_count = text.count("0 1 2 3 4 5 6 7 8 9 ")
+            toks = unit_count * 4 + 3
+            calls.append((unit_count, toks))
+            if toks > 2048:
+                _send_json(h, 400, {"error": "exceeded"})
+                return
+            _send_json(h, 200, {"usage": {"prompt_tokens": toks}, "choices": [{"message": {"content": "OK"}}]})
+
+        srv, t, base = _start_mock_server(_handler)
+        try:
+            res = probes_v2.probe_context_boundary(base, "demo", context_window=2048, native_context_window=2048, timeout=10, salt="cal1")
+            self.assertEqual(res["status"], "measured")
+            self.assertEqual(calls[0][0], probes_v2._CTX_CAL_REPEATS)
+            # Without calibration, only ~202 units (811 tokens) would be sent; with calibration, ~498 units (~1995 tokens).
+            self.assertGreater(res["probed_ctx"], 1900)
+            self.assertLessEqual(res["probed_ctx"], 2048)
+            self.assertIs(res["over_limit_rejected"], True)
+            self.assertGreater(calls[-1][1], 2048)
+        finally:
+            _stop_mock_server(srv, t)
+
+    # I3: vision probe chat_template_kwargs fallback and thinking-VLM max_tokens=256 retry.
+    def test_i3_vision_thinking_vlm_retry(self):
+        seen_ctk = []
+        seen_max = []
+
+        def _handler(h, method, path, body):
+            req = json.loads(body.decode("utf-8"))
+            seen_ctk.append("chat_template_kwargs" in req)
+            if "chat_template_kwargs" in req:
+                _send_json(h, 400, {"error": "unknown field chat_template_kwargs"})
+                return
+            mt = req.get("max_tokens", 24)
+            seen_max.append(mt)
+            if mt <= 24:
+                _send_json(h, 200, {"choices": [{"message": {"content": "", "reasoning_content": "let me think..."}}]})
+                return
+            prompt = req["messages"][0]["content"][0]["text"]
+            ans = "42" if "two-digit" in prompt else ("red" if "color" in prompt else "3")
+            _send_json(h, 200, {"choices": [{"message": {"content": ans, "reasoning_content": "done"}}]})
+
+        srv, t, base = _start_mock_server(_handler)
+        try:
+            res = probes_v2.probe_vision(base, "demo", timeout=10)
+            self.assertEqual(res["status"], "verified")
+            self.assertEqual(res["passed_count"], 3)
+            self.assertTrue(seen_ctk[0])
+            self.assertFalse(any(seen_ctk[1:]))
+            self.assertIn(256, seen_max)
+        finally:
+            _stop_mock_server(srv, t)
+
+    # I4: validator constraints on ranks, smoothness, staggered, vision.
+    def test_i4_strict_validator_constraints(self):
+        # Ranks: rank-00.json and rank-16.json rejected.
+        for bad_name in ("provenance/ranks/rank-00.json", "provenance/ranks/rank-16.json"):
+            self.assertFalse(any(rx.fullmatch(bad_name) for rx, _ in bundle.NAME_CAPS), bad_name)
+        valid_rank = {
+            "schema_version": 1, "rank": 0, "gpu_index": 0, "vendor": "nvidia",
+            "name": "NVIDIA GB10", "gpu_uuid_sha256_16": "0" * 16,
+            "driver_version": "570.1", "throttle_events": [], "thermal_slowdown": False, "source": "nvidia-smi",
+        }
+        self.assertEqual(disclosure.validate_rank_entry(valid_rank, 0), [])
+        for bad_patch in (
+            {"schema_version": 2},
+            {"gpu_index": -1},
+            {"gpu_index": True},
+            {"driver_version": "GPU-11111111-2222-3333-4444-555555555555"},
+            {"throttle_events": ["BAD EVENT!"]},
+            {"thermal_slowdown": "no"},
+            {"source": "unknown"},
+        ):
+            self.assertTrue(disclosure.validate_rank_entry({**valid_rank, **bad_patch}, 0), bad_patch)
+
+        # Smoothness: skipped+available, csv_only+sse_observer, measured+empty groups, duplicate group/repeat.
+        sm = _build_full_smoothness()
+        self.assertTrue(validate._validate_smoothness_probe({"status": "skipped", "available": True}, {}))
+        self.assertTrue(validate._validate_smoothness_probe({"status": "csv_only", "available": True, "source": "sse_observer", "groups": sm["groups"], "summary": sm["summary"]}, {}))
+        self.assertTrue(validate._validate_smoothness_probe({"status": "measured", "available": True, "source": "sse_observer", "groups": [], "summary": {}}, {}))
+        dup_g = copy.deepcopy(sm)
+        dup_g["groups"].append(copy.deepcopy(dup_g["groups"][0]))
+        self.assertTrue(validate._validate_smoothness_probe(dup_g, {}))
+        dup_r = copy.deepcopy(sm)
+        dup_r["groups"][0]["repeats"][1]["repeat"] = 1
+        self.assertTrue(validate._validate_smoothness_probe(dup_r, {}))
+
+        # Staggered: streams != 4, len != repeats_requested, repeats_requested != 3 on full run, dup repeat.
+        rep = {"repeat": 1, "streams_ok": 4, "streams_err": 0, "wall_s": 10.0, "max_gap_ms": 100.0, "p99_itl_ms": 20.0}
+        self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 2, "repeats_requested": 3, "repeats": [rep, {**rep, "repeat": 2}, {**rep, "repeat": 3}]}, {}))
+        self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 4, "repeats_requested": 3, "repeats": [rep]}, {}))
+        self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 4, "repeats_requested": 1, "repeats": [rep]}, {}))
+        self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 4, "repeats_requested": 3, "repeats": [rep, rep, rep]}, {}))
+        self.assertTrue(validate._validate_staggered_probe({"status": "skipped", "available": True}, {}))
+
+        # Vision: wrong sha, duplicate check, extra key raw_text.
+        shas = {n: bundle.sha256_bytes(png) for n, _, png, _ in probes_v2.build_vision_fixtures()}
+        good_checks = [{"check": n, "image_sha256": shas[n], "passed": True, "http_status": 200, "answer_len": 2} for n in ("ocr_42", "color_red", "count_3")]
+        self.assertEqual(validate._validate_vision_probe({"status": "verified", "total_count": 3, "passed_count": 3, "checks": good_checks}), [])
+        self.assertTrue(validate._validate_vision_probe({"status": "verified", "total_count": 3, "passed_count": 3, "checks": [{**good_checks[0], "image_sha256": "0" * 64}, good_checks[1], good_checks[2]]}))
+        self.assertTrue(validate._validate_vision_probe({"status": "verified", "total_count": 3, "passed_count": 3, "checks": [good_checks[0], good_checks[0], good_checks[2]]}))
+        self.assertTrue(validate._validate_vision_probe({"status": "verified", "total_count": 3, "passed_count": 3, "checks": [{**good_checks[0], "raw_text": "secret"}, good_checks[1], good_checks[2]]}))
+
+    # I5: forged bundle/2 metric keys in bundle/1 rejected by validate and stripped by rows.
+    def test_i5_bundle2_metrics_rejected_and_stripped_on_bundle1(self):
+        legacy = Path(__file__).resolve().parents[1] / "fixtures" / "test-run.rbz"
+        members = bundle.read(legacy)
+        files = {k: v for k, v in members.items() if k not in (bundle.MANIFEST, bundle.SIGNATURE)}
+        res = json.loads(files["result.json"])
+        res["signer_key_id"] = bundle.key_id(bundle.raw_public(self.key))
+        res["metrics"]["ttft_p95_ms"] = 10.0
+        res["metrics"]["replay_reuse_ratio"] = 0.99
+        files["result.json"] = json.dumps(res).encode()
+        p = self.tmp / "v1_forged_m.rbz"
+        bundle.write(files, p, self.key, "2026-12-17T12:00:00+00:00", bundle_format=BUNDLE_FORMAT_V1)
+        rep, _ = self._validate(p)
+        self.assertNotEqual(rep.level, "valid")
+
+        row = {"metrics": {"c1_draftable_toks": 100.0, "ttft_p95_ms": 10.0, "requests_err": 0, "replay_parity_match": True}}
+        rows.attach_bundle2_fields(row, {}, {}, BUNDLE_FORMAT_V1, [])
+        self.assertEqual(row["metrics"], {"c1_draftable_toks": 100.0})
+
+    # I7: chunked body negative size, userinfo host, IPv6 bracket, commit_attempt prune, SSE line cap.
+    def test_i7_proxy_bounds_and_host_sanitization(self):
+        with self.assertRaises(ValueError):
+            smoothness.SmoothnessObserverProxy("http://user:pass@127.0.0.1:8000/v1")
+        v6 = smoothness.SmoothnessObserverProxy("http://[::1]:8000/v1")
+        self.assertEqual(v6._host_header, "[::1]:8000")
+
+        for bad_chunk in (b"-5\r\nhello\r\n0\r\n\r\n", b"+5\r\nhello\r\n0\r\n\r\n", b"zzzz\r\n"):
+            h = SimpleNamespace(headers={"Transfer-Encoding": "chunked"}, rfile=io.BytesIO(bad_chunk))
+            with self.assertRaises(ValueError):
+                smoothness._read_request_body(h)
+
+        proxy = smoothness.SmoothnessObserverProxy("http://127.0.0.1:9/v1")
+        proxy.begin_attempt("draftable", 0)
+        proxy.begin_attempt("draftable", 1)
+        proxy.commit_attempt("draftable", 1)
+        self.assertEqual(list(proxy._attempts["draftable"].keys()), [1])
+
+        # Oversized SSE line (> MAX_SSE_LINE_BYTES) triggers clean abort with malformed count and no 502.
+        class _HugeResp:
+            status = 200
+            reason = "OK"
+
+            def getheader(self, k, default=None):
+                return "text/event-stream" if k.lower() == "content-type" else default
+
+            def getheaders(self):
+                return [("Content-Type", "text/event-stream")]
+
+            def readline(self, limit=-1):
+                return b"data: " + b"x" * 2048
+
+        class _HugeConn:
+            def request(self, *a, **kw):
+                pass
+
+            def getresponse(self):
+                return _HugeResp()
+
+            def close(self):
+                pass
+
+        with mock.patch.object(smoothness, "MAX_SSE_LINE_BYTES", 1024):
+            with smoothness.SmoothnessObserverProxy("http://127.0.0.1:9/v1", warmup_seconds=0.0) as px:
+                px._open_upstream = lambda: _HugeConn()
+                px.begin_attempt("draftable", 0)
+                px.set_context("draftable", 1, 1, warmup_seconds=0.0)
+                port = int(px.base_url.split(":")[2].split("/")[0])
+                raw_req = b"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                    sock.sendall(raw_req)
+                    wire = sock.recv(4096)
+                self.assertNotIn(b"HTTP/1.1 502", wire)
+                deadline = time.monotonic() + 2.0
+                while not px.has_samples() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                rep = px.summarize()["groups"][0]["repeats"][0]
+                self.assertEqual(rep["malformed_sse_lines"], 1)
+                self.assertEqual(rep["truncated_streams"], 1)
+
+    # I8: validate_recipe_url rejects leading/trailing whitespace and control chars.
+    def test_i8_recipe_url_rejects_whitespace_and_control_chars(self):
+        for bad in (
+            "https://example.com/r ",
+            " https://example.com/r",
+            "https://example.com/r\n",
+            "https://example.com/r\r\n",
+            "https://example.com/r\x00",
+            "   ",
+        ):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                disclosure.validate_recipe_url(bad)
+
+    # I9: skip CPU fallback when peer files supplied; enforce 16-rank cap inside loop; OSError -> ValueError.
+    def test_i9_rank_provenance_and_weights_oserror(self):
+        peer = self.tmp / "peer0.json"
+        peer.write_text(json.dumps({"vendor": "nvidia", "name": "NVIDIA GB10"}), encoding="utf-8")
+        with mock.patch.object(disclosure, "sh", return_value=None), mock.patch.object(platform, "system", return_value="Linux"):
+            ranks = disclosure.collect_rank_provenance(extra_files=[peer])
+            self.assertEqual(len(ranks), 1)
+            self.assertEqual(ranks[0]["vendor"], "nvidia")
+
+        # 16 ranks in first file; 2nd file must raise before being read.
+        sixteen = self.tmp / "r16.json"
+        sixteen.write_text(json.dumps([{"vendor": "nvidia", "name": f"GPU {i}"} for i in range(16)]), encoding="utf-8")
+        missing_second = self.tmp / "should_not_be_read.json"
+        with mock.patch.object(disclosure, "sh", return_value=None), mock.patch.object(platform, "system", return_value="Linux"):
+            with self.assertRaisesRegex(ValueError, "at most 16"):
+                disclosure.collect_rank_provenance(extra_files=[sixteen, missing_second])
+
+        wdir = self.tmp / "w"
+        wdir.mkdir()
+        (wdir / "m.safetensors").write_bytes(b"abc")
+        with mock.patch.object(Path, "open", side_effect=OSError("disk error")):
+            with self.assertRaises(ValueError):
+                disclosure.hash_weights_dir(wdir)
+
+    # Nit 4: prompt_count <= 0 guard, salt JSON encoding, hostname scrubbing in rank provenance.
+    def test_nit4_guards_and_hostname_scrub(self):
+        r0 = probes_v2.probe_batch_parity("http://127.0.0.1:9/v1", "demo", prompt_count=0)
+        self.assertEqual(r0["status"], "error")
+        raw, _ = probes_v2._build_context_payload_bytes("demo", 'a"b\\c\nd', 20, max_tokens=1, repeats_override=2)
+        parsed = json.loads(raw.decode("utf-8"))
+        self.assertIn('a"b\\c\nd', parsed["messages"][0]["content"])
+
+        with mock.patch.object(platform, "node", return_value="my-secret-host"):
+            csv_line = "0, my-secret-host GPU, GPU-11111111-2222-3333-4444-555555555555, 570.1, 2400, 1600, 2418, 60, 80, 140, 100, 128000, 0x0\n"
+            ranks = disclosure.parse_nvidia_smi_ranks(csv_line)
+            self.assertNotIn("my-secret-host", ranks[0]["name"])
+            self.assertIn(redact.R, ranks[0]["name"])
 
 
 if __name__ == "__main__":

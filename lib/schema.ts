@@ -27,7 +27,7 @@ export const SCHEMA: Record<string, PublishedField[]> = {
     ["model_active_params_b", "Positive number, in billions (optional)", "CLI 0.4.0+ (bundle/2) · active parameters per token for MoE models"],
     ["single_mode_model", "Boolean (optional)", "CLI 0.4.0+ (bundle/2) · true when model has no native thinking toggle"],
     ["vision_status", "verified, failed, unsupported, not_applicable, or error", "Bot · from signed probes/vision.json (bundle/2)"],
-    ["probed_context_window", "Integer, in tokens (optional)", "Bot · live accepted context from signed probes/context.json (bundle/2)"],
+    ["probed_context_window", "Integer, in tokens (optional)", "Bot · live accepted context confirmed via usage.prompt_tokens in probes/context.json (bundle/2)"],
     ["native_context_window", "Integer, in tokens (optional)", "Bot · declared native context window (bundle/2)"],
     ["setup_completeness", "full, partial, or private", "Bot · from signed disclosure.json (bundle/2)"],
   ],

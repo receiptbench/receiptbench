@@ -41,6 +41,7 @@ BATCH_PARITY_PROMPTS = (
 )
 BATCH_PARITY_TOP1_MIN = 0.98
 BATCH_PARITY_KL_MAX = 0.005
+BATCH_PARITY_KL_MIN_COVERAGE = 0.95
 _KL_FLOOR_LP = -20.0
 
 DEFAULT_CONTEXT_TARGET = 131_072
@@ -214,10 +215,10 @@ def probe_staggered_c4(
 
     url = base + "/chat/completions"
     run_salt = salt or secrets.token_hex(6)
-    cancel = threading.Event()
     repeat_entries = []
 
     for rep in range(1, int(repeats) + 1):
+        cancel = threading.Event()
         results = [None] * int(streams)
         errors = [None] * int(streams)
         threads = []
@@ -255,12 +256,18 @@ def probe_staggered_c4(
             except Exception as e:
                 errors[idx] = type(e).__name__
 
-        for i in range(int(streams)):
-            t = threading.Thread(target=_worker, args=(i,), daemon=True)
-            threads.append(t)
-            t.start()
-        for t in threads:
-            t.join()
+        try:
+            for i in range(int(streams)):
+                t = threading.Thread(target=_worker, args=(i,), daemon=True)
+                threads.append(t)
+                t.start()
+            for t in threads:
+                t.join()
+        finally:
+            cancel.set()
+            for t in threads:
+                if t.is_alive():
+                    t.join(timeout=2.0)
         rep_wall = max(0.001, time.monotonic() - rep_t0)
 
         ok_res = [r for r in results if r is not None]
@@ -427,21 +434,28 @@ def recompute_batch_parity_summary(per_prompt):
         tm = p.get("tokens_matched")
         if type(tc) is not int or type(tm) is not int or tc < 1 or tm < 0 or tm > tc:
             return None
+        mr = p.get("match_rate")
+        if type(mr) not in (int, float) or not math.isfinite(mr) or abs(float(mr) - float(tm) / float(tc)) > 1e-4:
+            return None
         compared += tc
         matched += tm
-        kp = p.get("kl_positions") or 0
+        kp = p.get("kl_positions")
         mkl = p.get("mean_kl")
+        if type(kp) is not int or not (0 <= kp <= tc):
+            return None
+        if (mkl is None) != (kp == 0):
+            return None
         if mkl is not None:
-            if isinstance(mkl, bool) or not isinstance(mkl, (int, float)) or not math.isfinite(mkl) or mkl < 0:
+            if type(mkl) not in (int, float) or not math.isfinite(mkl) or mkl < 0:
                 return None
-            if type(kp) is int and kp > 0:
-                kl_sum += float(mkl) * kp
-                kl_pos += kp
+            kl_sum += float(mkl) * kp
+            kl_pos += kp
     if compared < 1:
         return None
     rate = round(matched / compared, 6)
     mean_kl = round(kl_sum / kl_pos, 6) if kl_pos > 0 else None
-    passed = bool(rate >= BATCH_PARITY_TOP1_MIN or (mean_kl is not None and mean_kl <= BATCH_PARITY_KL_MAX))
+    kl_ok = mean_kl is not None and mean_kl <= BATCH_PARITY_KL_MAX and kl_pos >= BATCH_PARITY_KL_MIN_COVERAGE * compared
+    passed = bool(rate >= BATCH_PARITY_TOP1_MIN or kl_ok)
     return {
         "tokens_compared": compared,
         "tokens_matched": matched,
@@ -477,6 +491,13 @@ def probe_batch_parity(
             **base_meta,
             "available": False, "status": "skipped", "passed": None,
             "skipped_reason": skip_reason, "tokens_compared": 0, "tokens_matched": 0,
+            "top1_match_rate": None, "mean_kl": None, "per_prompt": [],
+        }
+    if int(prompt_count) <= 0:
+        return {
+            **base_meta,
+            "available": False, "status": "error", "passed": None,
+            "skipped_reason": "prompt_count must be >= 1", "tokens_compared": 0, "tokens_matched": 0,
             "top1_match_rate": None, "mean_kl": None, "per_prompt": [],
         }
     base = normalize_openai_base_url(base_url)
@@ -706,24 +727,38 @@ def probe_vision(base_url, model, api_key=None, timeout=60, skip_reason=None):
     url = base + "/chat/completions"
     checks = []
     passed = 0
+    use_ctk = True
     for name, prompt, png_bytes, grader in fixtures:
         img_sha = sha256_bytes(png_bytes)
         b64 = base64.b64encode(png_bytes).decode("ascii")
-        payload = {
-            "model": model,
-            "messages": [{
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                ],
-            }],
-            "temperature": 0,
-            "max_tokens": 24,
-            "stream": False,
-        }
+
+        def _make_payload(max_toks, with_ctk):
+            p = {
+                "model": model,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                    ],
+                }],
+                "temperature": 0,
+                "max_tokens": max_toks,
+                "stream": False,
+            }
+            if with_ctk:
+                p["chat_template_kwargs"] = {"enable_thinking": False}
+            return p
+
         try:
-            status, data = _post_json(url, payload, api_key=api_key, timeout=timeout, max_bytes=256 * 1024)
+            try:
+                status, data = _post_json(url, _make_payload(24, use_ctk), api_key=api_key, timeout=timeout, max_bytes=256 * 1024)
+            except urllib.error.HTTPError as e:
+                if use_ctk and e.code in (400, 422):
+                    use_ctk = False
+                    status, data = _post_json(url, _make_payload(24, False), api_key=api_key, timeout=timeout, max_bytes=256 * 1024)
+                else:
+                    raise
         except urllib.error.HTTPError as e:
             err_body = ""
             try:
@@ -759,9 +794,25 @@ def probe_vision(base_url, model, api_key=None, timeout=60, skip_reason=None):
                 "checks": checks,
             }
 
-        choices = data.get("choices") if isinstance(data, dict) else None
-        msg = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
-        text = msg.get("content") if isinstance(msg, dict) and isinstance(msg.get("content"), str) else ""
+        def _extract_msg_text(resp_data):
+            ch = resp_data.get("choices") if isinstance(resp_data, dict) else None
+            m = ch[0].get("message") if isinstance(ch, list) and ch and isinstance(ch[0], dict) else {}
+            if not isinstance(m, dict):
+                return "", ""
+            txt = m.get("content") if isinstance(m.get("content"), str) else ""
+            rsn = m.get("reasoning_content") if isinstance(m.get("reasoning_content"), str) else (
+                m.get("reasoning") if isinstance(m.get("reasoning"), str) else ""
+            )
+            return txt, rsn
+
+        text, reasoning = _extract_msg_text(data)
+        if not text.strip() and reasoning.strip():
+            # Thinking-by-default VLM exhausted the 24-token budget inside reasoning; retry once with 256 tokens.
+            try:
+                status, data = _post_json(url, _make_payload(256, use_ctk), api_key=api_key, timeout=timeout, max_bytes=256 * 1024)
+                text, _ = _extract_msg_text(data)
+            except Exception:
+                pass
         ok = bool(grader(text))
         if ok:
             passed += 1
@@ -782,20 +833,27 @@ def probe_vision(base_url, model, api_key=None, timeout=60, skip_reason=None):
     }
 
 
-def _build_context_payload_bytes(model, salt, approx_tokens, max_tokens=1):
+_CTX_UNIT = "0 1 2 3 4 5 6 7 8 9 "
+_CTX_UNIT_DEFAULT_TOKENS = 10
+_CTX_CAL_REPEATS = 64
+
+
+def _build_context_payload_bytes(model, salt, approx_tokens, max_tokens=1, repeats_override=None):
     """Build a bounded UTF-8 JSON payload representing ~approx_tokens via chunked assembly."""
     # Digits separated by spaces tokenize at ~1-2 bytes per token across common BPE vocabularies.
-    unit = "0 1 2 3 4 5 6 7 8 9 "
-    unit_tokens = 10
+    prefix_open = json.dumps(f"[rb-ctx-{salt}] ")[:-1]
     head = (
         '{"model":' + json.dumps(model)
         + ',"max_tokens":' + str(int(max_tokens))
         + ',"temperature":0,"stream":false,"messages":[{"role":"user","content":'
-        + f'"[rb-ctx-{salt}] '
+        + prefix_open
     ).encode("utf-8")
     tail = b' Reply OK."}]}'
-    repeats = max(1, int(math.ceil(approx_tokens / unit_tokens)))
-    unit_bytes = unit.encode("ascii")
+    if repeats_override is not None:
+        repeats = max(1, int(repeats_override))
+    else:
+        repeats = max(1, int(math.ceil(approx_tokens / _CTX_UNIT_DEFAULT_TOKENS)))
+    unit_bytes = _CTX_UNIT.encode("ascii")
     body_len = len(head) + repeats * len(unit_bytes) + len(tail)
     if body_len > MAX_CONTEXT_PAYLOAD_BYTES:
         raise MemoryError("context probe payload exceeds safety cap")
@@ -808,7 +866,7 @@ def _build_context_payload_bytes(model, salt, approx_tokens, max_tokens=1):
     if rem:
         buf.extend(unit_bytes * rem)
     buf.extend(tail)
-    return bytes(buf), repeats * unit_tokens + 8
+    return bytes(buf), repeats * _CTX_UNIT_DEFAULT_TOKENS + 8
 
 
 def probe_context_boundary(
@@ -865,8 +923,24 @@ def probe_context_boundary(
     run_salt = salt or secrets.token_hex(6)
     url = base + "/chat/completions"
 
+    # Measure actual tokens_per_unit with a tiny calibration request when usage is reported.
+    tokens_per_unit = float(_CTX_UNIT_DEFAULT_TOKENS)
     try:
-        payload_bytes, est_tokens = _build_context_payload_bytes(model, run_salt, send_tokens, max_tokens=1)
+        cal_bytes, _ = _build_context_payload_bytes(model, run_salt + "-cal", 0, max_tokens=1, repeats_override=_CTX_CAL_REPEATS)
+        cal_status, cal_data = _post_json(url, cal_bytes, api_key=api_key, timeout=min(timeout, 60), max_bytes=256 * 1024)
+        if 200 <= int(cal_status) < 300 and isinstance(cal_data, dict):
+            cal_usage = cal_data.get("usage")
+            cal_pt = cal_usage.get("prompt_tokens") if isinstance(cal_usage, dict) else None
+            if type(cal_pt) is int and cal_pt > 0:
+                tokens_per_unit = max(1.0, float(cal_pt) / float(_CTX_CAL_REPEATS))
+    except Exception:
+        pass
+
+    boundary_repeats = max(1, int(math.ceil(send_tokens / tokens_per_unit)))
+    try:
+        payload_bytes, raw_est = _build_context_payload_bytes(
+            model, run_salt, send_tokens, max_tokens=1, repeats_override=boundary_repeats,
+        )
     except MemoryError:
         return {
             **base_meta, "available": False, "skipped": True, "status": "skipped",
@@ -913,7 +987,8 @@ def probe_context_boundary(
             probed_ctx = int(prompt_tokens)
             probed_source = "usage"
         else:
-            probed_ctx = int(est_tokens)
+            est_tokens = int(round(boundary_repeats * tokens_per_unit)) if tokens_per_unit != float(_CTX_UNIT_DEFAULT_TOKENS) else int(raw_est)
+            probed_ctx = max(1, min(int(target_ctx), est_tokens))
             probed_source = "estimated"
 
     over_checked = False
@@ -921,10 +996,17 @@ def probe_context_boundary(
     over_status = None
     should_check_over = boundary_accepted and native is not None and (probe_native_ctx or target_ctx == native) and capped_reason is None
     if should_check_over:
-        extra = max(1, (native - prompt_tokens) + 1) if prompt_tokens is not None else 64
-        over_tokens = (prompt_tokens if prompt_tokens is not None else native) + extra
+        if prompt_tokens is not None and boundary_repeats > 0:
+            observed_tpu = max(1.0, float(prompt_tokens) / float(boundary_repeats))
+            needed_extra = max(1, (native - prompt_tokens) + 1)
+            extra_repeats = max(1, int(math.ceil(needed_extra / observed_tpu)) + 1)
+            over_repeats = boundary_repeats + extra_repeats
+        else:
+            over_repeats = max(boundary_repeats + 1, int(math.ceil((native + 64) / tokens_per_unit)) + 1)
         try:
-            over_bytes, _ = _build_context_payload_bytes(model, run_salt + "x", over_tokens, max_tokens=1)
+            over_bytes, _ = _build_context_payload_bytes(
+                model, run_salt + "x", 0, max_tokens=1, repeats_override=over_repeats,
+            )
             over_checked = True
             over_status, _ = _post_json(url, over_bytes, api_key=api_key, timeout=timeout, max_bytes=256 * 1024)
             over_rejected = False

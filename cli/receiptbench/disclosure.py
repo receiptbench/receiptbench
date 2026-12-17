@@ -27,12 +27,16 @@ from .util import sh, sha256_bytes
 SETUP_COMPLETENESS = ("full", "partial", "private")
 VISION_STATUSES = ("verified", "failed", "unsupported", "not_applicable", "error")
 RANK_VENDORS = ("nvidia", "amd", "apple", "cpu", "other")
+RANK_SOURCES = ("nvidia-smi", "rocm-smi", "sysctl", "platform", "peer_file")
+_THROTTLE_EVENT_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+MAX_RANKS = 16
 SPEC_MODES = ("none", "ngram", "draft", "eagle", "mtp")
 DIVISIONS = ("exact", "approximate", "undisclosed")
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9._-]{1,96}$")
-RECIPE_URL_RE = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]{0,120}(?:/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?$")
+RECIPE_URL_RE = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]{0,120}(?:/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?\Z")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 PRUNING_FLAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:=/-]{0,63}$")
 KV_DTYPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 UUID_HASH_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -72,31 +76,33 @@ def has_pruning_token(value):
 
 
 def validate_recipe_url(value):
-    """Validate an optional recipe URL: https:// only, no credentials, matching rows.RECIPE_URL."""
-    if value is None:
+    """Validate an optional recipe URL: https:// only, no credentials or whitespace/control chars."""
+    if value is None or value == "":
         return None
     if not isinstance(value, str):
         raise ValueError("recipe_url must be a string")
-    s = value.strip()
-    if not s:
-        return None
-    if len(s) > 300:
+    if value != value.strip() or _CTRL_CHAR_RE.search(value):
+        raise ValueError("recipe_url must not contain leading/trailing whitespace or control characters")
+    if len(value) > 300:
         raise ValueError("recipe_url must be at most 300 characters")
-    parsed = urlparse(s)
+    parsed = urlparse(value)
     if parsed.scheme != "https" or not parsed.hostname or "@" in (parsed.netloc or ""):
         raise ValueError("recipe_url must be an https:// URL without credentials")
-    if not RECIPE_URL_RE.fullmatch(s):
+    if not RECIPE_URL_RE.fullmatch(value):
         raise ValueError("recipe_url contains disallowed characters")
-    return s
+    return value
 
 
 def _read_bounded_regular(path, max_bytes):
-    p = Path(path).expanduser().absolute()
-    reg = _regular_file(p)
-    if reg is None:
-        raise ValueError(f"refusing to read missing, non-regular, or symlinked file: {path}")
-    with reg.open("rb") as f:
-        data = f.read(max_bytes + 1)
+    try:
+        p = Path(path).expanduser().absolute()
+        reg = _regular_file(p)
+        if reg is None:
+            raise ValueError(f"refusing to read missing, non-regular, or symlinked file: {path}")
+        with reg.open("rb") as f:
+            data = f.read(max_bytes + 1)
+    except OSError as e:
+        raise ValueError(f"failed to read file {path}: {e}") from None
     if len(data) > max_bytes:
         raise ValueError(f"file exceeds {max_bytes} byte limit: {path}")
     return data
@@ -139,8 +145,9 @@ def collect_env_vars(cli_pairs=None, env_file=None, hostname=None):
 def hash_weights_dir(weights_dir):
     """Stream-hash local weight files and return (manifest_sha256_hex, file_count).
 
-    Follows only regular files inside weights_dir (or HF snapshot blob links
-    verified by local_lineage._regular_file). Never records local directory paths.
+    Uses local_lineage._regular_file, which rejects symlinks and symlinked ancestor
+    directories (preventing symlink-escape traversal) except verified Hugging Face
+    snapshots/<sha>/... -> blobs/<digest> links. Never records local directory paths.
     """
     root = Path(weights_dir).expanduser().absolute()
     try:
@@ -171,7 +178,10 @@ def hash_weights_dir(weights_dir):
             fp = dp / fname
             if fp.suffix.lower() not in WEIGHT_EXTENSIONS:
                 continue
-            reg = _regular_file(fp)
+            try:
+                reg = _regular_file(fp)
+            except OSError as e:
+                raise ValueError(f"failed to inspect weight file {fp.name}: {e}") from None
             if reg is None:
                 continue
             rel = fp.relative_to(root).as_posix()
@@ -185,12 +195,15 @@ def hash_weights_dir(weights_dir):
     file_hashes = {}
     for rel, reg in sorted(targets, key=lambda x: x[0]):
         h = hashlib.sha256()
-        with reg.open("rb") as f:
-            while True:
-                chunk = f.read(_HASH_CHUNK)
-                if not chunk:
-                    break
-                h.update(chunk)
+        try:
+            with reg.open("rb") as f:
+                while True:
+                    chunk = f.read(_HASH_CHUNK)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+        except OSError as e:
+            raise ValueError(f"failed to read weight file {rel}: {e}") from None
         file_hashes[rel] = h.hexdigest()
 
     canonical = json.dumps({"files": file_hashes}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -316,7 +329,10 @@ def validate_disclosure(data, result_recipe_url=_UNSET):
         errs.append(str(e))
         rurl = None
     if result_recipe_url is not _UNSET:
-        norm_res = result_recipe_url.strip() if isinstance(result_recipe_url, str) and result_recipe_url.strip() else None
+        try:
+            norm_res = validate_recipe_url(result_recipe_url)
+        except ValueError:
+            norm_res = result_recipe_url
         if rurl != norm_res:
             errs.append("disclosure.recipe_url must match result.json recipe_url")
     if data.get("setup_completeness") not in SETUP_COMPLETENESS:
@@ -360,9 +376,9 @@ def parse_nvidia_smi_ranks(csv_text):
             "rank": len(ranks),
             "gpu_index": int(idx) if idx is not None else len(ranks),
             "vendor": "nvidia",
-            "name": scrub_text(parts[1], hostname="")[:160],
+            "name": scrub_text(parts[1], hostname=None)[:160],
             "gpu_uuid_sha256_16": _hash_gpu_uuid(parts[2]),
-            "driver_version": scrub_text(parts[3], hostname="")[:64] or None,
+            "driver_version": scrub_text(parts[3], hostname=None)[:64] or None,
             "sm_clock_mhz": _num_or_none(parts[4]),
             "mem_clock_mhz": _num_or_none(parts[5]),
             "max_sm_clock_mhz": _num_or_none(parts[6]),
@@ -392,9 +408,9 @@ def _sanitize_peer_rank(entry, rank_idx):
         uuid_hash = uuid_hash.strip()
     else:
         uuid_hash = None
-    name = scrub_text(str(entry.get("name") or "Unknown"), hostname="")[:160]
+    name = scrub_text(str(entry.get("name") or "Unknown"), hostname=None)[:160]
     drv = entry.get("driver_version")
-    drv_clean = scrub_text(str(drv), hostname="")[:64] if drv not in (None, "") else None
+    drv_clean = scrub_text(str(drv), hostname=None)[:64] if drv not in (None, "") else None
     ev_raw = entry.get("throttle_events")
     if isinstance(ev_raw, list):
         events = [str(e).strip().lower() for e in ev_raw[:16] if isinstance(e, str) and re.fullmatch(r"[a-z0-9_]{1,48}", e.strip().lower())]
@@ -432,6 +448,9 @@ def collect_rank_provenance(extra_files=None):
     if out is not None and out.strip():
         ranks.extend(parse_nvidia_smi_ranks(out))
 
+    if len(ranks) > MAX_RANKS:
+        raise ValueError(f"at most {MAX_RANKS} rank provenance entries are supported")
+
     if not ranks:
         rocm = sh(["rocm-smi", "--showproductname", "--showtemp", "--showpower", "--showclocks", "--json"])
         if rocm:
@@ -466,7 +485,11 @@ def collect_rank_provenance(extra_files=None):
             except ValueError:
                 pass
 
-    if not ranks:
+    if len(ranks) > MAX_RANKS:
+        raise ValueError(f"at most {MAX_RANKS} rank provenance entries are supported")
+
+    peer_files = list(extra_files or ())
+    if not ranks and not peer_files:
         sys_name = platform.system()
         if sys_name == "Darwin":
             brand = (sh(["sysctl", "-n", "machdep.cpu.brand_string"]) or "Apple Silicon").strip()
@@ -514,7 +537,9 @@ def collect_rank_provenance(extra_files=None):
                 "source": "platform",
             })
 
-    for path in (extra_files or ()):
+    for path in peer_files:
+        if len(ranks) >= MAX_RANKS:
+            raise ValueError(f"at most {MAX_RANKS} rank provenance entries are supported")
         raw = _read_bounded_regular(path, MAX_RANK_FILE_BYTES)
         try:
             loaded = json.loads(raw.decode("utf-8"))
@@ -522,12 +547,12 @@ def collect_rank_provenance(extra_files=None):
             raise ValueError(f"invalid JSON in --rank-provenance {path}: {e}") from None
         entries = loaded if isinstance(loaded, list) else [loaded]
         for entry in entries:
+            if len(ranks) >= MAX_RANKS:
+                raise ValueError(f"at most {MAX_RANKS} rank provenance entries are supported")
             ranks.append(_sanitize_peer_rank(entry, len(ranks)))
 
     for i, r in enumerate(ranks):
         r["rank"] = i
-    if len(ranks) > 16:
-        raise ValueError("at most 16 rank provenance entries are supported")
     return ranks
 
 
@@ -536,8 +561,13 @@ def validate_rank_entry(entry, expected_rank):
     if not isinstance(entry, dict):
         return ["rank provenance must be a JSON object"]
     errs = []
+    if entry.get("schema_version") != 1 or isinstance(entry.get("schema_version"), bool):
+        errs.append("rank.schema_version must be 1")
     if entry.get("rank") != expected_rank or isinstance(entry.get("rank"), bool):
         errs.append(f"rank field must equal {expected_rank}")
+    gidx = entry.get("gpu_index")
+    if type(gidx) is not int or not (0 <= gidx <= 1024):
+        errs.append("rank.gpu_index must be a non-negative integer")
     if entry.get("vendor") not in RANK_VENDORS:
         errs.append("rank vendor must be one of: " + ", ".join(RANK_VENDORS))
     name = entry.get("name")
@@ -545,11 +575,22 @@ def validate_rank_entry(entry, expected_rank):
         errs.append("rank name must be a non-empty string")
     elif RAW_UUID_RE.search(name):
         errs.append("rank name must not contain a raw UUID")
+    drv = entry.get("driver_version")
+    if drv is not None:
+        if not isinstance(drv, str) or len(drv) > 64 or RAW_UUID_RE.search(drv):
+            errs.append("rank.driver_version must be a bounded string without raw UUIDs")
     uh = entry.get("gpu_uuid_sha256_16")
     if uh is not None and (not isinstance(uh, str) or not UUID_HASH_RE.fullmatch(uh)):
         errs.append("gpu_uuid_sha256_16 must be 16 lowercase hex chars or null")
     if "uuid" in entry or "gpu_uuid" in entry:
         errs.append("raw GPU UUID field must not be stored; use gpu_uuid_sha256_16")
+    tev = entry.get("throttle_events")
+    if not isinstance(tev, list) or len(tev) > 16 or not all(isinstance(e, str) and _THROTTLE_EVENT_RE.fullmatch(e) for e in tev):
+        errs.append("rank.throttle_events must be a list of valid event names")
+    if not isinstance(entry.get("thermal_slowdown"), bool):
+        errs.append("rank.thermal_slowdown must be a boolean")
+    if entry.get("source") not in RANK_SOURCES:
+        errs.append("rank.source must be one of: " + ", ".join(RANK_SOURCES))
     for k, lo, hi in (
         ("sm_clock_mhz", 0, 20_000),
         ("mem_clock_mhz", 0, 50_000),
