@@ -9,10 +9,10 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__, bundle, capture, fidelity, harness, hub, lineage, prefix_replay, retok, rows as row_schema
+from . import __version__, bundle, capture, disclosure, fidelity, harness, hub, lineage, prefix_replay, probes_v2, retok, rows as row_schema, smoothness
 from .metrics import summarize, summarize_thermal, parse_csv
 from .redact import image_digest, redact_args
-from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES
+from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, HARNESS_VERSION, HARNESSES, SPEC_VERSION, START_STATES, WARMUP_SECONDS
 from .util import sha256_bytes
 from .validate import Report, check_dataset_rows, compare, requires_nvidia_proof, validate_members
 
@@ -98,6 +98,7 @@ def _sanitize_run_args(args):
         "base_url", "model_repo", "served_model", "revision", "quant", "engine", "engine_version",
         "cooling", "cable", "interconnect", "parallelism", "hardware_class", "container",
         "draft_model_repo", "draft_model_revision", "tokenizer_repo", "recipe_url", "submitter", "fidelity_tier", "start_state",
+        "kv_cache_dtype", "setup_completeness",
     ):
         val = getattr(args, attr, None)
         if isinstance(val, str):
@@ -474,10 +475,53 @@ def cmd_run(args):
             args.container = cluster["container"]
             print(f"Auto-detected --container {args.container}", file=sys.stderr)
     nodes = args.nodes or 1
+    if getattr(args, "spec_decoding_mode", None):
+        args.spec_decoding = args.spec_decoding_mode
     args.launch_args = redact_args(args.launch_args)
     explicit_fidelity = (getattr(args, "fidelity_tier", "") or "").strip().lower()
-    fidelity_tier = explicit_fidelity or fidelity.infer_fidelity_tier(args.quant, launch_args=args.launch_args)
+    fidelity_tier = explicit_fidelity or fidelity.infer_fidelity_tier(
+        args.quant, launch_args=args.launch_args, kv_cache_dtype=getattr(args, "kv_cache_dtype", None),
+    )
     fidelity_tier_source = "declared" if explicit_fidelity else "inferred"
+    try:
+        disclosed_env, dropped_env = disclosure.collect_env_vars(
+            cli_pairs=getattr(args, "disclose_env", None),
+            env_file=getattr(args, "env_file", None),
+        )
+        if dropped_env:
+            print(
+                f"Note: dropped {dropped_env} non-allowlisted or secret environment variable(s) from disclosure.json.",
+                file=sys.stderr,
+                flush=True,
+            )
+        served_weights_sha = None
+        weights_file_count = 0
+        if getattr(args, "weights_dir", None):
+            print("Hashing local --weights-dir manifest (streaming SHA-256)...", file=sys.stderr, flush=True)
+            served_weights_sha, weights_file_count = disclosure.hash_weights_dir(args.weights_dir)
+            print(f"Served weights digest OK ({weights_file_count} files -> {served_weights_sha[:12]})", file=sys.stderr, flush=True)
+        rank_provenance = disclosure.collect_rank_provenance(extra_files=getattr(args, "rank_provenance", None))
+        recipe_clean = (getattr(args, "recipe_url", "") or "").strip() or None
+        disc_obj = disclosure.build_disclosure(
+            routing_exact=getattr(args, "routing_exact", None),
+            pruning_flags=getattr(args, "pruning_flag", None),
+            env_vars=disclosed_env,
+            served_weights_sha256=served_weights_sha,
+            weights_file_count=weights_file_count,
+            spec_decoding_mode=getattr(args, "spec_decoding", "none"),
+            draft_model_repo=getattr(args, "draft_model_repo", None),
+            kv_cache_dtype=getattr(args, "kv_cache_dtype", None),
+            model_total_params_b=getattr(args, "total_params_b", None),
+            model_active_params_b=getattr(args, "active_params_b", None),
+            recipe_url=recipe_clean,
+            setup_completeness=getattr(args, "setup_completeness", None),
+            single_mode_model=True if getattr(args, "single_mode_model", False) else None,
+        )
+        disc_errs = disclosure.validate_disclosure(disc_obj, result_recipe_url=recipe_clean)
+        if disc_errs:
+            raise ValueError("; ".join(disc_errs))
+    except ValueError as e:
+        sys.exit(f"Disclosure preflight failed: {e}")
     if not is_quick and not args.dry_run:
         print(f"Fidelity tier: {fidelity_tier} ({fidelity_tier_source})", file=sys.stderr, flush=True)
     gpus = capture.gpus()
@@ -618,22 +662,49 @@ def cmd_run(args):
     prov = {"clocks_before": capture.clocks(), "idle": capture.idle_proof(port), "link_state": capture.link_state()}
     files = {}
     tool_eval = {}
+    tool_eval_reports = {}
+    observer = None
+    smoothness_skip_reason = None
+    staggered_probe = {"schema_version": 1, "available": False, "skipped": True, "status": "skipped", "skipped_reason": "quick check" if is_quick else "dry run", "repeats": []}
+    batch_parity_probe = {"schema_version": 1, "available": False, "status": "skipped", "passed": None, "skipped_reason": "quick check" if is_quick else "dry run", "tokens_compared": 0, "tokens_matched": 0, "top1_match_rate": None, "mean_kl": None, "per_prompt": []}
+    vision_probe = {"schema_version": 1, "total_count": 3, "available": False, "status": "not_applicable", "passed_count": 0, "skipped_reason": "quick check" if is_quick else "dry run", "checks": []}
+    context_probe = {"schema_version": 1, "declared_ctx": getattr(args, "context_window", None), "native_ctx": getattr(args, "native_context_window", None) or getattr(args, "context_window", None), "probe_native_ctx": bool(getattr(args, "probe_native_ctx", False)), "available": False, "skipped": True, "status": "skipped", "skipped_reason": "quick check" if is_quick else "dry run", "boundary_accepted": None, "probed_ctx": None}
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         if is_quick:
+            smoothness_skip_reason = "skipped in --quick mode"
+            prov["prefix_replay"] = {"available": False, "skipped": True, "status": "skipped", "reason": "skipped in --quick mode", "skipped_reason": "skipped in --quick mode"}
             _step(2, 2, "Running sparklab quick check (1 repeat x C1/C4, 15s window, ~2-3 min)...", t0)
             for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=True):
                 files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
         elif not args.dry_run:
             _step(2, 4, "Warming up server (4 concurrent requests) and running sparklab (3 repeats x C1/C4/C8, 45s window, ~16 min)...", t0)
             harness.warmup_server(args.base_url, args.served_model or args.model_repo)
-            for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=False):
-                files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
+            if getattr(args, "no_smoothness_proxy", False):
+                smoothness_skip_reason = "skipped via --no-smoothness-proxy"
+            else:
+                try:
+                    observer = smoothness.SmoothnessObserverProxy(args.base_url, warmup_seconds=WARMUP_SECONDS).start()
+                except Exception as e:
+                    smoothness_skip_reason = f"loopback SSE observer unavailable ({type(e).__name__})"
+                    print(f"Warning: {smoothness_skip_reason}; running sparklab directly.", file=sys.stderr, flush=True)
+                    observer = None
+            try:
+                for csv_path in harness.run_sparklab(paths["sparklab"], args, out, quick=False, observer=observer):
+                    files[f"raw/{csv_path.name}"] = csv_path.read_bytes()
+            finally:
+                if observer is not None:
+                    observer.stop()
             _step(3, 4, "Running tool-eval-bench Hard Mode (think + no-think, ~10-40 min depending on tok/s)...", t0)
             for mode, p in harness.run_tool_eval(paths["tool-eval-bench"], args, out).items():
-                files[f"raw/tool-eval-{mode}.json"] = p.read_bytes()
+                raw_te = p.read_bytes()
+                files[f"raw/tool-eval-{mode}.json"] = raw_te
                 tool_eval[mode] = _tool_eval_score(p)
-            _step(4, 4, "Running fidelity & 32K prefix-cache replay probes, hashing weights, and signing bundle...", t0)
+                try:
+                    tool_eval_reports[mode] = json.loads(raw_te)
+                except (ValueError, UnicodeDecodeError):
+                    pass
+            _step(4, 4, "Running bundle/2 probes (fidelity, 32K replay parity, staggered 4x16K, batch parity, vision, context), hashing weights, and signing bundle...", t0)
             served = args.served_model or args.model_repo
             if getattr(args, "skip_fidelity_probe", False):
                 fid_probe = {"available": False, "status": "skipped", "reason": "skipped via --skip-fidelity-probe"}
@@ -655,7 +726,7 @@ def cmd_run(args):
             fid_probe["tier_source"] = fidelity_tier_source
             prov["fidelity"] = fid_probe
             if getattr(args, "skip_prefix_replay", False):
-                rep_probe = {"available": False, "skipped": True, "reason": "skipped via --skip-prefix-replay"}
+                rep_probe = {"available": False, "skipped": True, "status": "skipped", "reason": "skipped via --skip-prefix-replay", "skipped_reason": "skipped via --skip-prefix-replay"}
             else:
                 rep_probe = prefix_replay.probe_prefix_replay(
                     args.base_url,
@@ -677,10 +748,58 @@ def cmd_run(args):
                         flush=True,
                     )
             prov["prefix_replay"] = rep_probe
+            staggered_probe = probes_v2.probe_staggered_c4(
+                args.base_url,
+                served,
+                context_window=getattr(args, "context_window", None),
+                skip_reason="skipped via --skip-staggered" if getattr(args, "skip_staggered", False) else None,
+            )
+            print(
+                f"Staggered 4x16K probe: {staggered_probe.get('status')}"
+                + (f" (max_gap {staggered_probe['max_gap_ms']:.1f} ms)" if staggered_probe.get("available") and staggered_probe.get("max_gap_ms") is not None else ""),
+                file=sys.stderr,
+                flush=True,
+            )
+            batch_parity_probe = probes_v2.probe_batch_parity(
+                args.base_url,
+                served,
+                skip_reason="skipped via --skip-batch-parity" if getattr(args, "skip_batch_parity", False) else None,
+            )
+            print(
+                f"C8-vs-C1 batch parity: {batch_parity_probe.get('status')}"
+                + (f" (top1 {batch_parity_probe['top1_match_rate']:.4f})" if batch_parity_probe.get("top1_match_rate") is not None else ""),
+                file=sys.stderr,
+                flush=True,
+            )
+            vis_skip = (
+                "marked --text-only" if getattr(args, "text_only", False)
+                else ("skipped via --skip-vision-probe" if getattr(args, "skip_vision_probe", False) else None)
+            )
+            vision_probe = probes_v2.probe_vision(args.base_url, served, skip_reason=vis_skip)
+            print(
+                f"Vision sanity probe: {vision_probe.get('status')} ({vision_probe.get('passed_count', 0)}/{vision_probe.get('total_count', 3)})",
+                file=sys.stderr,
+                flush=True,
+            )
+            context_probe = probes_v2.probe_context_boundary(
+                args.base_url,
+                served,
+                context_window=getattr(args, "context_window", None),
+                native_context_window=getattr(args, "native_context_window", None),
+                probe_native_ctx=bool(getattr(args, "probe_native_ctx", False)),
+                skip_reason="skipped via --skip-context-probe" if getattr(args, "skip_context_probe", False) else None,
+            )
+            print(
+                f"Context boundary probe: {context_probe.get('status')}"
+                + (f" (probed {context_probe['probed_ctx']})" if context_probe.get("probed_ctx") is not None else ""),
+                file=sys.stderr,
+                flush=True,
+            )
         else:
+            smoothness_skip_reason = "dry run"
             _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
             prov["fidelity"] = {"available": False, "status": "skipped", "tier": fidelity_tier, "tier_source": fidelity_tier_source, "reason": "dry run"}
-            prov["prefix_replay"] = {"available": False, "skipped": True, "reason": "dry run"}
+            prov["prefix_replay"] = {"available": False, "skipped": True, "status": "skipped", "reason": "dry run", "skipped_reason": "dry run"}
     prov["clocks_after"] = capture.clocks()
     prov["kernel_errors"] = capture.kernel_errors(since=started)
     prov["container"] = capture.container_digest(args.container)
@@ -694,6 +813,18 @@ def cmd_run(args):
     s = summarize(rows)
     if rows:
         prov["thermal"] = summarize_thermal(rows, prov.get("clocks_before"), prov.get("clocks_after"))
+    if observer is not None and observer.has_samples():
+        smoothness_probe = observer.summarize(rows)
+    else:
+        smoothness_probe = smoothness.summarize_from_csv(
+            rows,
+            reason=smoothness_skip_reason or "no SSE streams observed",
+            status="skipped" if smoothness_skip_reason else "unavailable",
+        )
+    err_counts = disclosure.build_error_counts(
+        rows, smoothness_probe, tool_eval_reports.get("think"), tool_eval_reports.get("no_think"),
+    )
+    ttfat_ms = disclosure.extract_ttfat_ms(tool_eval_reports.get("think"))
     sysinfo = capture.system()
     digest = (prov["container"].get("repo_digests") or [prov["container"].get("image_id")])[0] if prov["container"].get("available") else None
     if isinstance(digest, str):
@@ -715,6 +846,23 @@ def cmd_run(args):
         ):
             if isinstance(rep_info.get(pk), (int, float)):
                 extra_metrics[mk] = rep_info[pk]
+        if isinstance(rep_info.get("reuse_ratio"), (int, float)):
+            extra_metrics["replay_reuse_ratio"] = rep_info["reuse_ratio"]
+        if isinstance(rep_info.get("greedy_parity_match"), bool):
+            extra_metrics["replay_parity_match"] = rep_info["greedy_parity_match"]
+    sm_summary = smoothness_probe.get("summary") if smoothness_probe.get("available") else None
+    if isinstance(sm_summary, dict):
+        for mk, sk in (
+            ("ttft_p95_ms", "ttft_p95_c4_c8_ms"),
+            ("itl_chunk_p99_c1_ms", "itl_chunk_p99_c1_ms"),
+            ("itl_chunk_p95_c8_ms", "itl_chunk_p95_c8_ms"),
+        ):
+            if isinstance(sm_summary.get(sk), (int, float)):
+                extra_metrics[mk] = sm_summary[sk]
+    if staggered_probe.get("available") and isinstance(staggered_probe.get("max_gap_ms"), (int, float)):
+        extra_metrics["staggered_c4_max_gap_ms"] = staggered_probe["max_gap_ms"]
+    if ttfat_ms is not None:
+        extra_metrics["ttfat_ms"] = ttfat_ms
     result = {
         "run_id": run_id,
         "submitter": args.submitter,
@@ -760,7 +908,8 @@ def cmd_run(args):
             "token_source": "api_usage",
         },
         "metrics": {
-            **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")},
+            **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats")},
+            **err_counts,
             "quality_score": tool_eval.get("no_think"),
             "tool_eval_hard_score": tool_eval or None,
             **extra_metrics,
@@ -773,8 +922,20 @@ def cmd_run(args):
     if model_lineage is not None:
         result["model_lineage"] = model_lineage
     files["result.json"] = json.dumps(result, indent=2).encode()
+    files["disclosure.json"] = json.dumps(disc_obj, indent=2).encode()
     for name, value in prov.items():
         files[f"provenance/{name}.json"] = json.dumps(value, indent=2).encode()
+    for r_entry in rank_provenance:
+        files[f"provenance/ranks/rank-{r_entry['rank']}.json"] = json.dumps(r_entry, indent=2).encode()
+    for p_name, p_val in (
+        ("smoothness", smoothness_probe),
+        ("staggered_c4", staggered_probe),
+        ("prefix_replay", prov.get("prefix_replay") or {"available": False, "skipped": True, "status": "skipped"}),
+        ("batch_parity", batch_parity_probe),
+        ("vision", vision_probe),
+        ("context", context_probe),
+    ):
+        files[f"probes/{p_name}.json"] = json.dumps(p_val, indent=2).encode()
     bundle.write(files, out_path, key, started)
     print(f"Finished in {_fmt_elapsed(time.monotonic() - t0)} -> {out_path}", file=sys.stderr, flush=True)
     print(out_path)
@@ -876,7 +1037,13 @@ def describe_upload(members):
     lines = ["Files in the bundle:"]
     for name in sorted(members):
         lines.append(f"  {name}  ({len(members[name])} bytes)")
-    shown = ["result.json"] + sorted(n for n in members if n.startswith("provenance/")) + sorted(n for n in members if n.startswith("raw/"))
+    shown = (
+        ["result.json"]
+        + (["disclosure.json"] if "disclosure.json" in members else [])
+        + sorted(n for n in members if n.startswith("probes/"))
+        + sorted(n for n in members if n.startswith("provenance/"))
+        + sorted(n for n in members if n.startswith("raw/"))
+    )
     for name in shown:
         if name not in members:
             continue
@@ -1156,6 +1323,30 @@ Put all ReceiptBench options first. Review the full archive before publishing.""
     probes.add_argument("--fidelity-tier", default="", choices=["", *FIDELITY_TIERS], metavar="TIER", help="override inferred precision: " + ", ".join(FIDELITY_TIERS))
     probes.add_argument("--skip-prefix-replay", action="store_true", help="skip the 32K prefix-cache replay probe")
     probes.add_argument("--skip-fidelity-probe", action="store_true", help="skip the teacher-forced NLL probe")
+    probes.add_argument("--skip-staggered", action="store_true", help="skip the staggered 4x16K mixed prefill+decode probe")
+    probes.add_argument("--skip-batch-parity", action="store_true", help="skip the C8-vs-C1 greedy batch-parity probe")
+    probes.add_argument("--skip-vision-probe", action="store_true", help="skip the 3-image vision sanity probe")
+    probes.add_argument("--text-only", action="store_true", help="mark model text-only (sets vision probe not_applicable)")
+    probes.add_argument("--skip-context-probe", action="store_true", help="skip the live context boundary probe")
+    probes.add_argument("--probe-native-ctx", action="store_true", help="probe full declared native context window instead of 128K default")
+    probes.add_argument("--native-context-window", type=int, metavar="TOKENS", help="model native context window when larger than --context-window")
+    probes.add_argument("--no-smoothness-proxy", action="store_true", help="disable the passive loopback SSE observer during sparklab")
+
+    disc = r.add_argument_group("bundle/2 disclosure and routing")
+    routing_group = disc.add_mutually_exclusive_group()
+    routing_group.add_argument("--routing-exact", dest="routing_exact", action="store_true", default=None, help="declare zero runtime expert/token pruning (verified by batch parity)")
+    routing_group.add_argument("--no-routing-exact", dest="routing_exact", action="store_false", default=None, help="declare runtime routing approximation or pruning")
+    disc.add_argument("--pruning-flag", action="append", default=[], metavar="FLAG", help="repeatable runtime pruning or coalescing flag name")
+    disc.add_argument("--disclose-env", action="append", default=[], metavar="KEY=VAL", help="repeatable serving env var (filtered through strict non-secret allowlist)")
+    disc.add_argument("--env-file", default=None, metavar="FILE", help="file of KEY=VAL serving env vars (filtered through strict non-secret allowlist)")
+    disc.add_argument("--weights-dir", default=None, metavar="DIR", help="local served weights directory to compute streaming SHA-256 manifest digest")
+    disc.add_argument("--spec-decoding-mode", default=None, choices=["none", "ngram", "draft", "eagle", "mtp"], help="speculative decoding mode for disclosure.json (alias for --spec-decoding)")
+    disc.add_argument("--kv-cache-dtype", default=None, metavar="DTYPE", help="declared KV cache dtype (e.g. bf16, fp8, q8_0, q4_0)")
+    disc.add_argument("--total-params-b", type=float, default=None, metavar="B", help="total model parameters in billions (for size-class badge)")
+    disc.add_argument("--active-params-b", type=float, default=None, metavar="B", help="active model parameters in billions (for MoE models)")
+    disc.add_argument("--setup-completeness", default=None, choices=["full", "partial", "private"], help="setup disclosure completeness (default: partial)")
+    disc.add_argument("--single-mode-model", action="store_true", default=False, help="declare that the model has no native thinking toggle")
+    disc.add_argument("--rank-provenance", action="append", default=[], metavar="FILE", help="repeatable JSON file of peer-node GPU provenance for multi-node runs")
 
     output = r.add_argument_group("receipt and publication")
     output.add_argument("--out", metavar="FILE", help="where to save the signed .rbz archive")

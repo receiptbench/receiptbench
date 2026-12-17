@@ -2,7 +2,16 @@
  * Strict checks for rows from the public results dataset. Anyone can open a pull request there, so
  * every field is treated as untrusted. A row that fails is skipped instead of crashing a page.
  */
-import { MODEL_SOURCES, type ModelLineage } from "./types.ts";
+import {
+  MODEL_SOURCES,
+  type Bundle2Telemetry,
+  type Division,
+  type ModelLineage,
+  type ProbedCtxSource,
+  type RunDisclosure,
+  type SetupCompleteness,
+  type VisionStatus,
+} from "./types.ts";
 
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TEST_ID = /^test-[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
@@ -17,6 +26,28 @@ export const QUANT_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 export const ENGINES = ["vllm", "sglang", "llamacpp", "exllama", "tensorfold", "ollama", "mlx", "other"];
 export const FIDELITY_TIERS = ["lossless", "calibrated", "lossy"];
 export const START_STATES = ["cold", "warm"];
+export const BUNDLE_FORMATS = ["receiptbench-bundle/1", "receiptbench-bundle/2"] as const;
+export const VISION_STATUSES = ["verified", "failed", "unsupported", "not_applicable", "error"] as const;
+export const SETUP_COMPLETENESS_VALUES = ["full", "partial", "private"] as const;
+export const PROBED_CTX_SOURCES = ["usage", "estimated"] as const;
+export const DIVISIONS = ["exact", "approximate", "undisclosed"] as const;
+export const BUNDLE2_METRIC_KEYS = [
+  "ttft_p95_ms",
+  "itl_chunk_p99_c1_ms",
+  "itl_chunk_p95_c8_ms",
+  "staggered_c4_max_gap_ms",
+  "replay_reuse_ratio",
+  "replay_parity_match",
+  "ttfat_ms",
+  "requests_err",
+  "truncated_streams",
+  "malformed_sse_lines",
+  "ungraded_tool_eval_think",
+  "ungraded_tool_eval_no_think",
+] as const;
+const SPEC_MODES = ["none", "ngram", "draft", "eagle", "mtp"] as const;
+const PRUNING_FLAG_RE = /^[A-Za-z0-9][A-Za-z0-9._:=/-]{0,63}$/;
+const KV_DTYPE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const EVENT_RE = /^[a-z0-9_]{1,48}$/;
 export const HW_CLASSES = [
   "spark-1x", "spark-2x", "spark-3x", "spark-4x",
@@ -139,6 +170,20 @@ export function checkRow(x: unknown): boolean {
   if (typeof x.cert_level !== "string" || !LEVELS_OK.includes(x.cert_level)) return false;
   if (x.hidden !== undefined && typeof x.hidden !== "boolean") return false;
   if (!isAscii(x.cli_version, 40)) return false;
+  if (x.bundle_format !== undefined && x.bundle_format !== null) {
+    if (typeof x.bundle_format !== "string" || !(BUNDLE_FORMATS as readonly string[]).includes(x.bundle_format)) return false;
+  }
+  if (x.vision_status !== undefined && x.vision_status !== null) {
+    if (typeof x.vision_status !== "string" || !(VISION_STATUSES as readonly string[]).includes(x.vision_status)) return false;
+  }
+  if (x.setup_completeness !== undefined && x.setup_completeness !== null) {
+    if (typeof x.setup_completeness !== "string" || !(SETUP_COMPLETENESS_VALUES as readonly string[]).includes(x.setup_completeness)) return false;
+  }
+  if (!isNum(x.probed_context_window) || (typeof x.probed_context_window === "number" && (!Number.isInteger(x.probed_context_window) || x.probed_context_window < 1 || x.probed_context_window > 1e8))) return false;
+  if (!isNum(x.native_context_window) || (typeof x.native_context_window === "number" && (!Number.isInteger(x.native_context_window) || x.native_context_window < 1 || x.native_context_window > 1e8))) return false;
+  if (!isNum(x.model_total_params_b) || (typeof x.model_total_params_b === "number" && (x.model_total_params_b <= 0 || x.model_total_params_b > 1e5))) return false;
+  if (!isNum(x.model_active_params_b) || (typeof x.model_active_params_b === "number" && (x.model_active_params_b <= 0 || x.model_active_params_b > 1e5))) return false;
+  if (x.single_mode_model !== undefined && x.single_mode_model !== null && typeof x.single_mode_model !== "boolean") return false;
   if (x.recipe_url !== undefined && x.recipe_url !== null) {
     if (typeof x.recipe_url !== "string" || x.recipe_url.length > 300 || !RECIPE_URL_RE.test(x.recipe_url)) return false;
   }
@@ -172,13 +217,37 @@ export function checkRow(x: unknown): boolean {
     "cold_32k_ttft_ms",
     "replay_32k_ttft_ms",
     "replay_32k_speedup_x",
+    "ttft_p95_ms",
+    "itl_chunk_p99_c1_ms",
+    "itl_chunk_p95_c8_ms",
+    "staggered_c4_max_gap_ms",
+    "replay_reuse_ratio",
+    "ttfat_ms",
     "repeats",
     "error_count",
+    "requests_err",
+    "truncated_streams",
+    "malformed_sse_lines",
+    "ungraded_tool_eval_think",
+    "ungraded_tool_eval_no_think",
   ]) {
-    const upper = ({quality_score:100,fidelity_nll:50,replay_32k_speedup_x:1e6,repeats:1000,error_count:1e6} as Record<string,number>)[k] ?? 1e7;
+    const upper = ({
+      quality_score: 100,
+      fidelity_nll: 50,
+      replay_32k_speedup_x: 1e6,
+      replay_reuse_ratio: 1.0001,
+      repeats: 1000,
+      error_count: 1e6,
+      requests_err: 1e6,
+      truncated_streams: 1e6,
+      malformed_sse_lines: 1e6,
+      ungraded_tool_eval_think: 1e6,
+      ungraded_tool_eval_no_think: 1e6,
+    } as Record<string, number>)[k] ?? 1e7;
     const v=m[k];
     if (!isNum(v) || (typeof v === "number" && (v<0 || v>upper))) return false;
   }
+  if (m.replay_parity_match !== undefined && m.replay_parity_match !== null && typeof m.replay_parity_match !== "boolean") return false;
   if (m.tool_eval_hard_score !== undefined && m.tool_eval_hard_score !== null) {
     if (!isObj(m.tool_eval_hard_score)) return false;
     for (const v of [m.tool_eval_hard_score.think,m.tool_eval_hard_score.no_think]) {
@@ -257,6 +326,161 @@ export function checkRow(x: unknown): boolean {
     }
   }
   return true;
+}
+
+function finiteIn(v: unknown, lo: number, hi: number, integer = false): number | undefined {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) return undefined;
+  if (integer && !Number.isInteger(v)) return undefined;
+  return v;
+}
+
+/** Rebuild a safe, bounds-checked bundle/2 telemetry object from an untrusted row. */
+export function sanitizeBundle2Telemetry(raw: unknown): Bundle2Telemetry | undefined {
+  if (!isObj(raw)) return undefined;
+  const out: Bundle2Telemetry = {};
+  const numBounds: [keyof Bundle2Telemetry, number, number, boolean?][] = [
+    ["ttft_p95_ms", 0, 1e7],
+    ["ttft_p99_ms", 0, 1e7],
+    ["itl_chunk_p50_ms", 0, 1e7],
+    ["itl_chunk_p95_ms", 0, 1e7],
+    ["itl_chunk_p99_c1_ms", 0, 1e7],
+    ["itl_chunk_p95_c8_ms", 0, 1e7],
+    ["itl_chunk_max_ms", 0, 1e7],
+    ["tbt_ms_mean", 0, 1e7],
+    ["tbt_ms_p95", 0, 1e7],
+    ["burst_ratio", 0, 1e6],
+    ["staggered_c4_max_gap_ms", 0, 1e7],
+    ["staggered_c4_wall_s_median", 0, 1e7],
+    ["staggered_c4_p99_itl_ms", 0, 1e7],
+    ["replay_prompt_tokens", 1, 1e7, true],
+    ["replay_cached_tokens_reused", 0, 1e7, true],
+    ["replay_reuse_ratio", 0, 1.0001],
+    ["batch_parity_top1_match_rate", 0, 1],
+    ["batch_parity_mean_kl", 0, 1e6],
+    ["batch_parity_prompt_count", 1, 64, true],
+    ["probed_context_window", 1, 1e8, true],
+    ["native_context_window", 1, 1e8, true],
+    ["requests_err", 0, 1e6, true],
+    ["truncated_streams", 0, 1e6, true],
+    ["malformed_sse_lines", 0, 1e6, true],
+    ["ttfat_ms", 0, 1e7],
+  ];
+  for (const [key, lo, hi, integer] of numBounds) {
+    const val = finiteIn(raw[key], lo, hi, Boolean(integer));
+    if (val !== undefined) (out as Record<string, unknown>)[key] = val;
+  }
+  for (const key of ["buffered_sse", "prefix_replay_min_ok", "replay_parity_match", "batch_parity_passed", "over_limit_rejected", "single_mode_model"] as const) {
+    if (typeof raw[key] === "boolean") out[key] = raw[key];
+  }
+  if (typeof raw.probed_ctx_source === "string" && (PROBED_CTX_SOURCES as readonly string[]).includes(raw.probed_ctx_source)) {
+    out.probed_ctx_source = raw.probed_ctx_source as ProbedCtxSource;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Minimum expected rank count matching cli/receiptbench/disclosure.py expected_min_ranks. */
+export function expectedMinRanks(hardwareClass?: string | null, gpus?: unknown): number {
+  const gpuCount = Array.isArray(gpus) ? gpus.length : 0;
+  let mult = 1;
+  if (typeof hardwareClass === "string") {
+    const m = /-(\d+)x$/.exec(hardwareClass);
+    if (m) mult = Math.max(1, Number(m[1]));
+  }
+  return Math.max(1, gpuCount, mult);
+}
+
+/** Rebuild a safe bundle/2 disclosure summary (never copies env_vars or free text). */
+export function sanitizeBundle2Disclosure(
+  raw: unknown,
+  telemetry?: Bundle2Telemetry,
+  hardware?: { hardware_class?: string | null; gpus?: unknown },
+): RunDisclosure | undefined {
+  if (!isObj(raw)) return undefined;
+  if (raw.schema_version !== 1) return undefined;
+  const routing_exact = typeof raw.routing_exact === "boolean" ? raw.routing_exact : null;
+  const pruning_flags = Array.isArray(raw.pruning_flags) && raw.pruning_flags.length <= 32 &&
+    raw.pruning_flags.every((f): f is string => typeof f === "string" && PRUNING_FLAG_RE.test(f))
+    ? [...raw.pruning_flags]
+    : undefined;
+  if (pruning_flags === undefined) return undefined;
+  const setup_completeness = typeof raw.setup_completeness === "string" &&
+    (SETUP_COMPLETENESS_VALUES as readonly string[]).includes(raw.setup_completeness)
+    ? (raw.setup_completeness as SetupCompleteness)
+    : "partial";
+  const sha = typeof raw.served_weights_sha256 === "string" && SHA64_RE.test(raw.served_weights_sha256)
+    ? raw.served_weights_sha256
+    : null;
+  const wCount = finiteIn(raw.weights_file_count, 0, 2048, true) ?? 0;
+  const served_weights_verified = raw.served_weights_verified === true && sha !== null && wCount >= 1;
+  let batch_parity_passed = typeof raw.batch_parity_passed === "boolean" ? raw.batch_parity_passed : null;
+  if (telemetry?.batch_parity_passed === false) {
+    batch_parity_passed = false;
+  } else if (batch_parity_passed === true) {
+    const rateOk = typeof telemetry?.batch_parity_top1_match_rate === "number" && telemetry.batch_parity_top1_match_rate >= 0.98;
+    const klOk =
+      typeof telemetry?.batch_parity_mean_kl === "number" &&
+      Number.isFinite(telemetry.batch_parity_mean_kl) &&
+      telemetry.batch_parity_mean_kl >= 0 &&
+      telemetry.batch_parity_mean_kl <= 0.005;
+    const confirmed =
+      telemetry?.batch_parity_passed === true &&
+      (telemetry.batch_parity_prompt_count ?? 0) >= 8 &&
+      (rateOk || klOk);
+    if (!confirmed) batch_parity_passed = null;
+  }
+  const rank_count = finiteIn(raw.rank_count, 0, 16, true) ?? 0;
+  const minRanks = expectedMinRanks(hardware?.hardware_class, hardware?.gpus);
+  const all_ranks_captured = raw.all_ranks_captured === true && rank_count >= minRanks;
+  const spec_decoding_mode = typeof raw.spec_decoding_mode === "string" &&
+    (SPEC_MODES as readonly string[]).includes(raw.spec_decoding_mode)
+    ? raw.spec_decoding_mode
+    : null;
+  const kv_cache_dtype = typeof raw.kv_cache_dtype === "string" && KV_DTYPE_RE.test(raw.kv_cache_dtype)
+    ? raw.kv_cache_dtype
+    : null;
+  const single_mode_model = typeof raw.single_mode_model === "boolean" ? raw.single_mode_model : null;
+  return {
+    schema_version: 1,
+    routing_exact,
+    pruning_flags,
+    batch_parity_passed,
+    setup_completeness,
+    served_weights_verified,
+    served_weights_sha256: served_weights_verified ? sha : null,
+    weights_file_count: served_weights_verified ? wCount : 0,
+    all_ranks_captured,
+    rank_count,
+    spec_decoding_mode,
+    kv_cache_dtype,
+    single_mode_model,
+  };
+}
+
+export function sanitizeDivisionEvidence(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length > 16) return undefined;
+  const clean = raw.filter((v): v is string => typeof v === "string" && EVENT_RE.test(v));
+  return clean.length === raw.length && clean.length > 0 ? clean : undefined;
+}
+
+export function sanitizeVisionStatus(raw: unknown): VisionStatus | undefined {
+  return typeof raw === "string" && (VISION_STATUSES as readonly string[]).includes(raw)
+    ? (raw as VisionStatus)
+    : undefined;
+}
+
+/** Combine bot-assigned bundle/2 division with client recomputation (never upgrade past the bot). */
+export function resolvePublishedDivision(
+  isV2: boolean,
+  rawDivision: unknown,
+  computed: { division: Division; reason: string },
+): { division: Division; reason: string } {
+  if (isV2 && rawDivision === "approximate" && computed.division !== "approximate") {
+    return { division: "approximate", reason: "Submission validator classified this run as approximate." };
+  }
+  if (isV2 && rawDivision !== "exact" && computed.division === "exact") {
+    return { division: "undisclosed", reason: "Submission validator did not grant Exact division." };
+  }
+  return { division: computed.division, reason: computed.reason };
 }
 
 /** POSIX single-quote a value for copy-paste shell commands: wrap in ' and escape ' as '\''. */

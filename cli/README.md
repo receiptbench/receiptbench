@@ -1,7 +1,7 @@
 # receiptbench CLI
 
 ```
-python -m pip install --upgrade "receiptbench[hub]==0.3.2"
+python -m pip install --upgrade "receiptbench[hub]==0.4.0"
 receiptbench versions
 receiptbench run --submit
 ```
@@ -51,7 +51,30 @@ Optional precision & environmental flags:
 - `--start-state {cold,warm}`: self-reported machine thermal state before ReceiptBench begins warmup.
 - `--skip-prefix-replay` / `--skip-fidelity-probe`: skip the optional ~15s 32K prefix-cache replay or ~2s teacher-forced NLL probe.
 
-Every Certified run also automatically builds `provenance/thermal.json` from the signed SparkLab GPU telemetry CSVs and before/after clock snapshots (at zero extra benchmark time) and runs a non-blocking teacher-forced NLL probe + 32K prefix-cache replay TTFT check (when context >= 34K).
+## CLI 0.4.0 (`receiptbench-bundle/2`)
+
+Starting in `0.4.0`, `receiptbench run` writes signed `receiptbench-bundle/2` archives while keeping the pinned `sparklab` and `tool-eval-bench` commits unchanged. `receiptbench validate` and the submission bot continue to accept legacy `receiptbench-bundle/1` archives.
+
+Additional probes and provenance written on Certified runs (skipped cleanly on `--quick` or `--dry-run`, and never crashing a run if a server lacks a capability):
+
+- **Smoothness observer (`probes/smoothness.json`):** passive `127.0.0.1` loopback SSE observer wrapping `sparklab` without modifying requests or signed CSVs. Records `itl_chunk_*`, `tbt_ms_*`, `burst_ratio`, `ttft_p95_ms`/`ttft_p99_ms`, and separates `malformed_sse_lines` from benign `:` keep-alive comments. Opt out with `--no-smoothness-proxy`.
+- **Staggered `4x16K` (`probes/staggered_c4.json`):** 4 salted `~16K`-token streams launched 1 s apart (256 output tokens, 3 repeats). Opt out with `--skip-staggered`; skipped automatically below 17K context.
+- **32K replay parity (`probes/prefix_replay.json`):** extends 32K replay with `cached_tokens_reused`, `reuse_ratio` (from `usage.prompt_tokens_details.cached_tokens`, `null` if omitted), and a Pass 3 cold-vs-warm greedy 8-token parity check.
+- **C8-vs-C1 batch parity (`probes/batch_parity.json`):** 8 salted prompts (`64` tokens, `temperature=0`, `seed=42`) run solo and concurrently, logging `top1_match_rate` and optional `mean_kl`. Opt out with `--skip-batch-parity`.
+- **Vision sanity (`probes/vision.json`):** 3 small deterministic pure-Python CC0 PNG images (OCR `"42"`, solid red swatch, 3 blue circles). Marks text-only servers `unsupported` or use `--text-only` / `--skip-vision-probe`.
+- **Context boundary (`probes/context.json`):** live check at `128K` default (or `--probe-native-ctx` / `--native-context-window`) plus `+1` token rejection check. Opt out with `--skip-context-probe`.
+- **Structured disclosure (`disclosure.json`) & all-rank provenance (`provenance/ranks/rank-*.json`):** routing/pruning declarations, strict allowlisted non-secret env vars (never copied to `runs.jsonl`), optional streaming SHA-256 of `--weights-dir`, and per-GPU snapshots with hashed UUIDs (`gpu_uuid_sha256_16`) plus optional `--rank-provenance <file.json>` for peer nodes.
+
+Optional `bundle/2` disclosure flags (all optional so existing commands work unchanged):
+
+- `--routing-exact` / `--no-routing-exact`: declare whether runtime routing is unpruned (`Exact` is never self-asserted; it requires passing 8-prompt batch parity, `--weights-dir`, `--recipe-url`, `--setup-completeness full`, and all-rank provenance).
+- `--pruning-flag <FLAG>`: repeatable runtime pruning or coalescing flag name.
+- `--disclose-env KEY=VAL` / `--env-file <FILE>`: serving environment variables filtered through the strict non-secret allowlist.
+- `--weights-dir <DIR>`: local weights directory to compute streaming SHA-256 manifest digest (no local path is written).
+- `--spec-decoding-mode {none,ngram,draft,eagle,mtp}`, `--kv-cache-dtype <DTYPE>`, `--total-params-b <B>`, `--active-params-b <B>`, `--setup-completeness {full,partial,private}`, `--single-mode-model`.
+- `--rank-provenance <FILE>`: repeatable JSON file with peer-node GPU metrics for multi-node rigs (no SSH or `sudo`).
+
+Every Certified run also automatically builds `provenance/thermal.json` from the signed SparkLab GPU telemetry CSVs and before/after clock snapshots (at zero extra benchmark time).
 
 `run --dry-run` clones the pinned harnesses and captures provenance without calling a model. Dry-run bundles pass integrity checks but never rank.
 

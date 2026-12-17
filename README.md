@@ -98,15 +98,17 @@ The [leaderboard](https://receiptbench.dev/) defaults to **ReceiptIndex v0.8** o
 | Pillar | Full v0.8 | Live today | What earns credit |
 | --- | ---: | ---: | --- |
 | Quality & safety | 70 | 70 | 35 pts thinking off + 35 pts thinking on (1.0 core, 1.5 hard, fixed denominator 129). Deducts 0.50 per warning per mode (cap -15) and 1.50 per ungraded task (cap -15). Five or more warnings in either mode cap the total at 75. |
-| Smoothness & tail | 12 | 3 | TTFT p50 (2) and repeat spread (1) are live. TTFT p95 C4/C8 (2), ITL chunk p99 C1 (2), ITL chunk p95 C8 (2), and staggered 4x16K max pause (3) await CLI 0.4.0 (`bundle/2`). |
+| Smoothness & tail | 12 | 3 | TTFT p50 (2) and repeat spread (1) are live. TTFT p95 C4/C8 (2), ITL chunk p99 C1 (2), ITL chunk p95 C8 (2), and staggered 4x16K max pause (3) are implemented in CLI 0.4.0 (`bundle/2`, pending PyPI release). |
 | Speed | 10 | 10 | 2 pts thinking-off task speed (full credit through 2 s, half at 17 s, full passes only), plus 2 pts each for C1 draftable, C1 adversarial, C4, and C8 on fixed logarithmic curves multiplied by raw accuracy (goodput). |
-| Long context | 8 | 0 | Cold 32K prefill (3) and warm 32K replay (3, requiring >=80% cache reuse and parity) stay held out of the shared board until all runs record parity. Verified context (2) awaits CLI 0.4.0. |
+| Long context | 8 | 0 | Cold 32K prefill (3) and warm 32K replay (3, requiring >=80% cache reuse and parity) stay held out of the shared board until the `bundle/2` cutover gate. Verified context (2) is implemented in CLI 0.4.0 (`bundle/2`). |
 
 **Measured-only scoring (no imputation).** On current `bundle/1` receipts, **83 of 100 points** are measured on every published run and scaled to 100. Missing fields are excluded from the denominator rather than scored as zero or imputed. The 6 long-prompt 32K points are shown separately on [Scoring comparison](https://receiptbench.dev/scoring-preview) for the CLI 0.3.0+ runs that recorded them, so older runs cannot skip a slow probe to raise their score.
 
 **Routing divisions (zero bonus points).** Receipts display a read-only label (`Exact (Unpruned)`, `Approximate / Pruned`, or `Undisclosed / Legacy`). Zero `bundle/1` runs claim `Exact` yet because it requires structured `bundle/2` disclosure, local weight hashes, and the C8-vs-C1 greedy batch-parity probe.
 
-Open [Scoring comparison](https://receiptbench.dev/scoring-preview) to compare `v0.7` and `v0.8` side by side, or read the [v0.8 specification](docs/receiptindex-v08-spec.md), the [7-day RFC and nine-run comparison](docs/receiptindex-v08-rfc-2026-12-17.md), and the [earlier v0.6 to v0.7 comparison (December 15, 2026)](docs/receiptindex-v07-preview-2026-12-15.md).
+**`receiptbench-bundle/2` (CLI 0.4.0, pending PyPI publish).** The `bundle/2` format is implemented in `cli/` alongside backend validation and site schema support, while Quickstart stays pinned to `0.3.2` until `CLI 0.4.0` is published on PyPI. It adds a passive SSE smoothness observer, staggered 4x16K mixed prefill+decode probe, 32K replay cache-reuse and greedy parity checks, C8-vs-C1 greedy batch parity, 3-image CC0 vision sanity checks, context-boundary verification, allowlisted `disclosure.json` (with local served weight hashes), all-rank GPU provenance, and explicit error-component counts. All existing `bundle/1` receipts stay valid, and the default shared board remains on the `83/100` baseline until the cutover gate (at least 3 independent submitters and 5 valid `bundle/2` runs spanning Exact and Approximate, with 0 open RFC objections).
+
+Open [Scoring comparison](https://receiptbench.dev/scoring-preview) to compare `v0.7` and `v0.8` side by side, or read the [v0.8 specification](docs/receiptindex-v08-spec.md), the [bundle/2 schema and ingest spec](docs/bundle-v2-schema.md), the [7-day RFC and nine-run comparison](docs/receiptindex-v08-rfc-2026-12-17.md), and the [earlier v0.6 to v0.7 comparison (December 15, 2026)](docs/receiptindex-v07-preview-2026-12-15.md).
 
 The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Filters previews the matching runs. Clear filters keeps the selected hardware. View options controls grouping and the scoring version. Versions 0.8, 0.7, 0.6, 0.5 and 0.4 preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
 
@@ -154,7 +156,7 @@ flowchart LR
 | `cli/` | The `receiptbench` CLI: runs the harnesses, writes and validates signed bundles, and holds the submission bot. |
 | `datasets/` | Dataset cards for the results datasets. |
 | `registry/keys.json` | Signing keys pinned to Hugging Face usernames. |
-| `docs/` | [Maintaining](docs/maintaining.md) and [roadmap](docs/ROADMAP.md). |
+| `docs/` | [Maintaining](docs/maintaining.md), [roadmap](docs/ROADMAP.md), [v0.8 spec](docs/receiptindex-v08-spec.md) and [bundle/2 schema](docs/bundle-v2-schema.md). |
 | `third_party/` | Licenses of the pinned harnesses (both MIT). |
 
 ## Local development

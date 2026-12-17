@@ -1,7 +1,7 @@
 import { resolveDivision } from "./divisions.ts";
 import { hardwareKey } from "./hardware.ts";
 import { isRanked } from "./levels.ts";
-import { indexMax, provisionalIndex, scoreV8 } from "./receipt-index.ts";
+import { canActivateFullV08, indexMax, isBundle2Run, provisionalIndex, scoreV8 } from "./receipt-index.ts";
 import type { Run } from "./types";
 
 function positions<T>(rows: T[], score: (row: T) => number) {
@@ -16,7 +16,7 @@ function positions<T>(rows: T[], score: (row: T) => number) {
 }
 
 /** Compare v0.7 against the default v0.8 score (shared measured fields, zero imputation). */
-export function scoringPreview(runs: Run[], byHardware = false) {
+export function scoringPreview(runs: Run[], byHardware = false, openRfcObjections = 0) {
   const listed = runs.filter(run => !run.hidden && !run.example && isRanked(run.cert_level));
   const scored = listed.flatMap(run => {
     const prior = provisionalIndex(run, "0.7");
@@ -81,9 +81,26 @@ export function scoringPreview(runs: Run[], byHardware = false) {
     replayMs: row.run.metrics.replay_32k_ttft_ms ?? null,
   })).sort((a, b) => b.score.total - a.score.total ||
     (a.run.pr ?? 0) - (b.run.pr ?? 0) || a.run.run_id.localeCompare(b.run.run_id));
+  const bundle2Raw = scored.flatMap(row => {
+    if (!isBundle2Run(row.run)) return [];
+    const full = scoreV8(row.run, { includeBundle2: true });
+    if (!full || full.measuredMax <= row.proposed.measuredMax) return [];
+    return [{ run: row.run, division: row.division, base: row.proposed, score: full }];
+  });
+  const b2Before = positions(bundle2Raw, r => r.base.total);
+  const b2After = positions(bundle2Raw, r => r.score.total);
+  const bundle2 = bundle2Raw.map(row => ({
+    ...row,
+    previous: bundle2Raw.length > 1 ? b2Before.get(row)! : null,
+    rank: bundle2Raw.length > 1 ? b2After.get(row)! : null,
+  })).sort((a, b) => b.score.total - a.score.total ||
+    (a.run.pr ?? 0) - (b.run.pr ?? 0) || a.run.run_id.localeCompare(b.run.run_id));
+  const cutover = canActivateFullV08(runs, openRfcObjections);
   return {
     sections,
     extended,
+    bundle2,
+    cutover,
     changes,
     count: scored.length,
     omitted: listed.length - scored.length,

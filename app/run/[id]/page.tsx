@@ -231,6 +231,17 @@ async function RunDetails({run}: {run: Run}) {
       spec_version: run.spec_version,
       harness_version: run.harness_version,
       cli_version: run.cli_version ?? null,
+      ...(run.bundle_format === "receiptbench-bundle/2" ? {
+        bundle_format: run.bundle_format,
+        disclosure: run.disclosure ?? null,
+        bundle2_telemetry: run.bundle2_telemetry ?? null,
+        vision_status: run.vision_status ?? null,
+        probed_context_window: run.probed_context_window ?? null,
+        native_context_window: run.native_context_window ?? null,
+        setup_completeness: run.setup_completeness ?? null,
+        model_total_params_b: run.model_total_params_b ?? null,
+        model_active_params_b: run.model_active_params_b ?? null,
+      } : {}),
       signer_key_id: run.signer_key_id ?? null,
       bundle_sha256: run.bundle_sha256 ?? null,
       raw_sha256: run.raw_sha256 ?? null,
@@ -310,7 +321,20 @@ async function RunDetails({run}: {run: Run}) {
     ["Long prompt replay", replay32kDisplay, ""],
     ["Draftable / adversarial ratio", draftRatio, "x"],
     ["Repeats", num(m.repeats), ""],
-    ["Request errors", num(m.error_count), ""],
+    [run.bundle_format === "receiptbench-bundle/2" ? "Total errors" : "Request errors", num(m.error_count), ""],
+    ...(run.bundle_format === "receiptbench-bundle/2" && run.bundle2_telemetry ? ([
+      ["TTFT p95 (C4/C8 avg)", num(run.bundle2_telemetry.ttft_p95_ms, 1), "ms"],
+      ["ITL chunk p99 (C1)", num(run.bundle2_telemetry.itl_chunk_p99_c1_ms, 1), "ms"],
+      ["ITL chunk p95 (C8)", num(run.bundle2_telemetry.itl_chunk_p95_c8_ms, 1), "ms"],
+      ["Staggered 4x16K max gap", num(run.bundle2_telemetry.staggered_c4_max_gap_ms, 1), "ms"],
+      ["Burst ratio (ITL p50 / TBT)", num(run.bundle2_telemetry.burst_ratio, 2), "x"],
+      ["Replay cache reuse", typeof run.bundle2_telemetry.replay_reuse_ratio === "number" ? (run.bundle2_telemetry.replay_reuse_ratio * 100).toFixed(1) + "%" : null, ""],
+      ["Replay greedy parity", typeof run.bundle2_telemetry.replay_parity_match === "boolean" ? (run.bundle2_telemetry.replay_parity_match ? "Match" : "Mismatch") : null, ""],
+      ["C8-vs-C1 batch parity", typeof run.bundle2_telemetry.batch_parity_top1_match_rate === "number" ? (run.bundle2_telemetry.batch_parity_top1_match_rate * 100).toFixed(2) + "%" : null, ""],
+      ["Probed context window", run.bundle2_telemetry.probed_ctx_source === "usage" && typeof run.probed_context_window === "number" ? num(run.probed_context_window, 0) : null, "tokens"],
+      ["Malformed SSE lines", num(run.bundle2_telemetry.malformed_sse_lines, 0), ""],
+      ["TTFAT (thinking on)", num(run.bundle2_telemetry.ttfat_ms, 1), "ms"],
+    ] as [string, string | null, string][]) : []),
   ];
   const rawHashes = Object.entries(run.raw_sha256 ?? {}).filter(([k]) => !k.startsWith("parsed:"));
   const declared: [string, string | null | undefined][] = [
@@ -329,6 +353,7 @@ async function RunDetails({run}: {run: Run}) {
     ["Setup", run.recipe_url ? "See the contributor’s setup guide" : "Server instructions not supplied"],
     ["Draft model", run.draft_model_repo ? run.draft_model_repo + "@" + shortSha(run.draft_model_revision) : undefined],
     ["CLI version", run.cli_version],
+    ["Bundle format", run.bundle_format],
     ["Spec version", run.spec_version],
     ["Harness version", run.harness_version],
   ];

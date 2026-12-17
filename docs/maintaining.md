@@ -38,6 +38,18 @@ Keep the package version in `cli/pyproject.toml` and `cli/receiptbench/__init__.
 
 Verify the new wheel from PyPI and test the version-pinned `uvx` command with an empty cache before changing public commands. Then update `lib/site.ts`, `AGENTS.md`, the top-level README and the copyable examples in both `docs/receiptbench-prototype*.html` files together. Add the release to the changelog. Check the generated local and submission commands, both agent prompts and the published `/agents.md`. Keep historical release notes and receipt versions intact. The site’s private package version, benchmark spec, harness version, bundle format and ReceiptIndex formulas have separate version histories.
 
+### Two-PR release procedure (used for CLI `0.4.0` / `bundle/2`)
+
+`.github/workflows/ci.yml` installs `receiptbench[hub]==${CLI_VERSION}` **from PyPI** in the `site` job, while the `cli` job installs `./cli[hub]` locally. Because a new CLI version is not on PyPI until its tag is pushed on `main`, releases that change CLI commands or versions always ship in two PRs:
+
+1. **PR A (CLI + backend readiness):** Bump `cli/pyproject.toml` and `cli/receiptbench/__init__.py` (for example to `0.4.0`), keep `lib/site.ts` `CLI_VERSION` on the currently published PyPI wheel (`0.3.2`), keep `AGENTS.md` and root `README.md` `receiptbench[hub]==` pins on `0.3.2`, and keep all commands tested by `cli/tests/smoke_site_commands.py` valid against both versions. Do not add new dependencies to `cli/pyproject.toml` without also updating hash-locked `cli/requirements-bot.txt` (used with `--no-deps` in `submissions.yml`).
+2. **Tag and publish:** After PR A merges to `main`, push the matching tag (`git tag cli-v0.4.0 && git push origin cli-v0.4.0`), approve the `pypi` environment once the wheel smoke check passes, and confirm the wheel installs cleanly from PyPI.
+3. **PR B (promote site pin):** Bump `CLI_VERSION` in `lib/site.ts` along with `AGENTS.md`, root `README.md`, and any site copy-paste examples, then verify `npm run check` and `node tests/e2e-hostile.mjs`.
+
+### Validating `receiptbench-bundle/2`
+
+`cli/receiptbench/validate.py` and `hfbot.py` accept both `receiptbench-bundle/1` and `receiptbench-bundle/2`. See [`docs/bundle-v2-schema.md`](bundle-v2-schema.md) for the exact archive layout, bounds, recomputation rules, anti-spoofing checks, and the `v0.8` `100/100` cutover gate.
+
 ## Actions allowed by the organization
 
 The org allows only GitHub-created actions. Non-`actions/*` actions used:

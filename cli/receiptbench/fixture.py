@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from . import bundle
+from . import bundle, disclosure
 from .metrics import parse_csv, summarize
-from .pins import HARNESS_VERSION, HARNESSES, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION, TOOL_EVAL_SCENARIOS
+from .pins import BUNDLE_FORMAT, HARNESS_VERSION, HARNESSES, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION, TOOL_EVAL_SCENARIOS
 
 FIXTURE_REPO = "receiptbench/test-fixture"
 FIXTURE_NOTE = "Test fixture. Not a real benchmark run."
@@ -70,13 +70,23 @@ def is_fixture(result):
     return (result or {}).get("model_repo") == FIXTURE_REPO
 
 
-def make_fixture(out, run_id=None, key=None, submitter="receiptbench-test", created_at=None):
+def make_fixture(out, run_id=None, key=None, submitter="receiptbench-test", created_at=None, bundle_format=BUNDLE_FORMAT):
     key = key or Ed25519PrivateKey.generate()
     created_at = created_at or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     files = {"raw/draftable.csv": _csv("draftable", 100), "raw/adversarial.csv": _csv("adversarial", 80),
              "raw/tool-eval-think.json": tool_eval_fixture(FIXTURE_REPO, True, 82),
              "raw/tool-eval-no_think.json": tool_eval_fixture(FIXTURE_REPO, False, 80)}
     s = summarize([r for n, v in files.items() if n.endswith(".csv") for r in parse_csv(v.decode())])
+    extra_metrics = {}
+    if bundle_format == BUNDLE_FORMAT:
+        files["disclosure.json"] = json.dumps(disclosure.build_disclosure(), indent=2).encode()
+        extra_metrics = {
+            "requests_err": 0,
+            "truncated_streams": 0,
+            "malformed_sse_lines": 0,
+            "ungraded_tool_eval_think": 0,
+            "ungraded_tool_eval_no_think": 0,
+        }
     result = {
         "run_id": run_id or "test-" + uuid.uuid4().hex[:12],
         "submitter": submitter,
@@ -96,6 +106,7 @@ def make_fixture(out, run_id=None, key=None, submitter="receiptbench-test", crea
             **{k: s[k] for k in ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50", "repeats", "error_count")},
             "quality_score": 80,
             "tool_eval_hard_score": {"think": 82, "no_think": 80},
+            **extra_metrics,
         },
         "repeat_values": s["repeat_values"],
         "retokenized": {"match": True, "reason": "fixture"},
@@ -105,5 +116,5 @@ def make_fixture(out, run_id=None, key=None, submitter="receiptbench-test", crea
         "notes": FIXTURE_NOTE,
     }
     files["result.json"] = json.dumps(result, indent=2).encode()
-    bundle.write(files, out, key, created_at)
+    bundle.write(files, out, key, created_at, bundle_format=bundle_format)
     return result

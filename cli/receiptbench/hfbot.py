@@ -323,6 +323,11 @@ def _evaluate_bundles(api, dataset, pr, head, author, names, pr_tree, main_tree,
                 thermal_clean = rows.sanitize_thermal(metrics.summarize_thermal(csv_rows, cb, ca))
                 if thermal_clean is not None:
                     row["thermal"] = thermal_clean
+            try:
+                manifest_fmt = json.loads(members[bundle.MANIFEST]).get("format")
+            except Exception:
+                manifest_fmt = None
+            rows.attach_bundle2_fields(row, members, result, manifest_fmt, csv_rows)
         if outcome is None:
             kok, knote, first = key_check(author, result.get("signer_key_id") or "", pinned, {**tofu, **new_keys})
             report.add("integrity", "Signing key registered to the submitter", kok, knote)

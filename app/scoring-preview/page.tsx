@@ -28,6 +28,7 @@ const signed = (v: number) =>
 type Preview = ReturnType<typeof scoringPreview>;
 type Row = Preview["sections"][number]["rows"][number];
 type ExtendedRow = Preview["extended"][number];
+type Bundle2Row = Preview["bundle2"][number];
 
 function PreviewRow({ row, limit }: { row: Row; limit: number }) {
   const { run, prior, proposed, division, delta, previous, rank, offPasses, onPasses, offWarnings, onWarnings, ungradedTotal } = row;
@@ -264,10 +265,76 @@ function ExtendedTable({ rows }: { rows: ExtendedRow[] }) {
   );
 }
 
+function Bundle2Table({ rows }: { rows: Bundle2Row[] }) {
+  if (!rows.length) return null;
+  const maxes = rows.map(r => r.score.measuredMax);
+  const sharedMax = maxes.every(m => m === maxes[0]) ? maxes[0] : null;
+  return (
+    <section className={s.ext} aria-labelledby="slice-bundle2">
+      <div className={s.extHead}>
+        <div>
+          <h2 id="slice-bundle2" className={s.group}>
+            Separate slice: CLI 0.4.0 bundle/2 full preview{" "}
+            <small>{sharedMax != null ? `· ${sharedMax}/100 measured` : "· measured denominators vary"}</small>
+          </h2>
+          <p className="rb-small">
+            These {rows.length} {rows.length === 1 ? "run includes" : "runs include"} verified bundle/2 telemetry (tail smoothness, staggered 4x16K, parity-checked 32K replay, and verified context).
+            They remain scored on the shared {V08_BUNDLE1_MAX}-point baseline above until the full 100-point cutover gate passes.
+          </p>
+        </div>
+      </div>
+      <div className={s.board}>
+        <div className={s.extGrid + " " + s.head} aria-hidden="true">
+          <span>Rank</span>
+          <span>Run &amp; setup</span>
+          <span>Smoothness<small>of 12</small></span>
+          <span>Long ctx<small>of 8</small></span>
+          <span>Raw<small>{sharedMax != null ? `of ${sharedMax}` : "measured"}</small></span>
+          <span className={s.proposed}>Scaled<small>of 100</small></span>
+          <span>vs 83-pt<small>delta</small></span>
+        </div>
+        {rows.map(({ run, division, base, score, previous, rank }) => {
+          const model = modelLabel(run);
+          const diff = score.total - base.total;
+          return (
+            <div key={run.run_id} className={s.entry + " " + s.extGrid}>
+              <span className={s.order}>
+                {previous !== rank && previous != null && <span>{previous} → </span>}
+                {rank ?? "-"}
+              </span>
+              <span className={s.extName}>
+                <Link href={"/run/" + encodeURIComponent(run.run_id) + "?indexVersion=0.8"} className="rb-link">
+                  <b>{model.title}{model.release ? " " + model.release : ""}</b>
+                </Link>
+                <small className={s.sub}>
+                  {ref(run)} · @{run.submitter} · <DivisionBadge info={division} compact />
+                </small>
+              </span>
+              <span className={s.score}><small>Smoothness</small>{score.smoothness.toFixed(2)}</span>
+              <span className={s.score}><small>Long ctx</small>{score.context.toFixed(2)}</span>
+              <span className={s.score}>
+                <small>{`Raw /${score.measuredMax}`}</small>
+                {score.raw.toFixed(2)}
+                <em className={s.denom}>/{score.measuredMax}</em>
+              </span>
+              <span className={s.proposed}>
+                <small>Scaled /100</small>
+                {score.total.toFixed(2)}
+                {score.capApplied && <em className={s.capTag}>cap {V08_SAFETY_CAP}</em>}
+              </span>
+              <span className={s.score}><small>vs 83-pt</small>{signed(diff)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export default async function ScoringPreview({ searchParams }: { searchParams: Promise<{ by?: string }> }) {
   await connection();
   const byHardware = (await searchParams).by === "hardware";
-  const { sections, extended, count, omitted, changes } = scoringPreview(await getRuns(), byHardware);
+  const { sections, extended, bundle2, cutover, count, omitted, changes } = scoringPreview(await getRuns(), byHardware, 0);
   const rows = sections.flatMap(group => group.rows);
   const limit = Math.ceil(Math.max(1, ...rows.map(row => Math.abs(row.delta))) * 10) / 10;
   return (
@@ -319,9 +386,19 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
         </div>
         <div>
           <b>{`${V08_PENDING_BUNDLE2} / 100`}</b>
-          <span>Pending CLI 0.4.0 (bundle/2, the next receipt format: 9 tail-latency smoothness + 2 verified context). Excluded, never scored as zero.</span>
+          <span>Unlocked by CLI 0.4.0 (bundle/2: 9 tail-latency smoothness + 2 verified context). Excluded on bundle/1, never scored as zero.</span>
         </div>
       </div>
+
+      <p className="rb-small">
+        <strong>Full 100-point cutover gate ({cutover.ready ? "ready" : "not met yet"}):</strong>{" "}
+        {cutover.bundle2Runs} / {cutover.minRuns} full bundle/2 runs ·{" "}
+        {cutover.independentSubmitters} / {cutover.minSubmitters} independent submitters ·{" "}
+        Exact: {cutover.hasExact ? "yes" : "needed"} ·{" "}
+        Approximate: {cutover.hasApproximate ? "yes" : "needed"} ·{" "}
+        {cutover.openRfcObjections} open RFC {cutover.openRfcObjections === 1 ? "objection" : "objections"}.{" "}
+        <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Bundle/2 schema</a>
+      </p>
 
       {count > 0 ? (
         <>
@@ -391,6 +468,7 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
           ))}
 
           <ExtendedTable rows={extended} />
+          <Bundle2Table rows={bundle2} />
 
           <div className={s.foot}>
             <p>

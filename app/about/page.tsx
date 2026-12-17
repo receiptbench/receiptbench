@@ -154,7 +154,8 @@ export default function About() {
         <div>
           <h2 id="cli" className="text-2xl font-bold tracking-tight text-ink">What the CLI does on your machine</h2>
           <p className="mt-1 text-sm text-muted">
-            The open-source Python CLI runs through <code className="font-mono text-ink">uvx</code> on Linux, macOS, and Windows. The CLI can record GPU temperature, power and clock speeds as benchmark evidence. The archive stays local until you approve a public submission. Review it before uploading. The site uses cookieless analytics.
+            The open-source Python CLI runs through <code className="font-mono text-ink">uvx</code> on Linux, macOS, and Windows. The CLI can record GPU temperature, power and clock speeds as benchmark evidence. CLI 0.4.0 adds <code className="font-mono text-ink">receiptbench-bundle/2</code> with per-GPU provenance (hashed UUIDs) and a structured <code className="font-mono text-ink">disclosure.json</code> that accepts only allowlisted, non-secret serving flags and never reads arbitrary environment variables. The archive stays local until you approve a public submission. Review it before uploading. The site uses cookieless analytics.{" "}
+            <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">Bundle/2 schema</a>
           </p>
         </div>
         <ul className="grid gap-4 md:grid-cols-3">

@@ -133,7 +133,7 @@ Metadata never grants score bonuses. Following MLPerf's Closed vs Open pattern, 
 | **`Approximate / Pruned`** | Disclosed runtime MoE expert pruning or coalescing (`Coal4/5/6`, `CoalMax`, `EXPERT_TOPP`, or generic runtime pruning/coalescing flags), or fails C8-vs-C1 batch parity. | `3 / 9` (`#6`, `#7` signed bundle notes disclose `Coal4 2..36`; `#11` signed bundle notes disclose `Patch 0017 CoalMax`) |
 | **`Undisclosed / Legacy`** | Partial setup (no startup recipe) or legacy `bundle/1` receipt without structured pruning disclosure and batch-parity proof. | `6 / 9` (`#9`, `#12`, `#13`, `#14`, `#15`, `#16`) |
 
-**Security note on division resolution:** On the default dataset (`receiptbench/results`), the three historical bundle disclosures (`#6`, `#7`, `#11`) are matched strictly by both `run_id` and `bundle_sha256`, matching `archive-evidence.json`. Any untrusted `inferred_division` or `disclosure` field inside `runs.jsonl` is stripped on the server until `bundle/2` schema validation ships. Free-text `notes` are never echoed back to the browser.
+**Security note on division resolution:** On the default dataset (`receiptbench/results`), the three historical bundle disclosures (`#6`, `#7`, `#11`) are matched strictly by both `run_id` and `bundle_sha256`, matching `archive-evidence.json`. Any untrusted `inferred_division` or `disclosure` field inside `runs.jsonl` is stripped on the server; for `bundle/2` rows (`bundle/2` schema validation shipped in `CLI 0.4.0`), only schema-validated, allowlisted fields are reconstructed after stripping raw inputs, and client recomputation never upgrades past a bot-assigned `approximate` or `undisclosed` label. Free-text `notes` are never echoed back to the browser.
 
 **Planned orthogonal badges for CLI 0.4.0 (`bundle/2`):**
 - `Vision`: `Verified` | `Text-only (dropped)` | `Undisclosed` | `N/A`
@@ -147,19 +147,19 @@ Metadata never grants score bonuses. Following MLPerf's Closed vs Open pattern, 
 
 ---
 
-## 4. `receiptbench-bundle/2` telemetry checklist (for CLI 0.4.0)
+## 4. `receiptbench-bundle/2` telemetry checklist (implemented in CLI 0.4.0)
 
-`CLI 0.4.0` is a separate follow-up release that supplies the remaining `11` points plus parity/disclosure checks:
+`CLI 0.4.0` implements `receiptbench-bundle/2` in the repository (pending PyPI publish and site `CLI_VERSION` bump). Full schema, bounds, validator checks, and anti-spoofing rules live in [`docs/bundle-v2-schema.md`](bundle-v2-schema.md). It supplies the remaining `11` points plus parity and disclosure checks while leaving pinned `sparklab` and `tool-eval-bench` unmodified:
 
-1. **Smoothness CSV columns (`sparklab`):** `itl_chunk_p50_ms`, `itl_chunk_p95_ms`, `itl_chunk_p99_ms`, `itl_chunk_max_ms` (consecutive non-empty token-bearing SSE deltas); `tbt_ms_mean`, `tbt_ms_p95`, `burst_ratio`; `ttft_p95_ms` and `ttft_p99_ms` across `C1`/`C4`/`C8`; separate `malformed_sse_lines` from benign keep-alive comments.
-2. **Staggered mixed prefill+decode probe (`probes/staggered_c4.json`):** 4 streams x `16K` salted prompts launched `1 s` apart (`256` output tokens each, 3 repeats), logging `wall_s_median`, `max_gap_ms`, and `p99_itl_ms`.
-3. **Cold/warm `32K` replay parity (`probes/prefix_replay.json`):** `prompt_tokens` (`>= 28K`), `cold_tok_s`, `warm_ttft_s`, `cached_tokens_reused`, `reuse_ratio`, and `greedy_parity_match` (first 8 tokens, cold vs warm at `temp=0`).
-4. **C8-vs-C1 greedy batch-parity probe (`probes/batch_parity.json`):** 8 salted prompts (`64` output tokens, `temp=0, seed=42`) run solo (`C1`) and concurrently (`C8`), logging `top1_match_rate` and `mean_kl`.
-5. **Vision sanity probe (`probes/vision.json`):** 3 small deterministic CC0 images (OCR, color, count) for multimodal models.
-6. **Context boundary probe (`probes/context.json`):** Live request at target boundary (`128K` default, opt-in `--probe-native-ctx` up to native context) plus `+1` token rejection check.
-7. **Structured `disclosure.json`:** `routing_exact`, `pruning_flags`, secret-redacted allowlisted env vars, local `served_weights_sha256`, `spec_decoding_mode`, `draft_model_repo`, `kv_cache_dtype`, `model_total_params_b`, `model_active_params_b`, `recipe_url`, and `setup_completeness`.
-8. **All-rank hardware provenance (`provenance/ranks/*.json`):** GPU clocks, temp, power, and throttle captured on every node/rank, not only rank 0.
-9. **Fixed error counts and `ttfat_ms`:** `error_count` sums `requests_err` + `truncated_streams` + ungraded tool-eval tasks across both modes; `tool-eval-think.json` adds time-to-first-answer-token (`ttfat_ms`).
+1. **Smoothness telemetry (`probes/smoothness.json`, passive loopback SSE observer):** `itl_chunk_p50_ms`, `itl_chunk_p95_ms`, `itl_chunk_p99_ms`, `itl_chunk_max_ms` (consecutive non-empty token-bearing SSE deltas); `tbt_ms_mean`, `tbt_ms_p95`, `burst_ratio` (`buffered_sse` when `>= 8.0`); `ttft_p95_ms` and `ttft_p99_ms` across `C1`/`C4`/`C8`; separates `malformed_sse_lines` from benign `:` keep-alive comments. Falls back cleanly to CSV-only `ttft_p95_ms` when `--no-smoothness-proxy` is set or the observer is unavailable.
+2. **Staggered mixed prefill+decode probe (`probes/staggered_c4.json`):** 4 streams x `16K` salted prompts launched `1 s` apart (`256` output tokens each, 3 repeats), logging `wall_s_median`, `max_gap_ms` (median of per-repeat worst inter-chunk gap, plus `max_gap_ms_worst`), and `p99_itl_ms`.
+3. **Cold/warm `32K` replay parity (`probes/prefix_replay.json`):** `prompt_tokens` (`>= 28K` in full mode), `cold_tok_s`, `warm_ttft_s`, `cached_tokens_reused`, `reuse_ratio` (from `usage.prompt_tokens_details.cached_tokens`, `null` if unreported), and `greedy_parity_match` (first 8 tokens, cold vs warm Pass 3 at `temp=0`).
+4. **C8-vs-C1 greedy batch-parity probe (`probes/batch_parity.json`):** 8 salted prompts (`64` output tokens, `temp=0, seed=42`) run solo (`C1`) and concurrently (`C8`), logging `top1_match_rate` and `mean_kl` (when logprobs are exposed, else `null`).
+5. **Vision sanity probe (`probes/vision.json`):** 3 small deterministic pure-Python CC0 PNG images (OCR `"42"`, solid red swatch, 3 blue circles) for multimodal models, failing softly to `unsupported` or `not_applicable` on text-only servers.
+6. **Context boundary probe (`probes/context.json`):** Live request at target boundary (`128K` default, opt-in `--probe-native-ctx` up to native context) plus `+1` token rejection check, guarded by a `16 MiB` payload cap.
+7. **Structured `disclosure.json`:** `routing_exact`, `pruning_flags`, secret-redacted allowlisted env vars (kept in the signed bundle, never copied to `runs.jsonl`), local streaming `served_weights_sha256`, `spec_decoding_mode`, `draft_model_repo`, `kv_cache_dtype`, `model_total_params_b`, `model_active_params_b`, `recipe_url`, `setup_completeness`, and `single_mode_model`.
+8. **All-rank hardware provenance (`provenance/ranks/rank-*.json`):** GPU clocks, temp, power, memory, throttle events, and hashed UUID (`gpu_uuid_sha256_16`) captured for every local GPU plus optional `--rank-provenance` peer files (no SSH or `sudo`).
+9. **Fixed error counts and `ttfat_ms`:** `error_count` sums `requests_err` + `truncated_streams` + `malformed_sse_lines` + ungraded tool-eval tasks across both modes (with all 5 components recorded explicitly); `ttfat_ms` is extracted from `raw/tool-eval-think.json` when emitted without modifying the raw report.
 
 ---
 

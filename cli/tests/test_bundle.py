@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from receiptbench import bundle, cli
 from receiptbench.fixture import tool_eval_fixture
 from receiptbench.metrics import summarize, parse_csv
-from receiptbench.pins import HARNESSES, HARNESS_VERSION, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
+from receiptbench.pins import BUNDLE_FORMAT_V1, HARNESSES, HARNESS_VERSION, MEASURE_SECONDS, SPARKLAB_SAMPLING, SPEC_VERSION
 from receiptbench.validate import check_dataset_rows, compare, validate_members
 
 FIELDS = ["model", "git_hash", "engine", *SPARKLAB_SAMPLING, "workload", "concurrency", "repeat", "window_s", "requests_ok", "requests_err", "aggregate_tok_s",
@@ -31,7 +31,7 @@ def fixture_csv(workload, scale, window_s=MEASURE_SECONDS, samples=None, commit_
     return buf.getvalue().encode()
 
 
-def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, evidence=None, **overrides):
+def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, evidence=None, bundle_format=BUNDLE_FORMAT_V1, **overrides):
     files = {
         "raw/draftable.csv": fixture_csv("draftable", 100, window_s=window_s),
         "raw/adversarial.csv": fixture_csv("adversarial", 80, window_s=window_s),
@@ -61,7 +61,7 @@ def make_bundle(path, key, submitter="alice", window_s=MEASURE_SECONDS, evidence
     }
     result.update(overrides)
     files["result.json"] = json.dumps(result).encode()
-    bundle.write(files, path, key, "2026-12-09T00:00:00+00:00")
+    bundle.write(files, path, key, "2026-12-09T00:00:00+00:00", bundle_format=bundle_format)
     return result
 
 

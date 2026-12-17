@@ -8,8 +8,8 @@ import math
 import re
 from datetime import datetime
 
-from . import lineage
-from .pins import ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, START_STATES
+from . import disclosure, lineage
+from .pins import BUNDLE_FORMAT, ENGINES, FIDELITY_TIERS, HARDWARE_CLASSES, START_STATES
 
 MAX_RESULT_BYTES = 64 * 1024
 MAX_NOTES = 1000
@@ -39,7 +39,30 @@ OPTIONAL_METRIC_BOUNDS = {
     "cold_32k_ttft_ms": (0.0, 1e7),
     "replay_32k_ttft_ms": (0.0, 1e7),
     "replay_32k_speedup_x": (0.0, 1e6),
+    "ttft_p95_ms": (0.0, 1e7),
+    "itl_chunk_p99_c1_ms": (0.0, 1e7),
+    "itl_chunk_p95_c8_ms": (0.0, 1e7),
+    "staggered_c4_max_gap_ms": (0.0, 1e7),
+    "replay_reuse_ratio": (0.0, 1.0001),
+    "ttfat_ms": (0.0, 1e7),
 }
+ERROR_COMPONENT_KEYS = (
+    "requests_err",
+    "truncated_streams",
+    "malformed_sse_lines",
+    "ungraded_tool_eval_think",
+    "ungraded_tool_eval_no_think",
+)
+BUNDLE2_METRIC_KEYS = frozenset({
+    "ttft_p95_ms",
+    "itl_chunk_p99_c1_ms",
+    "itl_chunk_p95_c8_ms",
+    "staggered_c4_max_gap_ms",
+    "replay_reuse_ratio",
+    "replay_parity_match",
+    "ttfat_ms",
+    *ERROR_COMPONENT_KEYS,
+})
 REPEAT_KEYS = ("c1_draftable_toks", "c1_adversarial_toks", "c4_agg_toks", "c8_agg_toks", "ttft_ms_p50")
 HARNESS_NAMES = ("sparklab", "tool-eval-bench")
 
@@ -322,10 +345,15 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
         v = _num(m_in.get(k), "metrics." + k, lo, hi)
         if v is not None:
             metrics[k] = v
-    for k, hi in (("repeats", 1000), ("error_count", 1_000_000)):
+    for k, hi in (("repeats", 1000), ("error_count", 1_000_000), *((ek, 1_000_000) for ek in ERROR_COMPONENT_KEYS)):
         v = _num(m_in.get(k), "metrics." + k, 0, hi, integer=True)
         if v is not None:
             metrics[k] = v
+    rpm = m_in.get("replay_parity_match")
+    if rpm is not None:
+        if not isinstance(rpm, bool):
+            _bad("metrics.replay_parity_match", "must be a boolean")
+        metrics["replay_parity_match"] = rpm
     scores = m_in.get("tool_eval_hard_score")
     if isinstance(scores, dict):
         metrics["tool_eval_hard_score"] = {
@@ -359,12 +387,227 @@ def build_row(result, name, sha, pr_num, author, accepted_at):
                     hs[n]["clean"] = h["clean"]
         row["harnesses"] = hs
 
-    # The bot sets cert_level after its acceptance checks. Never copy it,
-    # verifications, or full provenance from the bundle.
+    # The bot sets cert_level and verified bundle/2 fields after its acceptance checks.
+    # Never copy cert_level, verifications, division, disclosure, or full provenance from result.json.
     row["bundle_path"] = name
     row["bundle_sha256"] = sha
     row["pr"] = pr_num
     row["accepted_at"] = accepted_at
+    return row
+
+
+def _read_member_obj(members, name):
+    try:
+        obj = json.loads(members[name])
+    except (KeyError, ValueError, RecursionError, UnicodeDecodeError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _opt_num(val, lo, hi, integer=False):
+    if val is None or isinstance(val, bool):
+        return None
+    if not isinstance(val, (int, float)) or not math.isfinite(val):
+        return None
+    if integer and not isinstance(val, int):
+        return None
+    return val if lo <= val <= hi else None
+
+
+_RANK_NAME_RE = re.compile(r"^provenance/ranks/rank-([0-9]|1[0-5])\.json$")
+
+
+def attach_bundle2_fields(row, members, result, bundle_format, csv_rows=None):
+    """Attach server-verified bundle/2 metadata, telemetry, and division to a published row.
+
+    Reads strictly from already-validated signed archive members, never from untrusted
+    client-supplied summary claims or free-text fields. Strips bundle/2-only metric keys
+    for bundle/1 rows.
+    """
+    if bundle_format != BUNDLE_FORMAT or not isinstance(members, dict):
+        if isinstance(row.get("metrics"), dict):
+            for k in BUNDLE2_METRIC_KEYS:
+                row["metrics"].pop(k, None)
+        return row
+
+    disc = _read_member_obj(members, "disclosure.json")
+    if disc is None or disclosure.validate_disclosure(disc, result_recipe_url=row.get("recipe_url")):
+        return row
+
+    smooth = _read_member_obj(members, "probes/smoothness.json")
+    stag = _read_member_obj(members, "probes/staggered_c4.json")
+    rep_p = _read_member_obj(members, "probes/prefix_replay.json")
+    bp = _read_member_obj(members, "probes/batch_parity.json")
+    vis = _read_member_obj(members, "probes/vision.json")
+    ctx = _read_member_obj(members, "probes/context.json")
+    think_rep = _read_member_obj(members, "raw/tool-eval-think.json")
+    no_think_rep = _read_member_obj(members, "raw/tool-eval-no_think.json")
+
+    rank_indices = sorted(
+        int(m.group(1))
+        for n in members
+        for m in (_RANK_NAME_RE.fullmatch(n),)
+        if m is not None
+    )
+    valid_ranks = 0
+    if rank_indices == list(range(len(rank_indices))):
+        for idx in rank_indices:
+            entry = _read_member_obj(members, f"provenance/ranks/rank-{idx}.json")
+            if entry is not None and not disclosure.validate_rank_entry(entry, idx):
+                valid_ranks += 1
+            else:
+                valid_ranks = 0
+                break
+    hw = row.get("hardware") or {}
+    min_ranks = disclosure.expected_min_ranks(hw.get("hardware_class"), hw.get("gpus"))
+    all_ranks = valid_ranks >= min_ranks
+
+    bp_passed = bp.get("passed") if isinstance(bp, dict) and bp.get("status") in ("passed", "failed") else None
+    sha = disc.get("served_weights_sha256")
+    w_count = disc.get("weights_file_count") or 0
+    weights_ok = isinstance(sha, str) and bool(disclosure.SHA256_RE.fullmatch(sha)) and type(w_count) is int and w_count >= 1
+    pruning_flags = [
+        f for f in (disc.get("pruning_flags") or ())
+        if isinstance(f, str) and disclosure.PRUNING_FLAG_RE.fullmatch(f)
+    ][:disclosure.MAX_PRUNING_FLAGS]
+
+    clean_disc = {
+        "schema_version": 1,
+        "routing_exact": disc.get("routing_exact") if isinstance(disc.get("routing_exact"), bool) else None,
+        "pruning_flags": pruning_flags,
+        "batch_parity_passed": bp_passed if isinstance(bp_passed, bool) else None,
+        "setup_completeness": disc.get("setup_completeness"),
+        "served_weights_verified": weights_ok,
+        "served_weights_sha256": sha if weights_ok else None,
+        "weights_file_count": int(w_count) if weights_ok else 0,
+        "all_ranks_captured": all_ranks,
+        "rank_count": valid_ranks,
+        "spec_decoding_mode": disc.get("spec_decoding_mode"),
+        "kv_cache_dtype": disc.get("kv_cache_dtype"),
+        "single_mode_model": disc.get("single_mode_model") if isinstance(disc.get("single_mode_model"), bool) else None,
+    }
+
+    div, div_evidence = disclosure.compute_division(bundle_format, disc, bp, result, all_ranks)
+
+    tel = {}
+    sm_sum = smooth.get("summary") if isinstance(smooth, dict) and smooth.get("available") is True and isinstance(smooth.get("summary"), dict) else None
+    if sm_sum:
+        for tk, sk, hi in (
+            ("ttft_p95_ms", "ttft_p95_c4_c8_ms", 1e7),
+            ("ttft_p99_ms", "ttft_p99_ms", 1e7),
+            ("itl_chunk_p50_ms", "itl_chunk_p50_ms", 1e7),
+            ("itl_chunk_p95_ms", "itl_chunk_p95_ms", 1e7),
+            ("itl_chunk_p99_c1_ms", "itl_chunk_p99_c1_ms", 1e7),
+            ("itl_chunk_p95_c8_ms", "itl_chunk_p95_c8_ms", 1e7),
+            ("itl_chunk_max_ms", "itl_chunk_max_ms", 1e7),
+            ("tbt_ms_mean", "tbt_ms_mean", 1e7),
+            ("tbt_ms_p95", "tbt_ms_p95", 1e7),
+            ("burst_ratio", "burst_ratio", 1e6),
+        ):
+            v = _opt_num(sm_sum.get(sk), 0.0, hi)
+            if v is not None:
+                tel[tk] = v
+        if isinstance(sm_sum.get("buffered_sse"), bool):
+            tel["buffered_sse"] = sm_sum["buffered_sse"]
+    if isinstance(stag, dict) and stag.get("available") is True and stag.get("status") == "measured":
+        for tk, sk in (
+            ("staggered_c4_max_gap_ms", "max_gap_ms"),
+            ("staggered_c4_wall_s_median", "wall_s_median"),
+            ("staggered_c4_p99_itl_ms", "p99_itl_ms"),
+        ):
+            v = _opt_num(stag.get(sk), 0.0, 1e7)
+            if v is not None:
+                tel[tk] = v
+    if isinstance(rep_p, dict) and rep_p.get("available") is True:
+        pt_rep = _opt_num(rep_p.get("prompt_tokens"), 1, 10_000_000, integer=True)
+        if pt_rep is not None:
+            tel["replay_prompt_tokens"] = pt_rep
+        min_ok = rep_p.get("prompt_tokens_min_ok")
+        short_replay = (min_ok is False) or (pt_rep is not None and pt_rep < 28_000)
+        if isinstance(min_ok, bool):
+            tel["prefix_replay_min_ok"] = bool(min_ok and not (pt_rep is not None and pt_rep < 28_000))
+        elif pt_rep is not None and pt_rep < 28_000:
+            tel["prefix_replay_min_ok"] = False
+        if not short_replay:
+            cr = _opt_num(rep_p.get("cached_tokens_reused"), 0, 10_000_000, integer=True)
+            if cr is not None:
+                tel["replay_cached_tokens_reused"] = cr
+            rr = _opt_num(rep_p.get("reuse_ratio"), 0.0, 1.0001)
+            if rr is not None:
+                tel["replay_reuse_ratio"] = rr
+            if isinstance(rep_p.get("greedy_parity_match"), bool):
+                tel["replay_parity_match"] = rep_p["greedy_parity_match"]
+    if isinstance(bp, dict) and bp.get("status") in ("passed", "failed"):
+        r1 = _opt_num(bp.get("top1_match_rate"), 0.0, 1.0)
+        if r1 is not None:
+            tel["batch_parity_top1_match_rate"] = r1
+        kl = _opt_num(bp.get("mean_kl"), 0.0, 1e6)
+        if kl is not None:
+            tel["batch_parity_mean_kl"] = kl
+        pc_bp = _opt_num(bp.get("prompt_count"), 1, 64, integer=True)
+        if pc_bp is not None:
+            tel["batch_parity_prompt_count"] = pc_bp
+        if isinstance(bp_passed, bool):
+            tel["batch_parity_passed"] = bp_passed
+    if isinstance(ctx, dict) and ctx.get("status") == "measured" and ctx.get("boundary_accepted") is True:
+        pc = _opt_num(ctx.get("probed_ctx"), 1, 100_000_000, integer=True)
+        nc = _opt_num(ctx.get("native_ctx"), 1, 100_000_000, integer=True)
+        src = ctx.get("probed_ctx_source")
+        if src in ("usage", "estimated"):
+            tel["probed_ctx_source"] = src
+        if pc is not None:
+            tel["probed_context_window"] = pc
+            if src == "usage":
+                row["probed_context_window"] = pc
+        if nc is not None:
+            tel["native_context_window"] = nc
+            row["native_context_window"] = nc
+        if isinstance(ctx.get("over_limit_rejected"), bool):
+            tel["over_limit_rejected"] = ctx["over_limit_rejected"]
+    elif isinstance(ctx, dict):
+        nc = _opt_num(ctx.get("native_ctx"), 1, 100_000_000, integer=True)
+        if nc is not None:
+            row["native_context_window"] = nc
+
+    err_counts = disclosure.build_error_counts(csv_rows or (), smooth, think_rep, no_think_rep)
+    tel["requests_err"] = err_counts["requests_err"]
+    tel["truncated_streams"] = err_counts["truncated_streams"]
+    tel["malformed_sse_lines"] = err_counts["malformed_sse_lines"]
+
+    ttfat = disclosure.extract_ttfat_ms(think_rep)
+    if ttfat is not None:
+        tel["ttfat_ms"] = ttfat
+
+    if isinstance(disc.get("single_mode_model"), bool):
+        tel["single_mode_model"] = disc["single_mode_model"]
+        row["single_mode_model"] = disc["single_mode_model"]
+
+    # Synchronize metrics summary keys strictly from verified bundle/2 probes.
+    m = row.setdefault("metrics", {})
+    for k in ("ttft_p95_ms", "itl_chunk_p99_c1_ms", "itl_chunk_p95_c8_ms", "staggered_c4_max_gap_ms", "replay_reuse_ratio", "replay_parity_match", "ttfat_ms"):
+        if k in tel:
+            m[k] = tel[k]
+        else:
+            m.pop(k, None)
+    if csv_rows:
+        for k, v in err_counts.items():
+            m[k] = v
+
+    row["bundle_format"] = BUNDLE_FORMAT
+    row["disclosure"] = clean_disc
+    row["division"] = div
+    row["division_evidence"] = div_evidence
+    row["bundle2_telemetry"] = tel
+    if disc.get("setup_completeness") in disclosure.SETUP_COMPLETENESS:
+        row["setup_completeness"] = disc["setup_completeness"]
+    if isinstance(vis, dict) and vis.get("status") in disclosure.VISION_STATUSES:
+        row["vision_status"] = vis["status"]
+    tot_p = _opt_num(disc.get("model_total_params_b"), 1e-6, 100_000)
+    act_p = _opt_num(disc.get("model_active_params_b"), 1e-6, 100_000)
+    if tot_p is not None:
+        row["model_total_params_b"] = tot_p
+    if act_p is not None:
+        row["model_active_params_b"] = act_p
     return row
 
 

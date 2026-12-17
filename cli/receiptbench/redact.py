@@ -55,6 +55,36 @@ ALLOWED_FLAGS = {
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
 FLAG_NAME = re.compile(r"^-{1,2}[A-Za-z][A-Za-z0-9_-]{0,63}$")
 SAFE_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,31}$")
+SAFE_ENV_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.,:+-]{0,63}$")
+SECRET_ENV_NAME = re.compile(
+    r"(api[-_]?key|(?<!^)token|token(?!izers_parallelism\Z)|secret|passw(?:or)?d|passwd|pwd|pass(?![a-z])|auth|credential|bearer|cookie|session|private[-_]?key|access[-_]?key)",
+    re.I,
+)
+
+# Strict allowlist of non-secret runtime/serving environment variables for disclosure.json.
+# Keys outside this set and any key matching SECRET_ENV_NAME are always dropped.
+ALLOWED_ENV_VARS = frozenset({
+    "CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES",
+    "CUDA_DEVICE_ORDER", "CUDA_DEVICE_MAX_CONNECTIONS",
+    "NCCL_DEBUG", "NCCL_IB_DISABLE", "NCCL_P2P_DISABLE", "NCCL_SHM_DISABLE",
+    "NCCL_ASYNC_ERROR_HANDLING", "NCCL_NET_GDR_LEVEL", "NCCL_ALGO", "NCCL_PROTO",
+    "NCCL_CROSS_NIC", "NCCL_MIN_NCHANNELS", "NCCL_MAX_NCHANNELS", "NCCL_BUFFSIZE",
+    "TORCH_CUDA_ARCH_LIST", "PYTORCH_CUDA_ALLOC_CONF", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
+    "VLLM_ATTENTION_BACKEND", "VLLM_USE_V1", "VLLM_USE_TRITON_FLASH_ATTN",
+    "VLLM_USE_FLASHINFER_SAMPLER", "VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE",
+    "VLLM_ENABLE_V1_MULTIPROCESSING", "VLLM_WORKER_MULTIPROC_METHOD",
+    "VLLM_ALLREDUCE_USE_SYMM_MEM", "VLLM_ALLOW_LONG_MAX_MODEL_LEN",
+    "VLLM_MARLIN_USE_ATOMIC_ADD", "VLLM_FUSED_MOE_CHUNK_SIZE",
+    "VLLM_USE_DEEP_GEMM", "VLLM_DISABLE_COMPILE_CACHE", "VLLM_ENGINE_ITERATION_TIMEOUT_S",
+    "SGLANG_ATTENTION_BACKEND", "SGLANG_ENABLE_TORCH_COMPILE", "SGLANG_DISABLE_CUDNN_CHECK",
+    "SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN", "SGLANG_MOE_PADDING", "SGLANG_USE_MODELSCOPE",
+    "GGML_CUDA_ENABLE_UNIFIED_MEMORY", "GGML_CUDA_FORCE_MMQ", "GGML_CUDA_FORCE_CUBLAS",
+    "GGML_CUDA_NO_VMM", "GGML_CUDA_NO_PEER_COPY", "GGML_CUDA_GRAPH_OPT",
+    "GGML_VULKAN_DEVICE", "GGML_METAL_TENSOR_DISABLE_F16",
+    "OLLAMA_FLASH_ATTENTION", "OLLAMA_KV_CACHE_TYPE", "OLLAMA_NUM_PARALLEL",
+    "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_CONTEXT_LENGTH", "OLLAMA_KEEP_ALIVE",
+    "FLASHINFER_DISABLE_VERSION_CHECK", "TOKENIZERS_PARALLELISM", "EXLLAMA_NO_FLASH_ATTN",
+})
 
 
 def _hosts(hostname=None):
@@ -165,6 +195,40 @@ def kernel_line(line, hostname=None):
 def process_name(name):
     name = (name or "").strip().replace("\\", "/")
     return os.path.basename(name) or name
+
+
+def redact_env_vars(pairs, hostname=None):
+    """Filter env vars to ALLOWED_ENV_VARS, dropping secrets and scrubbing values.
+
+    Accepts a dict or iterable of (key, value) pairs. Returns (clean_dict, dropped_count).
+    """
+    items = pairs.items() if isinstance(pairs, dict) else list(pairs or ())
+    clean = {}
+    dropped = 0
+    for raw_k, raw_v in items:
+        if not isinstance(raw_k, str):
+            dropped += 1
+            continue
+        k = raw_k.strip()
+        if not k or k not in ALLOWED_ENV_VARS or SECRET_ENV_NAME.search(k):
+            dropped += 1
+            continue
+        if raw_v is None:
+            dropped += 1
+            continue
+        v = str(raw_v).strip()
+        if (
+            not v
+            or len(v) > 64
+            or any(ch in v for ch in ("/", "\\", "@", "~", "\r", "\n", "\x00"))
+            or not SAFE_ENV_VALUE.fullmatch(v)
+            or looks_secret(v)
+            or scrub_text(v, hostname=hostname) != v
+        ):
+            clean[k] = R
+            continue
+        clean[k] = v
+    return clean, dropped
 
 
 def image_digest(container_info):

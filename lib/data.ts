@@ -1,5 +1,13 @@
 import { EXAMPLE_RUNS } from "./examples";
-import { checkRow } from "./rowcheck";
+import {
+  BUNDLE2_METRIC_KEYS,
+  checkRow,
+  resolvePublishedDivision,
+  sanitizeBundle2Disclosure,
+  sanitizeBundle2Telemetry,
+  sanitizeDivisionEvidence,
+  sanitizeVisionStatus,
+} from "./rowcheck";
 import { effectiveLevel } from "./levels";
 import { datasetId, datasetUrl, DEFAULT_DATASET } from "./site";
 import type { Run, Submission } from "./types";
@@ -41,19 +49,63 @@ async function getDatasetRuns(): Promise<Run[]> {
       if (isRun(row) && !seen.has(row.run_id)) {
         seen.add(row.run_id);
         // Free text and derived client fields are dropped here so they are never shipped raw or spoofed.
+        const rawRow = row as Run & {
+          notes?: string;
+          v08_telemetry?: unknown;
+        };
         const {
           notes,
           inferred_division: _inferredDivision,
           division_reason: _divisionReason,
-          disclosure: _disclosure,
+          division: rawDivision,
+          division_evidence: rawDivisionEvidence,
+          disclosure: rawDisclosure,
+          bundle2_telemetry: rawBundle2Telemetry,
+          v08_telemetry: _v08Telemetry,
+          vision_status: rawVisionStatus,
+          probed_context_window: _rawProbedCtx,
+          native_context_window: rawNativeCtx,
+          setup_completeness: _rawSetupComp,
+          model_total_params_b: rawTotalParams,
+          model_active_params_b: rawActiveParams,
+          single_mode_model: _rawSingleMode,
           ...rest
-        } = row as Run & { notes?: string };
+        } = rawRow;
         const { cooling: _cooling, ...hardware } = rest.hardware as Run["hardware"] & { cooling?: string };
         void _inferredDivision;
         void _divisionReason;
-        void _disclosure;
+        void _v08Telemetry;
+        void _rawProbedCtx;
+        void _rawSetupComp;
+        void _rawSingleMode;
         void _cooling;
         const isDefault = datasetId() === DEFAULT_DATASET;
+        const isV2 = row.bundle_format === "receiptbench-bundle/2";
+        const bundle2_telemetry = isV2 ? sanitizeBundle2Telemetry(rawBundle2Telemetry) : undefined;
+        const disclosure = isV2 ? sanitizeBundle2Disclosure(rawDisclosure, bundle2_telemetry, row.hardware) : undefined;
+        const division_evidence = isV2 && disclosure ? sanitizeDivisionEvidence(rawDivisionEvidence) : undefined;
+        const vision_status = isV2 ? sanitizeVisionStatus(rawVisionStatus) : undefined;
+        const probed_context_window =
+          isV2 && bundle2_telemetry?.probed_ctx_source === "usage" && typeof bundle2_telemetry.probed_context_window === "number"
+            ? bundle2_telemetry.probed_context_window
+            : undefined;
+        const native_context_window = isV2
+          ? (typeof bundle2_telemetry?.native_context_window === "number"
+              ? bundle2_telemetry.native_context_window
+              : (typeof rawNativeCtx === "number" ? rawNativeCtx : undefined))
+          : undefined;
+        const setup_completeness = isV2 && disclosure ? (disclosure.setup_completeness ?? undefined) : undefined;
+        const model_total_params_b = isV2 && typeof rawTotalParams === "number" ? rawTotalParams : undefined;
+        const model_active_params_b = isV2 && typeof rawActiveParams === "number" &&
+          (model_total_params_b === undefined || rawActiveParams <= model_total_params_b) ? rawActiveParams : undefined;
+        const single_mode_model = isV2 && typeof disclosure?.single_mode_model === "boolean"
+          ? disclosure.single_mode_model
+          : undefined;
+        const metrics = isV2 ? rest.metrics : (() => {
+          const clean = { ...rest.metrics };
+          for (const k of BUNDLE2_METRIC_KEYS) delete clean[k];
+          return clean;
+        })();
         // The original index lacks timing fields. Match validated historical projections
         // by both ID and bundle digest, only after the live listing passes visibility checks.
         const entry = isDefault && typeof row.bundle_sha256 === "string"
@@ -62,15 +114,29 @@ async function getDatasetRuns(): Promise<Run[]> {
         const { engine, engine_version, stack_hash, spec_decoding, launch_args } = row.software;
         const software = { engine, engine_version, stack_hash, spec_decoding };
         const inferred_fidelity = inferFidelityTier(row.quant, launch_args);
-        const division = inferDivision({ ...rest, notes, software: row.software }, isDefault);
+        const computed = inferDivision({ ...rest, disclosure, notes, software: row.software }, isDefault);
+        const resolved = resolvePublishedDivision(isV2, rawDivision, computed);
+        const inferred_division = resolved.division;
+        const division_reason = resolved.reason;
         rows.push({
           ...rest,
+          metrics,
+          ...(disclosure ? { disclosure } : {}),
+          ...(bundle2_telemetry ? { bundle2_telemetry } : {}),
+          ...(division_evidence ? { division_evidence } : {}),
+          ...(vision_status ? { vision_status } : {}),
+          ...(probed_context_window !== undefined ? { probed_context_window } : {}),
+          ...(native_context_window !== undefined ? { native_context_window } : {}),
+          ...(setup_completeness ? { setup_completeness } : {}),
+          ...(model_total_params_b !== undefined ? { model_total_params_b } : {}),
+          ...(model_active_params_b !== undefined ? { model_active_params_b } : {}),
+          ...(single_mode_model !== undefined ? { single_mode_model } : {}),
           evidence,
           hardware,
           software,
           inferred_fidelity,
-          inferred_division: division.division,
-          division_reason: division.reason,
+          inferred_division,
+          division_reason,
           example: false,
           cert_level: effectiveLevel(row),
         });

@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from receiptbench import bundle, capture, cli, harness, metrics, retok
 from receiptbench.fixture import tool_eval_fixture
-from receiptbench.pins import HARNESSES, MEASURE_SECONDS, NOISE_FAIL, SPARKLAB_SAMPLING, SPEC_VERSION
+from receiptbench.pins import BUNDLE_FORMAT_V1, HARNESSES, MEASURE_SECONDS, NOISE_FAIL, SPARKLAB_SAMPLING, SPEC_VERSION
 from receiptbench.validate import validate_members
 
 
@@ -274,7 +274,12 @@ class FailFastAndWarmupTests(unittest.TestCase):
             patch.object(cli.sys, "stdin", io.StringIO()),
             patch.object(cli.hub, "current_token", return_value=None),
             patch.object(cli.fidelity, "probe_teacher_forced_nll", return_value={"available": False}),
-            patch.object(cli.prefix_replay, "probe_prefix_replay", return_value={"available": False}),
+            patch.object(cli.prefix_replay, "probe_prefix_replay", return_value={"available": False, "status": "skipped"}),
+            patch.object(cli.probes_v2, "probe_staggered_c4", return_value={"schema_version": 1, "available": False, "skipped": True, "status": "skipped", "repeats": []}),
+            patch.object(cli.probes_v2, "probe_batch_parity", return_value={"schema_version": 1, "available": False, "status": "skipped", "passed": None, "tokens_compared": 0, "tokens_matched": 0, "top1_match_rate": None, "mean_kl": None, "per_prompt": []}),
+            patch.object(cli.probes_v2, "probe_vision", return_value={"schema_version": 1, "total_count": 3, "available": False, "status": "not_applicable", "passed_count": 0, "checks": []}),
+            patch.object(cli.probes_v2, "probe_context_boundary", return_value={"schema_version": 1, "available": False, "skipped": True, "status": "skipped", "boundary_accepted": None, "probed_ctx": None}),
+            patch.object(cli.disclosure, "collect_rank_provenance", return_value=[]),
             patch.object(capture, "inspect_local_processes", return_value={}),
             patch.object(capture, "inspect_openai_endpoint", return_value={"url": "http://127.0.0.1:8000/v1/models", "model_ids": ["org/model"]}),
             patch.object(capture, "detect_cluster_info", return_value={}),
@@ -595,7 +600,7 @@ class WarmRetrySparklabTests(unittest.TestCase):
         }
         files["result.json"] = json.dumps(result).encode()
         rbz = self.tmp / "noisy.rbz"
-        bundle.write(files, rbz, key, "2026-12-10T00:00:00+00:00")
+        bundle.write(files, rbz, key, "2026-12-10T00:00:00+00:00", bundle_format=BUNDLE_FORMAT_V1)
         rep, _ = validate_members(bundle.read(rbz))
         self.assertEqual(rep.level, "submitted")
         noise_check = [c for c in rep.checks if "repeat noise" in c["label"].lower()][0]

@@ -12,9 +12,9 @@ import { formatV08Pending, markdownCell, markdownReceipt, postText } from "../li
 import { median, reference, range } from "../lib/stats.ts";
 import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
 import {
-  contextCredit, CURRENT_INDEX, hypCredit, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts,
-  indexPending, isIndexVersion, logDimCredit, maxDeviationPct, provisionalIndex, scoredParts, scoreV8,
-  speedCredit, timingCredit, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, V08_SAFETY_CAP,
+  canActivateFullV08, contextCredit, CURRENT_INDEX, extractBundle2Telemetry, hypCredit, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts,
+  indexPending, isBundle2Run, isIndexVersion, logDimCredit, maxDeviationPct, provisionalIndex, scoredParts, scoreV8,
+  speedCredit, timingCredit, V08_BUNDLE1_MAX, V08_CUTOVER_MIN_RUNS, V08_CUTOVER_MIN_SUBMITTERS, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, V08_SAFETY_CAP,
 } from "../lib/receipt-index.ts";
 import { compareReadings, sharedPasses } from "../lib/comparison.ts";
 import { loadKeys, readEvidence } from "../lib/evidence.ts";
@@ -26,7 +26,7 @@ import { boardChange, chips, filterCounts, filterPatch, resetFilters } from "../
 import { effectiveLevel, independentChecks } from "../lib/levels.ts";
 import { GET as checkSubmissions } from "../app/api/cron/submissions/route.ts";
 import { GET as getSpark } from "../app/api/dual-spark/route.ts";
-import { checkRow, commandValuesOk, shellQuote, validRunId, validEngineUrl } from "../lib/rowcheck.ts";
+import { BUNDLE2_METRIC_KEYS, checkRow, commandValuesOk, expectedMinRanks, resolvePublishedDivision, sanitizeBundle2Disclosure, sanitizeBundle2Telemetry, sanitizeDivisionEvidence, sanitizeVisionStatus, shellQuote, validRunId, validEngineUrl } from "../lib/rowcheck.ts";
 
 test("engine URLs allow local servers and proxy paths without credentials or ambiguous suffixes", () => {
   for (const url of ["http://localhost:8000", "https://engine.example/proxy/v1/", "http://[::1]:1234"]) {
@@ -2409,10 +2409,20 @@ test("routing divisions never self-assert Exact and never echo raw untrusted str
   assert.equal(inferDivision({ ...base, recipe_url: null }).division, "undisclosed");
   // Self-asserted routing_exact without parity/full/weights stays undisclosed.
   assert.equal(inferDivision({ ...base, disclosure: { routing_exact: true } }).division, "undisclosed");
-  // Verified bundle/2 disclosure still requires recipe_url for Exact.
-  const fullDisclosure = { routing_exact: true, pruning_flags: [], batch_parity_passed: true, setup_completeness: "full", served_weights_verified: true };
-  assert.equal(inferDivision({ ...base, disclosure: fullDisclosure }).division, "exact");
-  assert.equal(inferDivision({ ...base, recipe_url: null, disclosure: fullDisclosure }).division, "undisclosed");
+  // Verified bundle/2 disclosure still requires bundle_format, weights SHA-256, all_ranks_captured, and recipe_url for Exact.
+  const v2Base = { ...base, bundle_format: "receiptbench-bundle/2" };
+  const fullDisclosure = {
+    routing_exact: true, pruning_flags: [], batch_parity_passed: true, setup_completeness: "full",
+    served_weights_verified: true, served_weights_sha256: "a".repeat(64), weights_file_count: 2,
+    all_ranks_captured: true, rank_count: 2,
+  };
+  assert.equal(inferDivision({ ...v2Base, disclosure: fullDisclosure }).division, "exact");
+  assert.equal(inferDivision({ ...base, disclosure: fullDisclosure }).division, "undisclosed");
+  assert.equal(inferDivision({ ...base, bundle_format: "receiptbench-bundle/1", disclosure: fullDisclosure }).division, "undisclosed");
+  assert.equal(inferDivision({ ...v2Base, disclosure: { ...fullDisclosure, served_weights_sha256: null } }).division, "undisclosed");
+  assert.equal(inferDivision({ ...v2Base, disclosure: { ...fullDisclosure, served_weights_sha256: "not-a-sha" } }).division, "undisclosed");
+  assert.equal(inferDivision({ ...v2Base, disclosure: { ...fullDisclosure, all_ranks_captured: false } }).division, "undisclosed");
+  assert.equal(inferDivision({ ...v2Base, recipe_url: null, disclosure: fullDisclosure }).division, "undisclosed");
   // Archived pruning record or pruning token takes precedence over a contradictory Exact disclosure.
   assert.equal(inferDivision({
     ...base,
@@ -2457,4 +2467,279 @@ test("routing divisions never self-assert Exact and never echo raw untrusted str
     ...base,
     bundle_sha256: "05682c5439f3ac1ef1c11ebf53716e4436dc3d962a14033aced5f24449f22d50",
   }, true).division, "undisclosed");
+});
+
+test("bundle/2 row sanitization, telemetry bounds, full 100/100 preview, and cutover gate", () => {
+  const fullTel = {
+    ttft_p95_ms: 400,
+    ttft_p99_ms: 600,
+    itl_chunk_p50_ms: 12,
+    itl_chunk_p95_ms: 28,
+    itl_chunk_p99_c1_ms: 40,
+    itl_chunk_p95_c8_ms: 90,
+    itl_chunk_max_ms: 110,
+    tbt_ms_mean: 11,
+    tbt_ms_p95: 18,
+    burst_ratio: 1.0909,
+    buffered_sse: false,
+    staggered_c4_max_gap_ms: 200,
+    staggered_c4_wall_s_median: 14.5,
+    staggered_c4_p99_itl_ms: 48,
+    replay_prompt_tokens: 32000,
+    prefix_replay_min_ok: true,
+    replay_cached_tokens_reused: 31000,
+    replay_reuse_ratio: 0.96,
+    replay_parity_match: true,
+    batch_parity_top1_match_rate: 1.0,
+    batch_parity_mean_kl: 0.0,
+    batch_parity_prompt_count: 8,
+    batch_parity_passed: true,
+    probed_context_window: 131072,
+    probed_ctx_source: "usage",
+    native_context_window: 131072,
+    over_limit_rejected: true,
+    requests_err: 0,
+    truncated_streams: 0,
+    malformed_sse_lines: 0,
+    ttfat_ms: 520.5,
+    single_mode_model: false,
+  };
+  const validDisc = {
+    schema_version: 1,
+    routing_exact: true,
+    pruning_flags: [],
+    batch_parity_passed: true,
+    setup_completeness: "full",
+    served_weights_verified: true,
+    served_weights_sha256: "b".repeat(64),
+    weights_file_count: 4,
+    all_ranks_captured: true,
+    rank_count: 2,
+    spec_decoding_mode: "none",
+    kv_cache_dtype: "fp8",
+    single_mode_model: false,
+    env_vars: { HF_TOKEN: "should-be-dropped", VLLM_ATTENTION_BACKEND: "FLASHINFER" },
+  };
+
+  // checkRow accepts valid bundle/2 fields and rejects malformed ones.
+  const v2Row = {
+    ...good(),
+    bundle_format: "receiptbench-bundle/2",
+    bundle2_telemetry: fullTel,
+    disclosure: validDisc,
+    division: "exact",
+    division_evidence: ["bundle_v2", "batch_parity_passed"],
+    vision_status: "verified",
+    probed_context_window: 131072,
+    native_context_window: 131072,
+    setup_completeness: "full",
+    model_total_params_b: 70,
+    model_active_params_b: 12,
+    single_mode_model: false,
+  };
+  assert.equal(checkRow(v2Row), true);
+  assert.equal(checkRow({ ...v2Row, bundle_format: "receiptbench-bundle/99" }), false);
+  assert.equal(checkRow({ ...v2Row, vision_status: "bogus" }), false);
+  assert.equal(checkRow({ ...v2Row, setup_completeness: "open" }), false);
+  assert.equal(checkRow({ ...v2Row, probed_context_window: 0 }), false);
+  assert.equal(checkRow({ ...v2Row, metrics: { ...v2Row.metrics, replay_reuse_ratio: 1.5 } }), false);
+  assert.equal(checkRow({ ...v2Row, metrics: { ...v2Row.metrics, replay_parity_match: "yes" } }), false);
+
+  // sanitizeBundle2Telemetry drops out-of-range, negative, and NaN entries, and clamps probed_ctx_source.
+  const cleanedTel = sanitizeBundle2Telemetry({
+    ...fullTel,
+    replay_reuse_ratio: 1.5,
+    ttft_p95_ms: Number.NaN,
+    itl_chunk_p99_c1_ms: -5,
+    malformed_sse_lines: 1.5,
+    batch_parity_top1_match_rate: 1.2,
+    probed_ctx_source: "bogus",
+  });
+  assert.equal(cleanedTel.replay_reuse_ratio, undefined);
+  assert.equal(cleanedTel.ttft_p95_ms, undefined);
+  assert.equal(cleanedTel.itl_chunk_p99_c1_ms, undefined);
+  assert.equal(cleanedTel.malformed_sse_lines, undefined);
+  assert.equal(cleanedTel.batch_parity_top1_match_rate, undefined);
+  assert.equal(cleanedTel.probed_ctx_source, undefined);
+  assert.equal(cleanedTel.itl_chunk_p95_c8_ms, 90);
+  assert.equal(sanitizeBundle2Telemetry({ probed_ctx_source: "usage" }).probed_ctx_source, "usage");
+  assert.equal(sanitizeBundle2Telemetry({ probed_ctx_source: "estimated" }).probed_ctx_source, "estimated");
+
+  // sanitizeBundle2Disclosure drops env_vars and cross-checks batch parity thresholds, rank counts, and weights SHA-256.
+  const cleanDisc = sanitizeBundle2Disclosure(validDisc, fullTel, { hardware_class: "spark-2x" });
+  assert.equal("env_vars" in cleanDisc, false);
+  assert.equal(cleanDisc.served_weights_verified, true);
+  assert.equal(cleanDisc.batch_parity_passed, true);
+  assert.equal(cleanDisc.all_ranks_captured, true);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_passed: false }).batch_parity_passed, false);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_prompt_count: 4 }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: 0.5 }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: undefined }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: 0.004 }).batch_parity_passed, true);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: -0.01 }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: Number.NaN }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: Number.NEGATIVE_INFINITY }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure({ ...validDisc, rank_count: 1 }, fullTel, { hardware_class: "spark-2x" }).all_ranks_captured, false);
+  assert.equal(sanitizeBundle2Disclosure({ ...validDisc, rank_count: 3 }, fullTel, { hardware_class: "spark-4x" }).all_ranks_captured, false);
+  assert.equal(sanitizeBundle2Disclosure({ ...validDisc, rank_count: 4 }, fullTel, { hardware_class: "spark-4x" }).all_ranks_captured, true);
+  assert.equal(expectedMinRanks("spark-2x"), 2);
+  assert.equal(expectedMinRanks("spark-4x"), 4);
+  assert.equal(expectedMinRanks("rtx-4090", ["A", "B", "C"]), 3);
+  assert.equal(sanitizeBundle2Disclosure({ ...validDisc, served_weights_sha256: "short" }, fullTel).served_weights_verified, false);
+  assert.equal(sanitizeBundle2Disclosure({ ...validDisc, weights_file_count: 0 }, fullTel).served_weights_verified, false);
+  assert.deepEqual(sanitizeDivisionEvidence(["bundle_v2", "setup_full"]), ["bundle_v2", "setup_full"]);
+  assert.equal(sanitizeDivisionEvidence(["bad token!"]), undefined);
+  assert.equal(sanitizeVisionStatus("verified"), "verified");
+  assert.equal(sanitizeVisionStatus("unknown"), undefined);
+
+  // resolvePublishedDivision preserves bot-assigned approximate even against undisclosed and never upgrades non-exact -> exact.
+  assert.equal(resolvePublishedDivision(true, "approximate", { division: "undisclosed", reason: "x" }).division, "approximate");
+  assert.equal(resolvePublishedDivision(true, "approximate", { division: "exact", reason: "x" }).division, "approximate");
+  assert.equal(resolvePublishedDivision(true, "undisclosed", { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, null, { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, undefined, { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, "bogus", { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, "exact", { division: "exact", reason: "x" }).division, "exact");
+  assert.equal(resolvePublishedDivision(true, "exact", { division: "undisclosed", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(false, "approximate", { division: "undisclosed", reason: "x" }).division, "undisclosed");
+  assert.equal(BUNDLE2_METRIC_KEYS.length, 12);
+
+  // Build a scored bundle/2 run with full 100/100 telemetry.
+  function makeScoredV2(idx, submitter, opts = {}) {
+    const r = indexRun(100 + idx);
+    r.run_id = `00000000-0000-4000-8000-${String(idx).padStart(12, "0")}`;
+    r.submitter = submitter;
+    r.cert_level = opts.cert_level ?? "valid";
+    r.hidden = opts.hidden ?? false;
+    r.example = opts.example ?? false;
+    r.bundle_format = opts.bundle_format ?? "receiptbench-bundle/2";
+    r.recipe_url = "https://example.com/recipe";
+    const points = Array(109).fill(2);
+    const cs = Array(109).fill(100);
+    const tasks = { points, centiseconds: cs, warnings: [] };
+    const grid = {
+      draftable_1: { speed: [100, 100, 100], wait: [100, 100, 100] },
+      adversarial_1: { speed: [80, 80, 80], wait: [100, 100, 100] },
+      draftable_4: { speed: [240, 240, 240], wait: [100, 100, 100] },
+      adversarial_4: { speed: [240, 240, 240], wait: [100, 100, 100] },
+      draftable_8: { speed: [360, 360, 360], wait: [100, 100, 100] },
+      adversarial_8: { speed: [360, 360, 360], wait: [100, 100, 100] },
+    };
+    r.repeat_values = {
+      c1_draftable_toks: [100, 100, 100],
+      c1_adversarial_toks: [80, 80, 80],
+      c4_agg_toks: [240, 240, 240],
+      c8_agg_toks: [360, 360, 360],
+      ttft_ms_p50: [100, 100, 100],
+    };
+    Object.assign(r.metrics, {
+      c1_draftable_toks: 100, c1_adversarial_toks: 80, c4_agg_toks: 240, c8_agg_toks: 360,
+      ttft_ms_p50: 100, tool_eval_hard_score: { no_think: 100, think: 100 },
+      prefill_32k_toks: 6000, replay_32k_ttft_ms: 400,
+    });
+    r.evidence = readEvidence(r, { version: 1, grid, no_think: tasks, think: tasks });
+    r.bundle2_telemetry = { ...fullTel, ...(opts.telemetry ?? {}) };
+    r.disclosure = { ...cleanDisc, ...(opts.disclosure ?? {}) };
+    return r;
+  }
+
+  const perfect = makeScoredV2(1, "alice");
+  assert.equal(isBundle2Run(perfect), true);
+  assert.ok(extractBundle2Telemetry(perfect));
+  // Default shared board stays strictly on 83/100 even for a bundle/2 run.
+  const shared = provisionalIndex(perfect, "0.8");
+  assert.equal(shared.measuredMax, V08_BUNDLE1_MAX);
+  assert.equal(shared.total.toFixed(2), "100.00");
+  // Explicit includeBundle2 unlocks the full 100/100 denominator.
+  const full = scoreV8(perfect, { includeBundle2: true });
+  assert.equal(full.measuredMax, 100);
+  assert.equal(full.raw.toFixed(2), "100.00");
+  assert.equal(full.total.toFixed(2), "100.00");
+  assert.equal(full.pending, 0);
+  assert.equal(full.pendingBundle2, 0);
+  assert.equal(full.pendingLongContext, 0);
+  // Low reuse ratio or parity mismatch zeroes warm replay (3 pts) under includeBundle2.
+  const lowReuse = makeScoredV2(2, "bob", { telemetry: { replay_reuse_ratio: 0.5 } });
+  const lowScore = scoreV8(lowReuse, { includeBundle2: true });
+  assert.equal(lowScore.detail.warmReplay, 0);
+  assert.equal(lowScore.replayMismatch, true);
+  const badParity = makeScoredV2(3, "carol", { telemetry: { replay_parity_match: false } });
+  const badScore = scoreV8(badParity, { includeBundle2: true });
+  assert.equal(badScore.detail.warmReplay, 0);
+  assert.equal(badScore.replayMismatch, true);
+  // Unconfirmed "estimated" or missing probed_ctx_source excludes verifiedContext (2 pts) from measuredMax.
+  const estRun = makeScoredV2(5, "erin", { telemetry: { probed_ctx_source: "estimated" } });
+  const estScore = scoreV8(estRun, { includeBundle2: true });
+  assert.equal(estScore.measuredMax, 98);
+  assert.equal(estScore.detail.verifiedContext, null);
+  const noSrcRun = makeScoredV2(6, "frank", { telemetry: { probed_ctx_source: undefined } });
+  assert.equal(scoreV8(noSrcRun, { includeBundle2: true }).measuredMax, 98);
+  // Short prefix_replay (<28K or prefix_replay_min_ok: false) excludes cold32k and warmReplay (6 pts).
+  const shortPt = makeScoredV2(7, "grace", { telemetry: { replay_prompt_tokens: 100, prefix_replay_min_ok: true } });
+  const shortPtScore = scoreV8(shortPt, { includeBundle2: true });
+  assert.equal(shortPtScore.measuredMax, 94);
+  assert.equal(shortPtScore.detail.cold32k, null);
+  assert.equal(shortPtScore.detail.warmReplay, null);
+  const shortFlag = makeScoredV2(8, "heidi", { telemetry: { replay_prompt_tokens: 32000, prefix_replay_min_ok: false } });
+  const shortFlagScore = scoreV8(shortFlag, { includeBundle2: true });
+  assert.equal(shortFlagScore.measuredMax, 94);
+  assert.equal(shortFlagScore.detail.cold32k, null);
+  assert.equal(shortFlagScore.detail.warmReplay, null);
+  // Bundle/1 run ignores includeBundle2 and returns undefined telemetry.
+  const legacy = makeScoredV2(4, "dave", { bundle_format: "receiptbench-bundle/1" });
+  assert.equal(extractBundle2Telemetry(legacy), undefined);
+  assert.equal(scoreV8(legacy, { includeBundle2: true }).measuredMax, V08_BUNDLE1_MAX);
+
+  // canActivateFullV08 cutover gate checks all 5 conditions.
+  assert.equal(V08_CUTOVER_MIN_SUBMITTERS, 3);
+  assert.equal(V08_CUTOVER_MIN_RUNS, 5);
+  const e1 = makeScoredV2(10, "alice");
+  const e2 = makeScoredV2(11, "bob");
+  const e3 = makeScoredV2(12, "carol");
+  const e4 = makeScoredV2(13, "alice");
+  const a1 = makeScoredV2(14, "dave", { disclosure: { routing_exact: false, pruning_flags: ["EXPERT_TOPP=0.9"] } });
+  // Only 4 runs -> not ready.
+  assert.equal(canActivateFullV08([e1, e2, e3, a1]).ready, false);
+  // Only 2 submitters -> not ready.
+  assert.equal(canActivateFullV08([e1, e4, makeScoredV2(15, "alice"), makeScoredV2(16, "bob"), makeScoredV2(17, "bob", { disclosure: { routing_exact: false } })]).ready, false);
+  // Missing Approximate -> not ready.
+  assert.equal(canActivateFullV08([e1, e2, e3, e4, makeScoredV2(18, "dave")]).ready, false);
+  // Missing Exact -> not ready.
+  assert.equal(canActivateFullV08([
+    makeScoredV2(19, "alice", { disclosure: { routing_exact: false } }),
+    makeScoredV2(20, "bob", { disclosure: { routing_exact: false } }),
+    makeScoredV2(21, "carol", { disclosure: { routing_exact: false } }),
+    makeScoredV2(22, "dave", { disclosure: { routing_exact: false } }),
+    makeScoredV2(23, "erin", { disclosure: { routing_exact: false } }),
+  ]).ready, false);
+  // Partial bundle/2 (< 100 measuredMax) does not count toward the gate.
+  const partial = makeScoredV2(24, "dave", {
+    disclosure: { routing_exact: false },
+    telemetry: { staggered_c4_max_gap_ms: undefined },
+  });
+  assert.equal(scoreV8(partial, { includeBundle2: true }).measuredMax, 97);
+  assert.equal(canActivateFullV08([e1, e2, e3, e4, partial]).ready, false);
+  // Hidden, example, or unranked runs do not count.
+  assert.equal(canActivateFullV08([e1, e2, e3, e4, makeScoredV2(25, "dave", { hidden: true, disclosure: { routing_exact: false } })]).ready, false);
+  assert.equal(canActivateFullV08([e1, e2, e3, e4, makeScoredV2(26, "dave", { cert_level: "submitted", disclosure: { routing_exact: false } })]).ready, false);
+  // Open RFC objections block cutover.
+  assert.equal(canActivateFullV08([e1, e2, e3, e4, a1], 1).ready, false);
+  // All criteria met -> ready!
+  const okGate = canActivateFullV08([e1, e2, e3, e4, a1], 0);
+  assert.equal(okGate.ready, true);
+  assert.equal(okGate.bundle2Runs, 5);
+  assert.equal(okGate.independentSubmitters, 4);
+  assert.equal(okGate.hasExact, true);
+  assert.equal(okGate.hasApproximate, true);
+  // scoringPreview exposes both bundle2 slice and cutover status (including openRfcObjections) while keeping main table at 83/100.
+  const prev = scoringPreview([e1, a1], false, 0);
+  assert.equal(prev.bundle2.length, 2);
+  assert.equal(prev.cutover.bundle2Runs, 2);
+  assert.equal(prev.cutover.ready, false);
+  assert.equal(prev.cutover.openRfcObjections, 0);
+  assert.equal(prev.sections[0].rows[0].proposed.measuredMax, V08_BUNDLE1_MAX);
+  const prevBlocked = scoringPreview([e1, e2, e3, e4, a1], false, 2);
+  assert.equal(prevBlocked.cutover.ready, false);
+  assert.equal(prevBlocked.cutover.openRfcObjections, 2);
 });
