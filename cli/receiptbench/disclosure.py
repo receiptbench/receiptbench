@@ -461,7 +461,7 @@ def collect_rank_provenance(extra_files=None):
                         card = parsed[key]
                         if not isinstance(card, dict):
                             continue
-                        name = scrub_text(str(card.get("Card series") or card.get("Card model") or "AMD GPU"), hostname="")[:160]
+                        name = scrub_text(str(card.get("Card series") or card.get("Card model") or "AMD GPU"), hostname=None)[:160]
                         ranks.append({
                             "schema_version": 1,
                             "rank": len(ranks),
@@ -499,7 +499,7 @@ def collect_rank_provenance(extra_files=None):
                 "rank": 0,
                 "gpu_index": 0,
                 "vendor": vendor,
-                "name": scrub_text(brand, hostname="")[:160],
+                "name": scrub_text(brand, hostname=None)[:160],
                 "gpu_uuid_sha256_16": None,
                 "driver_version": None,
                 "sm_clock_mhz": None,
@@ -521,7 +521,7 @@ def collect_rank_provenance(extra_files=None):
                 "rank": 0,
                 "gpu_index": 0,
                 "vendor": "cpu",
-                "name": scrub_text(cpu, hostname="")[:160],
+                "name": scrub_text(cpu, hostname=None)[:160],
                 "gpu_uuid_sha256_16": None,
                 "driver_version": None,
                 "sm_clock_mhz": None,

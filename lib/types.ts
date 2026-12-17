@@ -38,6 +38,8 @@ export type Bundle2Telemetry = {
   staggered_c4_max_gap_ms?: number | null;
   staggered_c4_wall_s_median?: number | null;
   staggered_c4_p99_itl_ms?: number | null;
+  replay_prompt_tokens?: number | null;
+  prefix_replay_min_ok?: boolean | null;
   replay_cached_tokens_reused?: number | null;
   replay_reuse_ratio?: number | null;
   replay_parity_match?: boolean | null;

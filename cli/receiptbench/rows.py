@@ -519,14 +519,24 @@ def attach_bundle2_fields(row, members, result, bundle_format, csv_rows=None):
             if v is not None:
                 tel[tk] = v
     if isinstance(rep_p, dict) and rep_p.get("available") is True:
-        cr = _opt_num(rep_p.get("cached_tokens_reused"), 0, 10_000_000, integer=True)
-        if cr is not None:
-            tel["replay_cached_tokens_reused"] = cr
-        rr = _opt_num(rep_p.get("reuse_ratio"), 0.0, 1.0001)
-        if rr is not None:
-            tel["replay_reuse_ratio"] = rr
-        if isinstance(rep_p.get("greedy_parity_match"), bool):
-            tel["replay_parity_match"] = rep_p["greedy_parity_match"]
+        pt_rep = _opt_num(rep_p.get("prompt_tokens"), 1, 10_000_000, integer=True)
+        if pt_rep is not None:
+            tel["replay_prompt_tokens"] = pt_rep
+        min_ok = rep_p.get("prompt_tokens_min_ok")
+        short_replay = (min_ok is False) or (pt_rep is not None and pt_rep < 28_000)
+        if isinstance(min_ok, bool):
+            tel["prefix_replay_min_ok"] = bool(min_ok and not (pt_rep is not None and pt_rep < 28_000))
+        elif pt_rep is not None and pt_rep < 28_000:
+            tel["prefix_replay_min_ok"] = False
+        if not short_replay:
+            cr = _opt_num(rep_p.get("cached_tokens_reused"), 0, 10_000_000, integer=True)
+            if cr is not None:
+                tel["replay_cached_tokens_reused"] = cr
+            rr = _opt_num(rep_p.get("reuse_ratio"), 0.0, 1.0001)
+            if rr is not None:
+                tel["replay_reuse_ratio"] = rr
+            if isinstance(rep_p.get("greedy_parity_match"), bool):
+                tel["replay_parity_match"] = rep_p["greedy_parity_match"]
     if isinstance(bp, dict) and bp.get("status") in ("passed", "failed"):
         r1 = _opt_num(bp.get("top1_match_rate"), 0.0, 1.0)
         if r1 is not None:

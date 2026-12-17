@@ -800,7 +800,8 @@ def probe_vision(base_url, model, api_key=None, timeout=60, skip_reason=None):
             if not isinstance(m, dict):
                 return "", ""
             txt = m.get("content") if isinstance(m.get("content"), str) else ""
-            rsn = m.get("reasoning_content") if isinstance(m.get("reasoning_content"), str) else (
+            rc = m.get("reasoning_content")
+            rsn = rc if isinstance(rc, str) and rc else (
                 m.get("reasoning") if isinstance(m.get("reasoning"), str) else ""
             )
             return txt, rsn
@@ -835,7 +836,8 @@ def probe_vision(base_url, model, api_key=None, timeout=60, skip_reason=None):
 
 _CTX_UNIT = "0 1 2 3 4 5 6 7 8 9 "
 _CTX_UNIT_DEFAULT_TOKENS = 10
-_CTX_CAL_REPEATS = 64
+_CTX_CAL_N1 = 16
+_CTX_CAL_N2 = 80
 
 
 def _build_context_payload_bytes(model, salt, approx_tokens, max_tokens=1, repeats_override=None):
@@ -923,20 +925,37 @@ def probe_context_boundary(
     run_salt = salt or secrets.token_hex(6)
     url = base + "/chat/completions"
 
-    # Measure actual tokens_per_unit with a tiny calibration request when usage is reported.
-    tokens_per_unit = float(_CTX_UNIT_DEFAULT_TOKENS)
-    try:
-        cal_bytes, _ = _build_context_payload_bytes(model, run_salt + "-cal", 0, max_tokens=1, repeats_override=_CTX_CAL_REPEATS)
-        cal_status, cal_data = _post_json(url, cal_bytes, api_key=api_key, timeout=min(timeout, 60), max_bytes=256 * 1024)
-        if 200 <= int(cal_status) < 300 and isinstance(cal_data, dict):
-            cal_usage = cal_data.get("usage")
-            cal_pt = cal_usage.get("prompt_tokens") if isinstance(cal_usage, dict) else None
-            if type(cal_pt) is int and cal_pt > 0:
-                tokens_per_unit = max(1.0, float(cal_pt) / float(_CTX_CAL_REPEATS))
-    except Exception:
-        pass
+    # Two-point tokenizer density calibration (n1=16, n2=80) to separate fixed chat/system overhead from per-unit tokens.
+    def _cal_prompt_tokens(reps, suffix):
+        try:
+            cal_bytes, _ = _build_context_payload_bytes(model, run_salt + suffix, 0, max_tokens=1, repeats_override=reps)
+            cal_status, cal_data = _post_json(url, cal_bytes, api_key=api_key, timeout=min(timeout, 60), max_bytes=256 * 1024)
+            if 200 <= int(cal_status) < 300 and isinstance(cal_data, dict):
+                cal_usage = cal_data.get("usage")
+                cal_pt = cal_usage.get("prompt_tokens") if isinstance(cal_usage, dict) else None
+                if type(cal_pt) is int and cal_pt > 0:
+                    return cal_pt
+        except Exception:
+            return None
+        return None
 
-    boundary_repeats = max(1, int(math.ceil(send_tokens / tokens_per_unit)))
+    tokens_per_unit = float(_CTX_UNIT_DEFAULT_TOKENS)
+    overhead = 0.0
+    calibrated = False
+    pt1 = _cal_prompt_tokens(_CTX_CAL_N1, "-cal1")
+    pt2 = _cal_prompt_tokens(_CTX_CAL_N2, "-cal2")
+    if pt1 is not None and pt2 is not None and pt2 > pt1:
+        tokens_per_unit = max(1.0, float(pt2 - pt1) / float(_CTX_CAL_N2 - _CTX_CAL_N1))
+        overhead = max(0.0, float(pt1) - _CTX_CAL_N1 * tokens_per_unit)
+        calibrated = True
+    elif pt2 is not None:
+        tokens_per_unit = max(1.0, float(pt2) / float(_CTX_CAL_N2))
+        calibrated = True
+    elif pt1 is not None:
+        tokens_per_unit = max(1.0, float(pt1) / float(_CTX_CAL_N1))
+        calibrated = True
+
+    boundary_repeats = max(1, int(math.floor(max(1.0, send_tokens - overhead) / tokens_per_unit)))
     try:
         payload_bytes, raw_est = _build_context_payload_bytes(
             model, run_salt, send_tokens, max_tokens=1, repeats_override=boundary_repeats,
@@ -987,7 +1006,7 @@ def probe_context_boundary(
             probed_ctx = int(prompt_tokens)
             probed_source = "usage"
         else:
-            est_tokens = int(round(boundary_repeats * tokens_per_unit)) if tokens_per_unit != float(_CTX_UNIT_DEFAULT_TOKENS) else int(raw_est)
+            est_tokens = int(round(overhead + boundary_repeats * tokens_per_unit)) if calibrated else int(raw_est)
             probed_ctx = max(1, min(int(target_ctx), est_tokens))
             probed_source = "estimated"
 
@@ -997,12 +1016,15 @@ def probe_context_boundary(
     should_check_over = boundary_accepted and native is not None and (probe_native_ctx or target_ctx == native) and capped_reason is None
     if should_check_over:
         if prompt_tokens is not None and boundary_repeats > 0:
-            observed_tpu = max(1.0, float(prompt_tokens) / float(boundary_repeats))
+            if prompt_tokens > overhead:
+                observed_tpu = max(1.0, float(prompt_tokens - overhead) / float(boundary_repeats))
+            else:
+                observed_tpu = tokens_per_unit
             needed_extra = max(1, (native - prompt_tokens) + 1)
             extra_repeats = max(1, int(math.ceil(needed_extra / observed_tpu)) + 1)
             over_repeats = boundary_repeats + extra_repeats
         else:
-            over_repeats = max(boundary_repeats + 1, int(math.ceil((native + 64) / tokens_per_unit)) + 1)
+            over_repeats = max(boundary_repeats + 1, int(math.ceil(max(1.0, (native + 64) - overhead) / tokens_per_unit)) + 1)
         try:
             over_bytes, _ = _build_context_payload_bytes(
                 model, run_salt + "x", 0, max_tokens=1, repeats_override=over_repeats,

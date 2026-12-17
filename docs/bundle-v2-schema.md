@@ -105,7 +105,7 @@ Three streaming passes over `/v1/chat/completions` (`temperature = 0`, `seed = 4
 
 - `version`: `"v2"`. Retains all `v1` keys (`available`, `prefix_sha256`, `prompt_tokens`, `prompt_tokens_source`, `cold_ttft_ms`, `replay_ttft_ms`, `prefill_32k_toks`, `replay_speedup_x`).
 - `warm_prompt_tokens`: integer `prompt_tokens` from Pass 2 usage, or `null`.
-- `prompt_tokens_min_ok`: `true` when `prompt_tokens_source == "usage"` and `prompt_tokens >= 28000`.
+- `prompt_tokens_min_ok`: `true` when `prompt_tokens_source == "usage"` and `prompt_tokens >= 28000`. When `false` or `prompt_tokens < 28000`, `rows.py` omits `replay_reuse_ratio`/`replay_parity_match`, propagates `replay_prompt_tokens` and `prefix_replay_min_ok: false`, and `scoreV8` excludes `cold32k` and `warmReplay` from scoring.
 - `cold_tok_s`: equals `prefill_32k_toks`.
 - `warm_ttft_s`: `round(replay_ttft_ms / 1000.0, 4)`.
 - `cached_tokens_reused`: non-negative int from Pass 2 `usage.prompt_tokens_details.cached_tokens`, or `null` if omitted by the server.
@@ -140,7 +140,7 @@ Three streaming passes over `/v1/chat/completions` (`temperature = 0`, `seed = 4
 
 ### 2.7 `probes/context.json`
 
-Live request at `target_ctx` (`131072` default when declared `context_window >= 131072`, else declared `context_window`; `--probe-native-ctx` probes `native_context_window` up to `4,000,000` tokens subject to a `16 MiB` payload cap). Skipped on `--quick`, `--skip-context-probe`, or missing/`< 1024` `context_window`. Runs a small 64-unit calibration request first when `usage.prompt_tokens` is available to measure tokenizer density before sizing the boundary payload and scaling the `+1` over-limit check.
+Live request at `target_ctx` (`131072` default when declared `context_window >= 131072`, else declared `context_window`; `--probe-native-ctx` probes `native_context_window` up to `4,000,000` tokens subject to a `16 MiB` payload cap). Skipped on `--quick`, `--skip-context-probe`, or missing/`< 1024` `context_window`. Runs a small 2-point calibration (`n1=16, n2=80` units) first when `usage.prompt_tokens` is available to separate fixed template/system overhead from per-unit tokenizer density before sizing the boundary payload and scaling the `+1` over-limit check.
 
 - `status`: `measured`, `failed`, `skipped`, or `error`.
 - `boundary_accepted`: boolean or `null`.

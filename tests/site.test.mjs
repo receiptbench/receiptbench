@@ -2485,6 +2485,8 @@ test("bundle/2 row sanitization, telemetry bounds, full 100/100 preview, and cut
     staggered_c4_max_gap_ms: 200,
     staggered_c4_wall_s_median: 14.5,
     staggered_c4_p99_itl_ms: 48,
+    replay_prompt_tokens: 32000,
+    prefix_replay_min_ok: true,
     replay_cached_tokens_reused: 31000,
     replay_reuse_ratio: 0.96,
     replay_parity_match: true,
@@ -2574,6 +2576,9 @@ test("bundle/2 row sanitization, telemetry bounds, full 100/100 preview, and cut
   assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: 0.5 }).batch_parity_passed, null);
   assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: undefined }).batch_parity_passed, null);
   assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: 0.004 }).batch_parity_passed, true);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: -0.01 }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: Number.NaN }).batch_parity_passed, null);
+  assert.equal(sanitizeBundle2Disclosure(validDisc, { ...fullTel, batch_parity_top1_match_rate: 0.5, batch_parity_mean_kl: Number.NEGATIVE_INFINITY }).batch_parity_passed, null);
   assert.equal(sanitizeBundle2Disclosure(validDisc).batch_parity_passed, null);
   assert.equal(sanitizeBundle2Disclosure({ ...validDisc, rank_count: 1 }, fullTel, { hardware_class: "spark-2x" }).all_ranks_captured, false);
   assert.equal(sanitizeBundle2Disclosure({ ...validDisc, rank_count: 3 }, fullTel, { hardware_class: "spark-4x" }).all_ranks_captured, false);
@@ -2588,10 +2593,14 @@ test("bundle/2 row sanitization, telemetry bounds, full 100/100 preview, and cut
   assert.equal(sanitizeVisionStatus("verified"), "verified");
   assert.equal(sanitizeVisionStatus("unknown"), undefined);
 
-  // resolvePublishedDivision preserves bot-assigned approximate even against undisclosed and never upgrades undisclosed -> exact.
+  // resolvePublishedDivision preserves bot-assigned approximate even against undisclosed and never upgrades non-exact -> exact.
   assert.equal(resolvePublishedDivision(true, "approximate", { division: "undisclosed", reason: "x" }).division, "approximate");
   assert.equal(resolvePublishedDivision(true, "approximate", { division: "exact", reason: "x" }).division, "approximate");
   assert.equal(resolvePublishedDivision(true, "undisclosed", { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, null, { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, undefined, { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, "bogus", { division: "exact", reason: "x" }).division, "undisclosed");
+  assert.equal(resolvePublishedDivision(true, "exact", { division: "exact", reason: "x" }).division, "exact");
   assert.equal(resolvePublishedDivision(true, "exact", { division: "undisclosed", reason: "x" }).division, "undisclosed");
   assert.equal(resolvePublishedDivision(false, "approximate", { division: "undisclosed", reason: "x" }).division, "undisclosed");
   assert.equal(BUNDLE2_METRIC_KEYS.length, 12);
@@ -2666,6 +2675,17 @@ test("bundle/2 row sanitization, telemetry bounds, full 100/100 preview, and cut
   assert.equal(estScore.detail.verifiedContext, null);
   const noSrcRun = makeScoredV2(6, "frank", { telemetry: { probed_ctx_source: undefined } });
   assert.equal(scoreV8(noSrcRun, { includeBundle2: true }).measuredMax, 98);
+  // Short prefix_replay (<28K or prefix_replay_min_ok: false) excludes cold32k and warmReplay (6 pts).
+  const shortPt = makeScoredV2(7, "grace", { telemetry: { replay_prompt_tokens: 100, prefix_replay_min_ok: true } });
+  const shortPtScore = scoreV8(shortPt, { includeBundle2: true });
+  assert.equal(shortPtScore.measuredMax, 94);
+  assert.equal(shortPtScore.detail.cold32k, null);
+  assert.equal(shortPtScore.detail.warmReplay, null);
+  const shortFlag = makeScoredV2(8, "heidi", { telemetry: { replay_prompt_tokens: 32000, prefix_replay_min_ok: false } });
+  const shortFlagScore = scoreV8(shortFlag, { includeBundle2: true });
+  assert.equal(shortFlagScore.measuredMax, 94);
+  assert.equal(shortFlagScore.detail.cold32k, null);
+  assert.equal(shortFlagScore.detail.warmReplay, null);
   // Bundle/1 run ignores includeBundle2 and returns undefined telemetry.
   const legacy = makeScoredV2(4, "dave", { bundle_format: "receiptbench-bundle/1" });
   assert.equal(extractBundle2Telemetry(legacy), undefined);

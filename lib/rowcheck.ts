@@ -352,6 +352,7 @@ export function sanitizeBundle2Telemetry(raw: unknown): Bundle2Telemetry | undef
     ["staggered_c4_max_gap_ms", 0, 1e7],
     ["staggered_c4_wall_s_median", 0, 1e7],
     ["staggered_c4_p99_itl_ms", 0, 1e7],
+    ["replay_prompt_tokens", 1, 1e7, true],
     ["replay_cached_tokens_reused", 0, 1e7, true],
     ["replay_reuse_ratio", 0, 1.0001],
     ["batch_parity_top1_match_rate", 0, 1],
@@ -368,7 +369,7 @@ export function sanitizeBundle2Telemetry(raw: unknown): Bundle2Telemetry | undef
     const val = finiteIn(raw[key], lo, hi, Boolean(integer));
     if (val !== undefined) (out as Record<string, unknown>)[key] = val;
   }
-  for (const key of ["buffered_sse", "replay_parity_match", "batch_parity_passed", "over_limit_rejected", "single_mode_model"] as const) {
+  for (const key of ["buffered_sse", "prefix_replay_min_ok", "replay_parity_match", "batch_parity_passed", "over_limit_rejected", "single_mode_model"] as const) {
     if (typeof raw[key] === "boolean") out[key] = raw[key];
   }
   if (typeof raw.probed_ctx_source === "string" && (PROBED_CTX_SOURCES as readonly string[]).includes(raw.probed_ctx_source)) {
@@ -416,7 +417,11 @@ export function sanitizeBundle2Disclosure(
     batch_parity_passed = false;
   } else if (batch_parity_passed === true) {
     const rateOk = typeof telemetry?.batch_parity_top1_match_rate === "number" && telemetry.batch_parity_top1_match_rate >= 0.98;
-    const klOk = typeof telemetry?.batch_parity_mean_kl === "number" && telemetry.batch_parity_mean_kl <= 0.005;
+    const klOk =
+      typeof telemetry?.batch_parity_mean_kl === "number" &&
+      Number.isFinite(telemetry.batch_parity_mean_kl) &&
+      telemetry.batch_parity_mean_kl >= 0 &&
+      telemetry.batch_parity_mean_kl <= 0.005;
     const confirmed =
       telemetry?.batch_parity_passed === true &&
       (telemetry.batch_parity_prompt_count ?? 0) >= 8 &&
@@ -472,7 +477,7 @@ export function resolvePublishedDivision(
   if (isV2 && rawDivision === "approximate" && computed.division !== "approximate") {
     return { division: "approximate", reason: "Submission validator classified this run as approximate." };
   }
-  if (isV2 && rawDivision === "undisclosed" && computed.division === "exact") {
+  if (isV2 && rawDivision !== "exact" && computed.division === "exact") {
     return { division: "undisclosed", reason: "Submission validator did not grant Exact division." };
   }
   return { division: computed.division, reason: computed.reason };

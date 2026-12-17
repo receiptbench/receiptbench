@@ -162,6 +162,8 @@ export type V08Telemetry = {
   staggerMaxGapMs?: number | null;
   probedContext?: number | null;
   nativeContext?: number | null;
+  replayPromptTokens?: number | null;
+  prefixReplayMinOk?: boolean | null;
   replayReuseRatio?: number | null;
   replayParityMatch?: boolean | null;
   reqErrOrTrunc?: number | null;
@@ -216,6 +218,8 @@ export function extractBundle2Telemetry(run: Run): V08Telemetry | undefined {
     tel.probedContext = b.probed_context_window;
   }
   if (positive(b.native_context_window)) tel.nativeContext = b.native_context_window;
+  if (positive(b.replay_prompt_tokens)) tel.replayPromptTokens = b.replay_prompt_tokens;
+  if (typeof b.prefix_replay_min_ok === "boolean") tel.prefixReplayMinOk = b.prefix_replay_min_ok;
   if (typeof b.replay_reuse_ratio === "number" && Number.isFinite(b.replay_reuse_ratio) &&
       b.replay_reuse_ratio >= 0 && b.replay_reuse_ratio <= 1.0001) {
     tel.replayReuseRatio = b.replay_reuse_ratio;
@@ -377,7 +381,10 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
   const speed = timing + c1d + c1a + c4Pts + c8Pts;
   const speedMax = 10;
 
-  const rawCold = positive(run.metrics.prefill_32k_toks)
+  const replayTooShort =
+    tel.prefixReplayMinOk === false ||
+    (nonNegative(tel.replayPromptTokens) && tel.replayPromptTokens < 28000);
+  const rawCold = !replayTooShort && positive(run.metrics.prefill_32k_toks)
     ? 3 * logDimCredit(run.metrics.prefill_32k_toks, 500, 6000) * qRate
     : null;
   const requireParity = options.requireReplayParity ?? true;
@@ -385,9 +392,9 @@ export function scoreV8(run: Run, options: V08Options = {}): V08Score | null {
   const reuseDefined = reuseRatio !== undefined && reuseRatio !== null;
   const reuseInvalid = reuseDefined && (!Number.isFinite(reuseRatio) || reuseRatio < 0 || reuseRatio > 1.0001);
   const reuseLow = nonNegative(reuseRatio) && reuseRatio < 0.8;
-  const parityMissing = Boolean(includeLongContext) && requireParity && (!reuseDefined || tel.replayParityMatch !== true);
-  const replayMismatch = reuseInvalid || reuseLow || tel.replayParityMatch === false || parityMissing;
-  const rawReplay = nonNegative(run.metrics.replay_32k_ttft_ms)
+  const parityMissing = Boolean(includeLongContext) && !replayTooShort && requireParity && (!reuseDefined || tel.replayParityMatch !== true);
+  const replayMismatch = !replayTooShort && (reuseInvalid || reuseLow || tel.replayParityMatch === false || parityMissing);
+  const rawReplay = !replayTooShort && nonNegative(run.metrics.replay_32k_ttft_ms)
     ? (replayMismatch ? 0 : 3 * hypCredit(run.metrics.replay_32k_ttft_ms / 1000, 0.5, 3.0))
     : null;
 

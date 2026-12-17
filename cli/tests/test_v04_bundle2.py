@@ -1622,34 +1622,35 @@ class ReviewRegressionTests(unittest.TestCase):
         for sec in ("HF_TOKEN", "TOKEN", "MY_TOKENIZERS_PARALLELISM", "TOKENIZERS_PARALLELISM_FOO"):
             self.assertIsNotNone(redact.SECRET_ENV_NAME.search(sec), sec)
 
-    # I2: context probe token-density calibration and scaled +1 over-limit check.
+    # I2: context probe 2-point token-density calibration (n1=16, n2=80) and scaled +1 over-limit check.
     def test_i2_context_probe_calibration_and_scaled_over_limit(self):
-        calls = []
+        for overhead, limit in ((3, 2048), (250, 2048), (5000, 8192)):
+            calls = []
 
-        def _handler(h, method, path, body):
-            req = json.loads(body.decode("utf-8"))
-            text = req["messages"][0]["content"]
-            # Dense tokenizer: 4 tokens per 10-digit unit + 3 overhead tokens.
-            unit_count = text.count("0 1 2 3 4 5 6 7 8 9 ")
-            toks = unit_count * 4 + 3
-            calls.append((unit_count, toks))
-            if toks > 2048:
-                _send_json(h, 400, {"error": "exceeded"})
-                return
-            _send_json(h, 200, {"usage": {"prompt_tokens": toks}, "choices": [{"message": {"content": "OK"}}]})
+            def _handler(h, method, path, body, ov=overhead, lim=limit, rec=calls):
+                req = json.loads(body.decode("utf-8"))
+                text = req["messages"][0]["content"]
+                # Dense tokenizer: 4 tokens per 10-digit unit + fixed template/system overhead.
+                unit_count = text.count("0 1 2 3 4 5 6 7 8 9 ")
+                toks = unit_count * 4 + ov
+                rec.append((unit_count, toks))
+                if toks > lim:
+                    _send_json(h, 400, {"error": "exceeded"})
+                    return
+                _send_json(h, 200, {"usage": {"prompt_tokens": toks}, "choices": [{"message": {"content": "OK"}}]})
 
-        srv, t, base = _start_mock_server(_handler)
-        try:
-            res = probes_v2.probe_context_boundary(base, "demo", context_window=2048, native_context_window=2048, timeout=10, salt="cal1")
-            self.assertEqual(res["status"], "measured")
-            self.assertEqual(calls[0][0], probes_v2._CTX_CAL_REPEATS)
-            # Without calibration, only ~202 units (811 tokens) would be sent; with calibration, ~498 units (~1995 tokens).
-            self.assertGreater(res["probed_ctx"], 1900)
-            self.assertLessEqual(res["probed_ctx"], 2048)
-            self.assertIs(res["over_limit_rejected"], True)
-            self.assertGreater(calls[-1][1], 2048)
-        finally:
-            _stop_mock_server(srv, t)
+            srv, t, base = _start_mock_server(_handler)
+            try:
+                res = probes_v2.probe_context_boundary(base, "demo", context_window=limit, native_context_window=limit, timeout=10, salt=f"cal-{overhead}")
+                self.assertEqual(res["status"], "measured", f"overhead={overhead}")
+                self.assertEqual(calls[0][0], probes_v2._CTX_CAL_N1)
+                self.assertEqual(calls[1][0], probes_v2._CTX_CAL_N2)
+                self.assertGreater(res["probed_ctx"], limit - 64, f"overhead={overhead}")
+                self.assertLessEqual(res["probed_ctx"], limit, f"overhead={overhead}")
+                self.assertIs(res["over_limit_rejected"], True, f"overhead={overhead}")
+                self.assertGreater(calls[-1][1], limit, f"overhead={overhead}")
+            finally:
+                _stop_mock_server(srv, t)
 
     # I3: vision probe chat_template_kwargs fallback and thinking-VLM max_tokens=256 retry.
     def test_i3_vision_thinking_vlm_retry(self):
@@ -1665,7 +1666,8 @@ class ReviewRegressionTests(unittest.TestCase):
             mt = req.get("max_tokens", 24)
             seen_max.append(mt)
             if mt <= 24:
-                _send_json(h, 200, {"choices": [{"message": {"content": "", "reasoning_content": "let me think..."}}]})
+                # Empty reasoning_content must fall through to reasoning.
+                _send_json(h, 200, {"choices": [{"message": {"content": "", "reasoning_content": "", "reasoning": "let me think..."}}]})
                 return
             prompt = req["messages"][0]["content"][0]["text"]
             ans = "42" if "two-digit" in prompt else ("red" if "color" in prompt else "3")
@@ -1721,8 +1723,26 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 2, "repeats_requested": 3, "repeats": [rep, {**rep, "repeat": 2}, {**rep, "repeat": 3}]}, {}))
         self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 4, "repeats_requested": 3, "repeats": [rep]}, {}))
         self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 4, "repeats_requested": 1, "repeats": [rep]}, {}))
+        # "partial": true must NOT bypass repeats_requested == 3 on a full bundle/2 run; only is_quick_or_dry allows it.
+        partial_1 = {"status": "measured", "available": True, "partial": True, "streams": 4, "repeats_requested": 1, "repeats": [rep], "wall_s_median": 10.0, "max_gap_ms": 100.0, "max_gap_ms_worst": 100.0, "p99_itl_ms": 20.0}
+        self.assertTrue(validate._validate_staggered_probe(partial_1, {}, is_quick_or_dry=False))
+        self.assertEqual(validate._validate_staggered_probe(partial_1, {}, is_quick_or_dry=True), [])
+        p_part = self.tmp / "stag_partial.rbz"
+        _build_full_bundle2(p_part, self.key, mutate_files=lambda f, r: f.__setitem__("probes/staggered_c4.json", json.dumps(partial_1).encode()))
+        self.assertNotEqual(self._validate(p_part)[0].level, "valid")
         self.assertTrue(validate._validate_staggered_probe({"status": "measured", "available": True, "streams": 4, "repeats_requested": 3, "repeats": [rep, rep, rep]}, {}))
         self.assertTrue(validate._validate_staggered_probe({"status": "skipped", "available": True}, {}))
+
+        # Non-dict JSON passed directly to probe validators must return an error, never crash.
+        for fn, args in (
+            (validate._validate_smoothness_probe, ([], {})),
+            (validate._validate_staggered_probe, ("bad", {})),
+            (validate._validate_prefix_replay_v2, ([], {}, {})),
+            (validate._validate_batch_parity_probe, (123,)),
+            (validate._validate_vision_probe, ([],)),
+            (validate._validate_context_probe, ("x",)),
+        ):
+            self.assertEqual(fn(*args), ["unreadable JSON object"], fn.__name__)
 
         # Vision: wrong sha, duplicate check, extra key raw_text.
         shas = {n: bundle.sha256_bytes(png) for n, _, png, _ in probes_v2.build_vision_fixtures()}
@@ -1750,6 +1770,39 @@ class ReviewRegressionTests(unittest.TestCase):
         row = {"metrics": {"c1_draftable_toks": 100.0, "ttft_p95_ms": 10.0, "requests_err": 0, "replay_parity_match": True}}
         rows.attach_bundle2_fields(row, {}, {}, BUNDLE_FORMAT_V1, [])
         self.assertEqual(row["metrics"], {"c1_draftable_toks": 100.0})
+
+    def test_short_prefix_replay_omits_parity_and_flags_min_ok_false(self):
+        p = self.tmp / "short_rp.rbz"
+
+        def _mut(files, result):
+            rp = json.loads(files["probes/prefix_replay.json"])
+            rp.update({
+                "prompt_tokens": 100,
+                "warm_prompt_tokens": 100,
+                "prompt_tokens_min_ok": False,
+                "cached_tokens_reused": 95,
+                "reuse_ratio": 0.95,
+                "greedy_parity_match": True,
+            })
+            raw = json.dumps(rp).encode()
+            files["probes/prefix_replay.json"] = raw
+            files["provenance/prefix_replay.json"] = raw
+            result["metrics"]["replay_reuse_ratio"] = 0.95
+            result["metrics"]["replay_parity_match"] = True
+
+        res, _ = _build_full_bundle2(p, self.key, mutate_files=_mut)
+        members = bundle.read(p)
+        csv_rows = [r for n, v in members.items() if n.endswith(".csv") for r in parse_csv(v.decode())]
+        row = rows.build_row(res, p.name, "f" * 64, 1, "alice", "2026-12-17T12:05:00Z")
+        rows.attach_bundle2_fields(row, members, res, BUNDLE_FORMAT, csv_rows)
+        tel = row["bundle2_telemetry"]
+        self.assertEqual(tel["replay_prompt_tokens"], 100)
+        self.assertIs(tel["prefix_replay_min_ok"], False)
+        self.assertNotIn("replay_reuse_ratio", tel)
+        self.assertNotIn("replay_parity_match", tel)
+        self.assertNotIn("replay_cached_tokens_reused", tel)
+        self.assertNotIn("replay_reuse_ratio", row["metrics"])
+        self.assertNotIn("replay_parity_match", row["metrics"])
 
     # I7: chunked body negative size, userinfo host, IPv6 bracket, commit_attempt prune, SSE line cap.
     def test_i7_proxy_bounds_and_host_sanitization(self):

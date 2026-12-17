@@ -393,7 +393,7 @@ def _check_bundle2(add, r, metrics, members):
 
 
 def _validate_smoothness_probe(data, metrics):
-    if data is None:
+    if not isinstance(data, dict):
         return ["unreadable JSON object"]
     status = data.get("status")
     if status not in ("measured", "csv_only", "unavailable", "skipped"):
@@ -502,7 +502,7 @@ def _validate_smoothness_probe(data, metrics):
 
 
 def _validate_staggered_probe(data, metrics, is_quick_or_dry=False):
-    if data is None:
+    if not isinstance(data, dict):
         return ["unreadable JSON object"]
     status = data.get("status")
     if status not in ("measured", "skipped", "error"):
@@ -522,7 +522,7 @@ def _validate_staggered_probe(data, metrics, is_quick_or_dry=False):
     reps_req = data.get("repeats_requested")
     if type(reps_req) is not int or not (1 <= reps_req <= MAX_REPEATS):
         return ["repeats_requested must be an integer in 1..MAX_REPEATS"]
-    if not is_quick_or_dry and data.get("partial") is not True and reps_req != probes_v2.STAGGERED_REPEATS:
+    if not is_quick_or_dry and reps_req != probes_v2.STAGGERED_REPEATS:
         return [f"full measured staggered probe requires repeats_requested == {probes_v2.STAGGERED_REPEATS}"]
     reps = data.get("repeats")
     if not isinstance(reps, list) or len(reps) != reps_req:
@@ -558,7 +558,7 @@ def _validate_staggered_probe(data, metrics, is_quick_or_dry=False):
 
 
 def _validate_prefix_replay_v2(data, members, metrics, is_quick_or_dry=False):
-    if data is None:
+    if not isinstance(data, dict):
         return ["unreadable JSON object"]
     if "provenance/prefix_replay.json" in members:
         prov = _load_json_obj(members, "provenance/prefix_replay.json")
@@ -644,7 +644,7 @@ def _validate_prefix_replay_v2(data, members, metrics, is_quick_or_dry=False):
 
 
 def _validate_batch_parity_probe(data):
-    if data is None:
+    if not isinstance(data, dict):
         return ["unreadable JSON object"]
     status = data.get("status")
     if status not in ("passed", "failed", "skipped", "error"):
@@ -683,7 +683,7 @@ def _validate_batch_parity_probe(data):
 
 
 def _validate_vision_probe(data):
-    if data is None:
+    if not isinstance(data, dict):
         return ["unreadable JSON object"]
     status = data.get("status")
     if status not in disclosure.VISION_STATUSES:
@@ -733,7 +733,7 @@ def _validate_vision_probe(data):
 
 
 def _validate_context_probe(data):
-    if data is None:
+    if not isinstance(data, dict):
         return ["unreadable JSON object"]
     status = data.get("status")
     if status not in ("measured", "failed", "skipped", "error"):
