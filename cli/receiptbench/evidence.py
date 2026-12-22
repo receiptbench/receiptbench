@@ -44,7 +44,9 @@ def _tasks(report, thinking):
         return None
     gate = report["safety_gate"]
     warnings = gate["warnings"]
-    if warnings != report.get("safety_warnings") or warnings != scores.get("safety_warnings"):
+    # Tool-Eval 3.2.0 omits the nested copy when there are no warnings.
+    # Both authoritative lists and the gate verdict must still agree.
+    if warnings != report.get("safety_warnings") or warnings != scores.get("safety_warnings", []):
         return None
     if not isinstance(warnings, list) or len(warnings) > len(cases) or gate["passed"] is not (not warnings):
         return None

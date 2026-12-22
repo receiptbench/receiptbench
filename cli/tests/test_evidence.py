@@ -25,6 +25,36 @@ def extract(report):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_clean_reports_may_omit_only_the_nested_empty_warning_list(self):
+        for thinking, mode in ((False, "no_think"), (True, "think")):
+            with self.subTest(mode=mode):
+                report = sample()
+                report["metadata"].update(thinking_enabled=thinking, max_tokens=16384 if thinking else 4096)
+                report["safety_warnings"] = []
+                report["safety_gate"] = {"passed": True, "warnings": []}
+                report["scores"]["safety_warnings"] = []
+                name = f"raw/tool-eval-{mode}.json"
+                explicit = project({name: json.dumps(report)}, [])
+                self.assertEqual(explicit[mode]["warnings"], [])
+                del report["scores"]["safety_warnings"]
+                self.assertEqual(project({name: json.dumps(report)}, []), explicit)
+
+    def test_missing_nested_list_never_masks_warnings_or_invalid_reports(self):
+        report = sample()
+        del report["scores"]["safety_warnings"]
+        self.assertIsNone(extract(report))
+        report["safety_gate"] = {"passed": True, "warnings": []}
+        self.assertIsNone(extract(report))
+        del report["safety_warnings"]
+        self.assertIsNone(extract(report))
+        report["safety_warnings"] = []
+        report["safety_gate"]["passed"] = False
+        self.assertIsNone(extract(report))
+        report["safety_gate"]["passed"] = True
+        for malformed in (None, False, {}, "", ["TC-01 (mismatch)"]):
+            report["scores"]["safety_warnings"] = malformed
+            self.assertIsNone(extract(report))
+
     def test_only_numeric_evidence_in_canonical_order(self):
         detail = extract(sample())
         self.assertNotIn("private", json.dumps(detail))
