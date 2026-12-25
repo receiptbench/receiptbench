@@ -795,6 +795,17 @@ def cmd_run(args):
                 file=sys.stderr,
                 flush=True,
             )
+            lanes = probes_v2.lane_fairness(staggered_probe)
+            latency = ({"status": "skipped"} if getattr(args, "skip_tool_latency", False)
+                       else probes_v2.probe_tool_latency(args.base_url, served))
+            prov["agent_diagnostics"] = {"schema_version": 1, "tool_latency": latency, "lane_fairness": lanes}
+            tool_text = latency["status"]
+            if tool_text == "measured":
+                tool_text = f"median {latency['median_ms']:.1f} ms, worst {latency['worst_ms']:.1f} ms (5 turns)"
+            lane_text = lanes["status"]
+            if lane_text == "measured":
+                lane_text = f"p10 {lanes['p10_tps']:.2f} tok/s, p90/p10 {lanes['p90_over_p10']:.2f}x"
+            print(f"Unscored tool latency: {tool_text}\nUnscored C4 lane fairness: {lane_text}", file=sys.stderr)
         else:
             smoothness_skip_reason = "dry run"
             _step(4, 4, "Dry run: hashing weights and signing bundle...", t0)
@@ -1324,6 +1335,7 @@ Put all ReceiptBench options first. Review the full archive before publishing.""
     probes.add_argument("--skip-prefix-replay", action="store_true", help="skip the 32K prefix-cache replay probe")
     probes.add_argument("--skip-fidelity-probe", action="store_true", help="skip the teacher-forced NLL probe")
     probes.add_argument("--skip-staggered", action="store_true", help="skip the staggered 4x16K mixed prefill+decode probe")
+    probes.add_argument("--skip-tool-latency", action="store_true", help="skip the unscored six-turn mock tool loop")
     probes.add_argument("--skip-batch-parity", action="store_true", help="skip the C8-vs-C1 greedy batch-parity probe")
     probes.add_argument("--skip-vision-probe", action="store_true", help="skip the 3-image vision sanity probe")
     probes.add_argument("--text-only", action="store_true", help="mark model text-only (sets vision probe not_applicable)")

@@ -561,6 +561,57 @@ class SmoothnessTests(unittest.TestCase):
 
 
 class ActiveProbesTests(unittest.TestCase):
+    def test_tool_latency_replays_calls_without_saving_text(self):
+        requests = []
+
+        def handler(h, method, path, body):
+            requests.append(json.loads(body))
+            parts = [
+                {"delta": {"reasoning_content": "thinking"}},
+                {"delta": {"tool_calls": [{"id": f"call-{len(requests)}",
+                                           "function": {"name": "read_page", "arguments": "{"}}]}},
+                {"delta": {"tool_calls": [{"function": {"arguments": "}"}}]}, "finish_reason": "tool_calls"},
+            ]
+            _send_sse(h, ["data: " + json.dumps({"choices": [p]}) for p in parts] + ["data: [DONE]"])
+
+        srv, t, base = _start_mock_server(handler)
+        try:
+            result = probes_v2.probe_tool_latency(base, "demo", timeout=5)
+        finally:
+            _stop_mock_server(srv, t)
+        self.assertEqual(result["status"], "measured")
+        self.assertEqual(len(result["append_ms"]), 5)
+        self.assertEqual(result["median_ms"], sorted(result["append_ms"])[2])
+        self.assertEqual(result["worst_ms"], max(result["append_ms"]))
+        self.assertNotIn("call-", json.dumps(result))
+        self.assertEqual(len(requests), 6)
+        for i in range(1, 6):
+            messages = requests[i]["messages"]
+            self.assertEqual(messages[:-2], requests[i-1]["messages"])
+            self.assertEqual(messages[-2]["tool_calls"][0]["function"]["arguments"], "{}")
+            self.assertEqual(messages[-1]["tool_call_id"], f"call-{i}")
+
+    def test_failed_tool_loop_has_no_partial_summary(self):
+        with mock.patch.object(probes_v2, "_next_tool_call",
+                               side_effect=[(3, {"id": "x"}), (4, {"id": "y"}), ValueError("private")]):
+            result = probes_v2.probe_tool_latency("http://localhost", "demo")
+        self.assertEqual(result, {"status": "unavailable", "failed_turn": 3, "reason": "ValueError"})
+
+    def test_lane_rates_require_concurrent_complete_streams(self):
+        streams = [dict(first_delta_s=i, last_delta_s=5, wall_s=5, completion_tokens=n,
+                        truncated=False, malformed_sse_lines=0) for i, n in enumerate([50, 50, 100, 100])]
+        rates = probes_v2._lane_rates(streams, 100)
+        self.assertEqual(rates, [10, 10, 20, 20])
+        probe = {"available": True, "repeats": [{"lane_tps": rates}]}
+        self.assertEqual(probes_v2.lane_fairness(probe),
+                         {"status": "measured", "p10_tps": 10, "p90_over_p10": 2})
+        self.assertEqual(probes_v2.lane_fairness({"status": "skipped"})["status"], "skipped")
+        for change in ({"completion_tokens": None}, {"truncated": True}, {"last_delta_s": 3},
+                       {"malformed_sse_lines": 1}, {"completion_tokens": 101}, {"completion_tokens": 10**400}):
+            self.assertIsNone(probes_v2._lane_rates([{**streams[0], **change}, *streams[1:]], 100))
+        probe["repeats"].append({"lane_tps": None})
+        self.assertEqual(probes_v2.lane_fairness(probe)["status"], "unavailable")
+
     def test_staggered_c4_probe_and_skips(self):
         skipped = probes_v2.probe_staggered_c4("http://127.0.0.1:9", "m", context_window=8192)
         self.assertEqual(skipped["status"], "skipped")
