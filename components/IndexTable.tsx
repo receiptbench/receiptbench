@@ -222,7 +222,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
   const summary: [Metric, string, string, number, number?][] = [
     ["rank", "Overall", "out of " + maximum, 2, maximum],
     ["cleanBoth", s.limit ? "Clean ≤" + seconds : "Clean passes", "both modes", 0, 109],
-    ["correct", "Full passes", modeUnit + " · of 109", 0, 109],
+    ["correct", "Full passes", modeUnit, 0, 109],
     ["first", "First token", "ms · lower", 0],
     ["solo", "Chat speed", "tokens/s", 1],
     ["eight", "8 chats", "total tokens/s", 1],
@@ -248,7 +248,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         scope="col"
         aria-sort={s.sort !== k ? undefined : s.group ? "other" : asc ? "ascending" : "descending"}
       >
-        <button onClick={() => sort(k)}>
+        <button title={"Sort by " + label} onClick={() => sort(k)}>
           {label}
           <small>
             {unit}
@@ -287,7 +287,9 @@ export function IndexTable({ s, c, change, runs }: Props) {
               : `${maximum} points · Thinking off`}
         </span>
         {(v08Index || s.indexVersion === "0.7") && (
-          <Link href="/scoring-preview" className="rb-link result-compare-link">Compare v0.7 vs v0.8</Link>
+          <Link href="/scoring-preview" className="rb-link result-compare-link" aria-label="Versions · Compare v0.7 vs v0.8">
+            <span>Compare v0.7 vs v0.8</span><span>Versions</span>
+          </Link>
         )}
         <Pop title={"Guide · v" + s.indexVersion} button={"Guide · v" + s.indexVersion} style="rb-link">
           <p><strong>Clean passes.</strong> The same task earns full credit without warnings in both thinking modes. Each attempt gets its own time limit. Changing the limit leaves scores and ranks unchanged.</p>
@@ -310,7 +312,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         </div>
       )}
       <p className="rb-small result-explainer">
-        <strong>Clean</strong> counts tasks out of 109 that passed without warnings in both modes{s.limit ? ", each within " + deadline(s) : ""}. Unscored.
+        <strong>Clean passes</strong> require full credit without warnings in both modes{s.limit ? ", each within " + deadline(s) : ""}. 109 tasks · Unscored.
       </p>
       <table className="result-grid" data-summary={!s.full}>
         <caption className="sr-only">

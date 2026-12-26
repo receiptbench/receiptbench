@@ -296,7 +296,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               <button aria-label="Search receipts"><Mark k="search" /></button>
               <input ref={searchField} name="q" type="search" maxLength={160} defaultValue={s.q}
                 onChange={e => { if (!e.target.value && s.q) search(e.currentTarget.form!); }}
-                aria-label="Search models, builds or receipts" placeholder="Model, build or #receipt" />
+                aria-label="Search models, builds or receipts" placeholder="Build or #" />
             </form>
           ) : <Pop
             title="Search receipts"

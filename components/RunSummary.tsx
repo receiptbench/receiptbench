@@ -10,7 +10,7 @@ export function Limit({ s, change }: Controls) {
       <Select
         title="Time per task"
         value={String(s.limit)}
-        options={Object.fromEntries(limits.map((n) => [n, n ? n + " s per task" : "No time limit"]))}
+        options={Object.fromEntries(limits.map((n) => [n, n ? n + " s each" : "No limit"]))}
         onChange={(n) => change({ limit: Number(n) })}
       />
       <Pop title="Custom time per task" button="Custom">
