@@ -7,7 +7,7 @@ For Claude Code, Codex, Hermes or any other agent. Agents get no special path: t
 Use `uvx` to download the released CLI from PyPI. Certified runs require Python 3.11 or later.
 
 ```
-uvx --from "receiptbench[hub]==0.4.0" receiptbench versions --json
+uvx --from "receiptbench[hub]==0.4.1" receiptbench versions --json
 ```
 
 Check `cli_version` against the pinned version above. This command reports the benchmark commits without contacting the model server. Use `--version` for the package version alone.
@@ -31,7 +31,7 @@ Never ask for, read or print tokens or keys.
 ## 3. Run and submit
 
 ```
-uvx --from "receiptbench[hub]==0.4.0" receiptbench run --submit \
+uvx --from "receiptbench[hub]==0.4.1" receiptbench run --submit \
   --base-url http://localhost:8000 \
   --model-repo ORG/MODEL \
   --engine vllm --quant FP8 \
@@ -43,7 +43,7 @@ This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachabilit
 Use `--quick` for a 2–3 minute local test before a Certified run. Quick tests are unranked and never uploaded.
 
 ```
-uvx --from "receiptbench[hub]==0.4.0" receiptbench run --quick
+uvx --from "receiptbench[hub]==0.4.1" receiptbench run --quick
 ```
 
 ## 4. Verify the hardware
@@ -63,8 +63,8 @@ Track the pull request number at [Submission status](https://receiptbench.dev/su
 For a saved bundle, the first command checks it without uploading. It may contact Hugging Face to verify a saved login. Only run the second command if checks pass and the person wants to submit.
 
 ```
-uvx --from "receiptbench[hub]==0.4.0" receiptbench submit receiptbench-XXXX.rbz --check
-uvx --from "receiptbench[hub]==0.4.0" receiptbench submit receiptbench-XXXX.rbz
+uvx --from "receiptbench[hub]==0.4.1" receiptbench submit receiptbench-XXXX.rbz --check
+uvx --from "receiptbench[hub]==0.4.1" receiptbench submit receiptbench-XXXX.rbz
 ```
 
 ## Consent

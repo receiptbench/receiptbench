@@ -10,6 +10,23 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "cli-v0-4-1",
+    version: "cli-v0.4.1",
+    date: "2026-12-26",
+    title: "Tool latency and four-lane fairness diagnostics",
+    scopes: ["cli", "site"],
+    items: [
+      {
+        scope: "cli",
+        text: "Full runs now show how long the model takes to request the next tool after each of five mock results. They also report how long each of four requests waits for output, how fast it finishes, and how many streams overlap. These diagnostics do not affect rankings.",
+      },
+      {
+        scope: "site",
+        text: "Install commands, reproduction steps and agent prompts now use CLI 0.4.1 from PyPI.",
+      },
+    ],
+  },
+  {
     id: "cli-v0-4-0",
     version: "cli-v0.4.0",
     date: "2026-12-17",
