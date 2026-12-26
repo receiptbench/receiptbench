@@ -17,7 +17,7 @@ export type Tag = { tone: "best" | "near" | "info"; key?: Key; label: string };
 
 // Keep the client receipt small. A list of full-pass times supports any
 // time limit without sending the rest of every other signed receipt.
-export function peer(r: Run) {
+function readings(r: Run) {
   function times(mode: View["mode"]) {
     const evidence = r.evidence?.[mode];
     return evidence?.centiseconds.filter((_, i) => evidence.points[i] === 2);
@@ -25,13 +25,6 @@ export function peer(r: Run) {
   return {
     id: r.run_id,
     model: modelKey(r),
-    totals: {
-      "0.8": provisionalIndex(r, "0.8")?.total ?? null,
-      "0.7": provisionalIndex(r, "0.7")?.total ?? null,
-      "0.6": provisionalIndex(r, "0.6")?.total ?? null,
-      "0.5": provisionalIndex(r, "0.5")?.total ?? null,
-      "0.4": provisionalIndex(r, "0.4")?.total ?? null,
-    },
     solo: r.metrics.c1_draftable_toks ?? null,
     first: r.metrics.ttft_ms_p50 ?? null,
     eight: r.metrics.c8_agg_toks ?? null,
@@ -42,13 +35,33 @@ export function peer(r: Run) {
     ),
   };
 }
+export function peer(r: Run) {
+  return {
+    ...readings(r),
+    totals: {
+      "0.8": provisionalIndex(r, "0.8")?.total ?? null,
+      "0.7": provisionalIndex(r, "0.7")?.total ?? null,
+      "0.6": provisionalIndex(r, "0.6")?.total ?? null,
+      "0.5": provisionalIndex(r, "0.5")?.total ?? null,
+      "0.4": provisionalIndex(r, "0.4")?.total ?? null,
+    },
+  };
+}
 export type Peer = ReturnType<typeof peer>;
 export function highlights(peers: Peer[], s: View) {
+  return summarize(peers.map(p => ({ ...p, rank: p.totals[s.indexVersion] })), s);
+}
+
+// Only receipt pages need all historical formulas. The board already ranked this rig.
+export function boardHighlights(runs: Run[], s: View, rigScore: (r: Run) => number | null) {
+  return summarize(runs.map(r => ({ ...readings(r), rank: rigScore(r) })), s);
+}
+
+function summarize(peers: (ReturnType<typeof readings> & { rank: number | null })[], s: View) {
   const values = peers.map((p) => {
     const passes = p[s.mode];
     return {
       ...p,
-      rank: p.totals[s.indexVersion],
       hard: p.hard[s.mode === "think" ? 1 : 0],
       correct: passes?.length ?? null,
       met: passes?.filter((t) => !s.limit || t <= Math.round(s.limit * 100)).length ?? null,

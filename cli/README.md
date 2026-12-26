@@ -10,7 +10,7 @@ Certified runs require Python 3.11 or later. Use `receiptbench run --quick` for 
 
 With no flags, `receiptbench run --submit` auto-probes common local OpenAI-compatible ports (`8000`, `8080`, `11434`, `1234`, `30000`) and looks for the served model ID. Without `--revision`, a Certified run uses a matching local snapshot when detected, otherwise Hugging Face HEAD.
 
-Use `receiptbench --version` for the installed package version. Use `receiptbench versions` or `receiptbench versions --json` offline to check the CLI, spec, harness version, archive format and exact benchmark commits. The website’s ReceiptIndex scoring version is selected separately and can change without a new benchmark run.
+Use `receiptbench --version` for the installed package version. Use `receiptbench versions` or `receiptbench versions --json` offline to check the CLI, spec, harness version, archive format and exact benchmark commits. Choose the scoring version separately on the website.
 
 If the server uses an alias or serves several models, pass `--served-model` with the exact ID from `/v1/models`. On multi-model servers, pin `--revision` and check `--context-window` against the intended model.
 
@@ -53,9 +53,7 @@ Optional precision & environmental flags:
 
 ## CLI 0.4.1 (`receiptbench-bundle/2`)
 
-Starting in `0.4.0`, `receiptbench run` writes signed `receiptbench-bundle/2` archives while keeping the pinned `sparklab` and `tool-eval-bench` commits unchanged. `receiptbench validate` and the submission bot continue to accept legacy `receiptbench-bundle/1` archives.
-
-Additional probes and provenance written on Certified runs (skipped cleanly on `--quick` or `--dry-run`, and never crashing a run if a server lacks a capability):
+Certified runs write a signed `receiptbench-bundle/2` archive. The CLI and submission bot also accept existing `bundle/1` archives. Quick and dry runs skip the following probes. Unsupported checks are marked unavailable.
 
 - **Smoothness observer (`probes/smoothness.json`):** passive `127.0.0.1` loopback SSE observer wrapping `sparklab` without modifying requests or signed CSVs. Records `itl_chunk_*`, `tbt_ms_*`, `burst_ratio`, `ttft_p95_ms`/`ttft_p99_ms`, and separates `malformed_sse_lines` from benign `:` keep-alive comments. Opt out with `--no-smoothness-proxy`.
 - **Staggered `4x16K` (`probes/staggered_c4.json`):** 4 salted `~16K`-token streams launched 1 s apart (256 output tokens, 3 repeats). Opt out with `--skip-staggered`; skipped automatically below 17K context.
@@ -82,4 +80,10 @@ Every Certified run also automatically builds `provenance/thermal.json` from the
 
 `run --dry-run` clones the pinned harnesses and captures provenance without calling a model. Dry-run bundles pass integrity checks but never rank.
 
-After uploading, use the Hugging Face PR number to check [submission status](https://receiptbench.dev/submit#status). The bot posts the checklist on the PR and automatically publishes a ranked receipt when every check passes.
+## Read your result
+
+Track the Hugging Face pull request at [Submission status](https://receiptbench.dev/submit#status). After validation, open the bot’s receipt link. Check the model, build and hardware before comparing.
+
+[Clean passes](https://receiptbench.dev/standard#clean-passes) uses existing Tool-Eval results. Each task needs full credit and no warnings with thinking off and on, within the limit in each mode. You can change the deadline without a rerun. The count, tool latency and lane fairness are unscored.
+
+On DGX Spark, [run both benchmarks](https://receiptbench.dev/standard#run-both) separately on the same setup. A ReceiptBench archive is only for ReceiptBench.

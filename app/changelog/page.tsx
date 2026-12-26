@@ -10,6 +10,23 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "leaderboard-clean-passes",
+    version: "Site",
+    date: "2026-12-26",
+    title: "Compare builds by clean passes",
+    scopes: ["site"],
+    items: [
+      {
+        scope: "site",
+        text: "Filter by model, then sort by tasks that passed without warnings in both thinking modes within your time limit. Expand a build to see what missed. Scores and rig ranks stay the same.",
+      },
+      {
+        scope: "site",
+        text: "Spark receipts link to the corresponding SparkModelBench hardware tier and, when known, model family. Each board keeps its own score.",
+      },
+    ],
+  },
+  {
     id: "cli-v0-4-1",
     version: "cli-v0.4.1",
     date: "2026-12-26",

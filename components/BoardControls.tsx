@@ -12,7 +12,7 @@ import {
   type View,
 } from "@/lib/board";
 import { independentChecks } from "@/lib/levels";
-import { CURRENT_INDEX, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion, isTaskIndex, isV08Index, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, type IndexVersion } from "@/lib/receipt-index";
+import { CURRENT_INDEX, INDEX_VERSIONS, indexMax, indexParts, indexPending, isIndexVersion, isTaskIndex, isV08Index, V08_BASELINE, type IndexVersion } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 
 const paths = {
@@ -368,10 +368,14 @@ export function Timing({ s, change }: Controls) {
     </div>
   );
 }
-function Mode({ s, change }: Controls) {
+export function Mode({ s, change, title = "Thinking request and token cap" }: {
+  s: View;
+  change: (v: Pick<View, "mode">) => void;
+  title?: string;
+}) {
   return (
     <Select
-      title="Thinking request and token cap"
+      title={title}
       options={{ no_think: modeName({ ...s, mode: "no_think" }), think: modeName({ ...s, mode: "think" }) }}
       value={s.mode}
       onChange={(mode) => change({ mode: mode as View["mode"] })}
@@ -434,9 +438,8 @@ export function Workload({ s, change }: Controls) {
                   : s.m === "index" ? (
                     isV08Index(s.indexVersion) ? (
                       <>
-                        <strong>70 quality &amp; safety, 12 smoothness, 10 speed, 8 long context.</strong>{" "}
-                        {V08_BUNDLE1_MAX} of 100 points are measured today ({V08_PENDING_LONG_CONTEXT} long-prompt 32K points stay out until every run records cache parity;{" "}
-                        {V08_PENDING_BUNDLE2} await CLI 0.4.0).
+                        <strong>Quality, smoothness, speed and long context.</strong>{" "}
+                        {V08_BASELINE}
                       </>
                     ) : (
                       <>
@@ -479,7 +482,7 @@ export function Workload({ s, change }: Controls) {
             {kind === "custom" ? (
               <label className="rb-row rb-small">
                 Task details
-                <Mode {...{ s, change }} />
+                <Mode title="Task details" {...{ s, change }} />
               </label>
             ) : <Mode {...{ s, change }} />}
           </div>

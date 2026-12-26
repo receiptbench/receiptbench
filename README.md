@@ -8,7 +8,7 @@
 <h1 align="center">ReceiptBench</h1>
 
 <p align="center"><b>Comparable numbers. Actual receipts.</b><br>
-An open benchmark standard for local AI: pinned harnesses, signed bundles and raw data you can check.</p>
+Compare local AI builds using the same tasks, signed results and raw timings.</p>
 
 <p align="center">
   <a href="https://receiptbench.dev">Website</a> &middot;
@@ -23,18 +23,17 @@ An open benchmark standard for local AI: pinned harnesses, signed bundles and ra
   <a href="https://huggingface.co/datasets/receiptbench/results"><img src="https://img.shields.io/badge/results-CC--BY--4.0-lightgrey" alt="Results license: CC-BY-4.0"></a>
 </p>
 
-![The ReceiptBench leaderboard at receiptbench.dev in the light theme, with the hero "Comparable numbers. Actual receipts.", the pinned harness commits, the top 3 podium and the results table](docs/img/receiptbench-home.png)
+## Read a result
 
-## Why ReceiptBench
+1. [Choose hardware and a model family](https://receiptbench.dev/). Search by build, contributor or receipt number. Rig rank includes all scored runs on that hardware, even when filtered.
+2. [Sort by Clean](https://receiptbench.dev/?m=index&order=cleanBoth&limit=10). Each of 109 tasks must pass without warnings in both thinking modes within the time limit per attempt. **Full passes** counts correct tasks at any speed in the mode you choose under **View options**. A dash means unavailable.
+3. Expand a build for the score calculation, missed tasks by reason, **Copy setup** and **Run locally**. Open the score for evidence. Pick up to three runs to compare or export JSON.
 
-Most local AI benchmark numbers are vibes: the harness version, the settings and the raw output are missing, so nobody can check them or compare them.
+On DGX Spark, use [SparkModelBench](https://enntity.github.io/sparkmodelbench/) to compare engines for a model and Spark count. Use ReceiptBench to see which tasks each build finishes on time. [Run both](https://receiptbench.dev/standard#run-both) on the same setup and share the two result links separately.
 
-ReceiptBench fixes the things that make a number comparable:
+## What a receipt contains
 
-- **Pinned harnesses.** [sparklab](https://github.com/harshilmathur/sparklab) and [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) run unmodified at fixed commits (`b0b2f3c` and `6ba05b8`).
-- **Signed bundles & tamper-proof gates.** Each run is written on your machine as one `.rbz` archive signed with your ed25519 key. Submitter tokens are PR-only (even maintainers get HTTP 403 on direct `main` commits), only the hash-pinned `Check submissions` bot writes `runs.jsonl`, signing keys pin on first use (`keys.json`), and every promotion/hide/delete logs a public reason to `audit.jsonl`.
-- **Raw data.** The bundle carries the raw harness CSVs and tool-eval JSON, so anyone can recompute the metrics and run `receiptbench validate` locally.
-- **Rig provenance.** GPU (34 named classes across RTX, Apple Silicon, AMD/ROCm, DGX Spark, workstation + `custom`), driver, clocks, CPU, OS, engine (`vllm`, `sglang`, `llamacpp`, `exllama`, `tensorfold`, `ollama`, `mlx`, `other`), quant, redacted flags, and model file hashes are recorded with the run.
+The CLI runs pinned versions of [SparkLab](https://github.com/harshilmathur/sparklab) and [Tool-Eval](https://github.com/SeraphimSerapis/tool-eval-bench). Each signed `.rbz` contains raw results and the reported setup. You can recompute the metrics with `receiptbench validate` or repeat a run independently.
 
 ## Quickstart
 
@@ -95,32 +94,20 @@ The bot recomputes Tool-Eval scores from the submitter's Hard Mode reports for b
 
 ## How ReceiptIndex ranks runs
 
-The [leaderboard](https://receiptbench.dev/) defaults to **ReceiptIndex v0.8** out of **100 points** (7-day open feedback window through December 24, 2026). Existing signed receipts need no CLI update or rerun. Every earlier formula (`v0.7`, `v0.6`, `v0.5`, `v0.4`) stays frozen in **View options** and permanent links such as `?indexVersion=0.7`.
+**ReceiptIndex v0.8 scales 83 measured points to 100.** Five or more warnings in either mode cap the score at 75. Clean passes, time limits, routing labels and agent diagnostics never change that score.
 
-| Pillar | Full v0.8 | Live today | What earns credit |
+| Component | Shared | Full | What counts |
 | --- | ---: | ---: | --- |
-| Quality & safety | 70 | 70 | 35 pts thinking off + 35 pts thinking on (1.0 core, 1.5 hard, fixed denominator 129). Deducts 0.50 per warning per mode (cap -15) and 1.50 per ungraded task (cap -15). Five or more warnings in either mode cap the total at 75. |
-| Smoothness & tail | 12 | 3 | TTFT p50 (2) and repeat spread (1) are live. TTFT p95 C4/C8 (2), ITL chunk p99 C1 (2), ITL chunk p95 C8 (2), and staggered 4x16K max pause (3) are implemented in CLI 0.4.1 (`bundle/2`). |
-| Speed | 10 | 10 | 2 pts thinking-off task speed (full credit through 2 s, half at 17 s, full passes only), plus 2 pts each for C1 draftable, C1 adversarial, C4, and C8 on fixed logarithmic curves multiplied by raw accuracy (goodput). |
-| Long context | 8 | 0 | Cold 32K prefill (3) and warm 32K replay (3, requiring >=80% cache reuse and parity) stay held out of the shared board until the `bundle/2` cutover gate. Verified context (2) is implemented in CLI 0.4.1 (`bundle/2`). |
+| Quality and safety | 70 | 70 | 35 per mode. Hard tasks count 1.5×. Warnings and ungraded tasks lose points. |
+| Smoothness | 3 | 12 | First-token wait and repeat consistency. The preview adds slow starts and pauses. |
+| Speed | 10 | 10 | Time on correct tasks and throughput adjusted for accuracy. |
+| Long context | 0 | 8 | The preview adds 32K prefill, replay and verified context length. |
 
-**Measured-only scoring (no imputation).** On current `bundle/1` receipts, **83 of 100 points** are measured on every published run and scaled to 100. Missing fields are excluded from the denominator rather than scored as zero or imputed. The 6 long-prompt 32K points are shown separately on [Scoring comparison](https://receiptbench.dev/scoring-preview) for the CLI 0.3.0+ runs that recorded them, so older runs cannot skip a slow probe to raise their score.
+The shared board uses the same baseline for both bundle formats. Missing required evidence leaves a run unranked. The [full score](https://receiptbench.dev/scoring-preview) needs at least five complete bundle/2 receipts from three independent submitters, both Exact and Approximate runs, and no open scoring objections.
 
-**Routing divisions (zero bonus points).** Receipts display a read-only label (`Exact (Unpruned)`, `Approximate / Pruned`, or `Undisclosed / Legacy`). Zero `bundle/1` runs claim `Exact` yet because it requires structured `bundle/2` disclosure, local weight hashes, and the C8-vs-C1 greedy batch-parity probe.
+**View options** keeps earlier formulas available. Compare results within a version and hardware class. A new sort or scoring view requires no rerun.
 
-**`receiptbench-bundle/2` (CLI 0.4.1).** The `bundle/2` format is live in CLI `0.4.1` on PyPI alongside backend validation, site schema support, and the Quickstart commands above. It adds a passive SSE smoothness observer, staggered 4x16K mixed prefill+decode probe, 32K replay cache-reuse and greedy parity checks, C8-vs-C1 greedy batch parity, 3-image CC0 vision sanity checks, context-boundary verification, allowlisted `disclosure.json` (with local served weight hashes), all-rank GPU provenance, and explicit error-component counts. All existing `bundle/1` receipts stay valid, and the default shared board remains on the `83/100` baseline until the cutover gate (at least 3 independent submitters and 5 valid `bundle/2` runs spanning Exact and Approximate, with 0 open RFC objections).
-
-Open [Scoring comparison](https://receiptbench.dev/scoring-preview) to compare `v0.7` and `v0.8` side by side, or read the [v0.8 specification](docs/receiptindex-v08-spec.md), the [bundle/2 schema and ingest spec](docs/bundle-v2-schema.md), the [7-day RFC and nine-run comparison](docs/receiptindex-v08-rfc-2026-12-17.md), and the [earlier v0.6 to v0.7 comparison (December 15, 2026)](docs/receiptindex-v07-preview-2026-12-15.md).
-
-The leaderboard starts in overall rank order. Summary shows ReceiptIndex, correct tasks out of 109 and single-chat tokens per second. Choose All metrics for nine measurements side by side. Filters previews the matching runs. Clear filters keeps the selected hardware. View options controls grouping and the scoring version. Versions 0.8, 0.7, 0.6, 0.5 and 0.4 preserve hardware ranks across filters. Open a recipe for its breakdown and same-model place, or a score for full evidence. Mixed hardware views have no Index rank.
-
-Expand a recipe and choose **Copy setup** to copy the reported configuration. **Run locally** opens the receipt's Setup section with the original model, revision, engine and quantization. Start a compatible server first. A **Partial setup** label means the contributor supplied no startup guide. Choose a quick local check or the full benchmark, review the settings, then copy the command or agent prompt. Both stay local. Publishing is a separate action.
-
-The same core evidence checks apply across v0.8, v0.7, v0.6, v0.5 and v0.4. A score requires valid task results and times, all six sets of repeat measurements and matching medians for the four throughput rates and first-token wait. Certification, the signed bundle and the upstream Tool-Eval grade are unchanged.
-
-**Earlier scores.** Choose **View options → Scoring version → v0.7 → Apply view** to see the frozen [v0.7 score](https://receiptbench.dev/standard#ranking-v07) (90 accuracy + 10 task speed out of 100, thinking off only). [v0.6](https://receiptbench.dev/standard#ranking-v06), [v0.5](https://receiptbench.dev/standard#ranking-v05) and [v0.4](https://receiptbench.dev/standard#ranking-v04) each keep their original 90-point scale. New links specify the formula with `indexVersion`. Saved v2 Index links without that field use v0.4.
-
-See the [v0.8 formula and limitations](https://receiptbench.dev/standard#ranking), [scoring code](lib/receipt-index.ts) and [harness credits](https://receiptbench.dev/standard#attribution). Existing links to the [v0.3 presets](https://receiptbench.dev/standard#ranking-v03) retain their original 100-point scoring. Compare scores within the same version and preset.
+[Scoring guide](https://receiptbench.dev/standard#ranking) · [Formulas](docs/receiptindex-v08-spec.md) · [Archive schema](docs/bundle-v2-schema.md) · [Harness credits](https://receiptbench.dev/standard#attribution) · [Comparison research](docs/leaderboard-comparison.md)
 
 ## How a submission is checked
 
@@ -174,6 +161,8 @@ node tests/e2e-hostile.mjs           # hostile dataset end-to-end check
 pip install "./cli[hub]"
 cd cli && python3 -m unittest discover -s tests
 ```
+
+GitHub-hosted CI also checks the desktop and mobile leaderboard in Chrome using synthetic receipts. See [Maintaining ReceiptBench](docs/maintaining.md#leaderboard-checks).
 
 ## Contributing
 

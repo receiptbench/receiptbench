@@ -1,5 +1,5 @@
 import { SITE } from "./site.ts";
-import { engineLabel, hardwareLabel } from "./hardware.ts";
+import { engineFullLabel, hardwareLabel } from "./hardware.ts";
 import { FIDELITY_META, resolveFidelity } from "./fidelity.ts";
 import { modelName, num, shortSha } from "./format.ts";
 import { LEVELS } from "./levels.ts";
@@ -26,7 +26,7 @@ export function formatV08Pending(score: {
 }) {
   return [
     score.pendingLongContext > 0 ? `${score.pendingLongContext} long-prompt 32K held out` : "",
-    score.pendingBundle2 > 0 ? `${score.pendingBundle2} pending CLI 0.4.0` : "",
+    score.pendingBundle2 > 0 ? `${score.pendingBundle2} bundle/2 points pending` : "",
     score.pendingThink > 0 ? `${score.pendingThink} thinking-on unmeasured` : "",
   ].filter(Boolean);
 }
@@ -53,7 +53,7 @@ function indexLine(run: Run, version: IndexVersion) {
 export function postText(run: Run, version: IndexVersion = CURRENT_INDEX) {
   const m = run.metrics;
   const line = [
-    `${modelName(run)} (${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)}`,
+    `${modelName(run)} (${engineFullLabel(run.software.engine, run.software.engine_version)} ${run.quant}) on ${hardwareLabel(run.hardware.hardware_class, run.hardware.gpus)}`,
     indexLine(run, version),
     `C1 ${v(m.c1_draftable_toks, 0, " tok/s")}`,
     `Estimated C4 ${v(m.c4_agg_toks, 0, " tok/s")}`,
@@ -70,7 +70,7 @@ export function markdownReceipt(run: Run, version: IndexVersion = CURRENT_INDEX)
   const m = run.metrics;
   const index = indexLine(run, version);
   const hw = markdownCell(hardwareLabel(run.hardware.hardware_class, run.hardware.gpus));
-  const eng = markdownCell(`${engineLabel(run.software.engine, run.software.engine_version)} ${run.quant}`);
+  const eng = markdownCell(`${engineFullLabel(run.software.engine, run.software.engine_version)} ${run.quant}`);
   const fid = resolveFidelity(run);
   const fidText = FIDELITY_META[fid.tier].label;
   const extraBits = [

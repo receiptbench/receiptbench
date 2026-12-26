@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  buildLabel,
+  cleanPasses,
   compareHref,
   corpusName,
   deadline,
@@ -29,14 +31,13 @@ import {
   publicReceiptPath,
   type View,
 } from "@/lib/board";
-import { engineFullLabel, hardwareKey } from "@/lib/hardware";
+import { hardwareKey } from "@/lib/hardware";
 import { day } from "@/lib/format";
-import { markdownCell } from "@/lib/share";
+import { formatV08Pending, markdownCell } from "@/lib/share";
 import { resolveFidelity } from "@/lib/fidelity";
 import { LEVELS } from "@/lib/levels";
 import { resolveDivision } from "@/lib/divisions";
-import { indexMax, indexParts, indexPending, isV08Index, isV08Score, partScore, provisionalIndex, type V08Score, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT } from "@/lib/receipt-index";
-import { formatV08Pending } from "@/lib/share";
+import { indexMax, indexParts, indexPending, isV08Index, isV08Score, partScore, provisionalIndex, type V08Score, V08_BASELINE } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { compareReadings, sharedPasses, type Direction, type Reading } from "@/lib/comparison";
@@ -68,7 +69,7 @@ const fields: [string, (r: Run) => string | null | undefined][] = [
       return tier + (inferred ? " (inferred)" : "");
     },
   ],
-  ["Engine", (r) => engineFullLabel(r.software.engine, r.software.engine_version)],
+  ["Engine", buildLabel],
   ["Context", (r) => r.context_window?.toLocaleString("en-US")],
   ["Speculative decoding", (r) => r.software.spec_decoding],
   ["Stack digest", (r) => r.software.stack_hash],
@@ -255,6 +256,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const recipe = (r: Run) => {
     const similar = rs.filter(other => other !== r && name(other) === name(r) && other.quant === r.quant);
     if (!similar.length) return r.quant;
+    if (similar.every(other => buildLabel(other) !== buildLabel(r))) return buildLabel(r);
     const revision = r.model_revision.slice(0, 8);
     return r.quant + " · " + (similar.some(other => other.model_revision.startsWith(revision)) ? ref(r) : "rev " + revision);
   };
@@ -309,11 +311,9 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
       : v08Modes.has("dual") ? "Both thinking modes" : "Thinking off only";
   const v08Maxes = v08Scores.map(sc => sc.measuredMax);
   const v08SharedMax = v08Maxes.length > 0 && v08Maxes.every(m => m === v08Maxes[0]) ? v08Maxes[0] : null;
-  const v08PendingList = v08SharedMax != null
-    ? formatV08Pending(v08Scores[0])
-    : [`${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out`, `${V08_PENDING_BUNDLE2} pending CLI 0.4.0`];
+  const v08PendingList = v08SharedMax == null ? [] : formatV08Pending(v08Scores[0]);
   const v08MeasuredLabel = v08Scores.length === 0
-    ? `${V08_BUNDLE1_MAX}/100 baseline (${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out, ${V08_PENDING_BUNDLE2} pending CLI 0.4.0)`
+    ? V08_BASELINE
     : v08SharedMax != null
       ? `${v08SharedMax}/100 measured${v08PendingList.length ? ` (${v08PendingList.join(", ")})` : ""}`
       : "Measured denominators differ across runs";
@@ -367,7 +367,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                 indexes.map((index) => partScore(index, key)),
                 "higher",
                 cap > 0 ? " / " + cap : "",
-                cap === 0 ? `${max} pts pending (CLI 0.4.0 / parity)` : cap < max ? `${max - cap} of ${max} pts pending` : undefined,
+                cap === 0 ? `${max} pts held out of the shared score` : cap < max ? `${max - cap} of ${max} pts pending` : undefined,
               );
             }
             return numberRow(
@@ -419,6 +419,14 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
   const leader = summary.leaders.length === 1 ? rs[summary.leaders[0]] : null;
   const overview = [
     primary,
+    ...(s.m === "index" ? [
+      numberRow(
+        s.limit ? "Clean within " + deadline(s) : "Clean passes",
+        rs.map(r => cleanPasses(r, s.limit)?.passed ?? null),
+        "higher", " / 109",
+        "Full credit without warnings in both thinking modes" + (s.limit ? ", each within the limit." : ".") + " Unscored.",
+      ),
+    ] : []),
     ...(s.m !== "timed" || s.limit ? [correct(false)] : []),
     ...(s.m === "index" ? [
       numberRow("Chat speed", rs.map(r => r.metrics.c1_draftable_toks ?? null), "higher", " tok/s", "One draftable stream"),
@@ -782,7 +790,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                   </strong>
                   <small>
                     {r
-                      ? [r.quant, rig(r), "@" + r.submitter, ref(r)].join(" · ")
+                      ? [buildLabel(r), r.quant, rig(r), "@" + r.submitter, ref(r)].join(" · ")
                       : i === 2
                         ? "Optional"
                         : "Search by model or setup"}

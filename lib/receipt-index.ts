@@ -46,6 +46,7 @@ export const V08_SAFETY_CAP = 75;
 export const V08_WARNING_CAP_THRESHOLD = 5;
 export const V08_CUTOVER_MIN_SUBMITTERS = 3;
 export const V08_CUTOVER_MIN_RUNS = 5;
+export const V08_BASELINE = `The board scales ${V08_BUNDLE1_MAX} points to 100. Another ${V08_PENDING_BUNDLE2} for latency and context and ${V08_PENDING_LONG_CONTEXT} for long prompts are in preview.`;
 const V08_DENOM = 69 * 1 + 40 * 1.5; // 129 fixed weighted task denominator
 
 export function isV08Index(version: IndexVersion): version is "0.8" {
@@ -68,8 +69,7 @@ export function indexParts(version: IndexVersion) {
 export const indexMax = (version: IndexVersion) => indexParts(version).reduce<number>((sum, part) => sum + part.max, 0);
 /**
  * Unmeasured baseline points on bundle/1 receipts.
- * For v0.8, 17 = 11 new CLI 0.4.0 (bundle/2) points + 6 long-prompt 32K points held out
- * of the shared board until every run records cache-reuse parity.
+ * For v0.8, the shared board holds back 11 bundle/2 and 6 long-prompt points.
  */
 export const indexPending = (version: IndexVersion) =>
   version === "0.8" ? V08_PENDING_BUNDLE2 + V08_PENDING_LONG_CONTEXT : version === "0.7" ? 0 : 10;
@@ -154,7 +154,7 @@ export function maxDeviationPct(grid?: LoadGrid) {
   return worst;
 }
 
-/** Optional bundle/2 telemetry populated once CLI 0.4.0 ships. */
+/** Optional telemetry from bundle/2 runs. */
 export type V08Telemetry = {
   ttftP95Ms?: number | null;
   itlC1P99Ms?: number | null;
@@ -244,7 +244,7 @@ export type V08Score = {
   measuredMax: number;
   /** Total unmeasured points out of 100 (100 - measuredMax). */
   pending: number;
-  /** Unmeasured points waiting on CLI 0.4.0 (bundle/2): 9 tail smoothness + 2 verified context. */
+  /** Bundle/2 points outside the baseline: 9 tail smoothness + 2 verified context. */
   pendingBundle2: number;
   /** Unmeasured or held-out 32K cold prefill / warm replay points (up to 6). */
   pendingLongContext: number;

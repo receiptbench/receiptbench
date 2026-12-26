@@ -38,7 +38,7 @@ uvx --from "receiptbench[hub]==0.4.1" receiptbench run --submit \
   --cooling "describe your cooling"
 ```
 
-This runs a fast preflight check (Hugging Face sign-in, `/v1/models` reachability, and a short streaming `/v1/chat/completions` check), fetches both harnesses at their pinned commits, runs Certified `sparklab` (3 repeats × C1/C4/C8, 10s warmup + 45s measurement window, ~16 min) + `tool-eval-bench` Hard Mode (~5–10 min), plus automatic Fidelity Tier classification, an optional non-blocking teacher-forced NLL probe (when `/v1/completions` prompt logprobs are supported), and a ~15s 32K prefix-cache replay TTFT probe (when context >= 34K), captures provenance, writes one signed bundle, prints a Markdown receipt summary and asks for approval before uploading.
+The CLI checks sign-in, model access and streaming, then runs the pinned benchmarks. SparkLab tests one, four and eight requests with three repeats. Tool-Eval runs Hard Mode with thinking off and on. A full run also records optional diagnostics. It saves one signed archive and asks for approval before upload.
 
 Use `--quick` for a 2–3 minute local test before a Certified run. Quick tests are unranked and never uploaded.
 
@@ -48,7 +48,7 @@ uvx --from "receiptbench[hub]==0.4.1" receiptbench run --quick
 
 ## 4. Verify the hardware
 
-The CLI detects the hardware class automatically (including multi-GPU RTX 3090/4090/5090, Apple Silicon, AMD Strix Halo / 7900 XTX / MI300X, DGX Spark, workstation GPUs, and `custom` fallback). Pass `--hardware-class` only if you want to override detection.
+Check the detected GPU class, count and cooling. Use `--hardware-class` only to correct detection.
 
 ## 5. Submit
 
@@ -66,6 +66,12 @@ For a saved bundle, the first command checks it without uploading. It may contac
 uvx --from "receiptbench[hub]==0.4.1" receiptbench submit receiptbench-XXXX.rbz --check
 uvx --from "receiptbench[hub]==0.4.1" receiptbench submit receiptbench-XXXX.rbz
 ```
+
+## 6. Read the result
+
+Find the [receipt](https://receiptbench.dev/) by its number. Check the engine build, hardware and model revision. **Clean** counts tasks that earned full credit without a warning in either mode and finished within the limit in both. The time limit, tool latency and lane fairness leave the score unchanged.
+
+On DGX Spark, the expanded row links to SparkModelBench for [engine comparisons](https://receiptbench.dev/standard#run-both). Each project requires a separate run and submission.
 
 ## Consent
 

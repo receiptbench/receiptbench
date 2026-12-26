@@ -18,7 +18,7 @@ import s from "./preview.module.css";
 export const metadata = {
   title: "Scoring comparison · ReceiptIndex v0.8",
   description:
-    "Compare ReceiptIndex v0.7 and v0.8 scores for every published run. See how dual-mode quality, safety warnings, smoothness, speed, and divisions change the ranking.",
+    "Compare ReceiptIndex v0.7 and v0.8 scores for published runs. Review both thinking modes, warning deductions and latency previews.",
   alternates: { canonical: "/scoring-preview" },
 };
 
@@ -208,13 +208,12 @@ function ExtendedTable({ rows }: { rows: ExtendedRow[] }) {
       <div className={s.extHead}>
         <div>
           <h2 id="slice-32k" className={s.group}>
-            Separate slice: CLI 0.3.0+ runs with 32K measured{" "}
+            32K prompt preview{" "}
             <small>{sharedMax != null ? `· ${sharedMax}/100 measured` : "· measured denominators vary"}</small>
           </h2>
           <p className="rb-small">
-            Only these {rows.length} runs recorded cold 32K prefill (3 pts) and warm 32K replay (3 pts).
-            They are compared strictly against each other here so older CLI 0.2.x runs cannot skip 32K for a higher score.
-            Warm replay joins the main board only after CLI 0.4.0 adds cache-reuse (&gt;=80%) and greedy output parity checks.
+            These {rows.length} runs recorded both cold prefill and warm replay.
+            This preview adds up to 3 points each. The shared score excludes both.
           </p>
         </div>
       </div>
@@ -274,12 +273,13 @@ function Bundle2Table({ rows }: { rows: Bundle2Row[] }) {
       <div className={s.extHead}>
         <div>
           <h2 id="slice-bundle2" className={s.group}>
-            Separate slice: CLI 0.4.0 bundle/2 full preview{" "}
+            Bundle/2 preview{" "}
             <small>{sharedMax != null ? `· ${sharedMax}/100 measured` : "· measured denominators vary"}</small>
           </h2>
           <p className="rb-small">
-            These {rows.length} {rows.length === 1 ? "run includes" : "runs include"} verified bundle/2 telemetry (tail smoothness, staggered 4x16K, parity-checked 32K replay, and verified context).
-            They remain scored on the shared {V08_BUNDLE1_MAX}-point baseline above until the full 100-point cutover gate passes.
+            Previewing {rows.length} {rows.length === 1 ? "run" : "runs"} with additional timing and context measurements.
+            Warm replay credit requires at least 80% cache reuse and matching output.
+            The leaderboard uses the shared {V08_BUNDLE1_MAX}-point baseline.
           </p>
         </div>
       </div>
@@ -342,7 +342,7 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
       <div className="rb-row spread">
         <div>
           <p className={s.kicker}>ReceiptIndex · Scoring comparison</p>
-          <h1>Why v0.8? (v0.7 vs v0.8)</h1>
+          <h1>How v0.8 changes the rankings</h1>
         </div>
         <div className="rb-row">
           <Link href="/standard#ranking" className="rb-btn">
@@ -356,9 +356,8 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
 
       <div className={s.why}>
         <p className={s.lead}>
-          <strong>Speed averages alone hide freezes, safety warnings, and hidden expert pruning.</strong>
-          {" "}v0.8 splits 100 points across quality, smoothness, speed, and long context, and scores both thinking modes.
-          {" "}v0.7 stays saved under View options and <code className="whitespace-nowrap font-mono text-xs">?indexVersion=0.7</code>.
+          v0.7 scores accuracy and task speed with thinking off. v0.8 scores both modes and adds penalties for warnings
+          and ungraded tasks. Switch versions in View options.
         </p>
         <div className={s.pillars} aria-label="ReceiptIndex v0.8 point split">
           {V08_PARTS.map(p => (
@@ -368,35 +367,34 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
           ))}
         </div>
         <ul className={s.bullets}>
-          <li><strong>Both thinking modes count:</strong> 35 points thinking off + 35 points thinking on. Hard tasks count 1.5x (fixed denominator 129, from 69 + 40 x 1.5).</li>
-          <li><strong>Warnings and crashes cost points:</strong> -0.50 per warning per mode, -1.50 per ungraded task, and a 75-point cap at 5+ warnings in either mode.</li>
-          <li><strong>Divisions stay separate:</strong> Exact, Approximate, and Undisclosed pills add zero bonus points.</li>
-          <li><strong>7-day open feedback window (through December 24, 2026):</strong> v0.8 is now the default, and weights are open for community review before CLI 0.4.0 locks bundle/2 (the CLI 0.4.0 receipt format).</li>
+          <li>Each mode earns up to 35 quality points. Hard tasks carry 1.5× weight.</li>
+          <li>Each warning costs 0.5 points and each ungraded task costs 1.5. Five warnings in either mode cap the score at 75.</li>
+          <li>Routing labels and <Link className="rb-link" href="/standard#clean-passes">Clean passes</Link> have no score weight.</li>
         </ul>
       </div>
 
       <div className={s.measured} role="note" aria-label="Measured points today">
         <div>
           <b>{`${V08_BUNDLE1_MAX} / 100`}</b>
-          <span>Measured on all published runs today (70 quality + 3 smoothness + 10 speed).</span>
+          <span>Shared score · 70 quality, 3 smoothness and 10 speed.</span>
         </div>
         <div>
           <b>{`${V08_PENDING_LONG_CONTEXT} / 100`}</b>
-          <span>32K cold prefill + warm replay. Held out of the main table until all runs record cache parity.</span>
+          <span>Preview only · 32K cold prefill and warm replay.</span>
         </div>
         <div>
           <b>{`${V08_PENDING_BUNDLE2} / 100`}</b>
-          <span>Unlocked by CLI 0.4.0 (bundle/2: 9 tail-latency smoothness + 2 verified context). Excluded on bundle/1, never scored as zero.</span>
+          <span>Preview only · 9 for streaming delays and 2 for verified context.</span>
         </div>
       </div>
 
       <p className="rb-small">
-        <strong>Full 100-point cutover gate ({cutover.ready ? "ready" : "not met yet"}):</strong>{" "}
+        <strong>Full score data requirements · {cutover.ready ? "met" : "pending"}</strong>{" "}
         {cutover.bundle2Runs} / {cutover.minRuns} full bundle/2 runs ·{" "}
         {cutover.independentSubmitters} / {cutover.minSubmitters} independent submitters ·{" "}
-        Exact: {cutover.hasExact ? "yes" : "needed"} ·{" "}
-        Approximate: {cutover.hasApproximate ? "yes" : "needed"} ·{" "}
-        {cutover.openRfcObjections} open RFC {cutover.openRfcObjections === 1 ? "objection" : "objections"}.{" "}
+        Exact {cutover.hasExact ? "included" : "needed"} ·{" "}
+        Approximate {cutover.hasApproximate ? "included" : "needed"} ·{" "}
+        Maintainers must also check for unresolved scoring objections.{" "}
         <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Bundle/2 schema</a>
       </p>
 

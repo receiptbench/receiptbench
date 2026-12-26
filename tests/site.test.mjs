@@ -3,14 +3,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { board, defaults, display, label, matchesSearch, methodHref, modelFamily, modelLabel, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, totals, value } from "../lib/board.ts";
-import { highlights, peer } from "../lib/highlights.ts";
+import { board, buildLabel, cleanPasses, defaults, display, label, matchesSearch, methodHref, modelFamily, modelLabel, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, sparkModelBench, totals, value } from "../lib/board.ts";
+import { boardHighlights, highlights, peer } from "../lib/highlights.ts";
 import { scoringPreview, scoringPreviewV07 } from "../lib/scoring-preview.ts";
 import { inferDivision, resolveDivision } from "../lib/divisions.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
 import { formatV08Pending, markdownCell, markdownReceipt, postText } from "../lib/share.ts";
 import { median, reference, range } from "../lib/stats.ts";
-import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
+import { compareHref, livePins, receiptCompareHref, ref, viewHref } from "../lib/board.ts";
+import { EXAMPLE_RUNS } from "../lib/examples.ts";
 import {
   canActivateFullV08, contextCredit, CURRENT_INDEX, extractBundle2Telemetry, hypCredit, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts,
   indexPending, isBundle2Run, isIndexVersion, logDimCredit, maxDeviationPct, provisionalIndex, scoredParts, scoreV8,
@@ -1298,7 +1299,8 @@ test("versioned receipts, exports, comparison and return links preserve both the
       assert.equal(/pending/i.test(text), !complete);
       if (indexVersion === "0.8") {
         assert.ok(text.includes("measured"));
-        assert.ok(text.includes("CLI 0.4.0"));
+        assert.ok(text.includes("bundle/2 points pending"));
+        assert.doesNotMatch(text, /pending CLI|await CLI/);
       }
       assert.ok(text.includes("/run/test-1?indexVersion=" + indexVersion));
     }
@@ -1501,13 +1503,121 @@ test("Overview sort links round trip, order waits low first and keep absent repl
   b.metrics.replay_32k_ttft_ms = 120;
   delete c.metrics.replay_32k_ttft_ms;
   const runs = [c,b,a];
-  for (const sort of ["replay","first","met","correct","hard","solo","eight"]) {
+  for (const sort of ["replay","first","met","cleanBoth","correct","hard","solo","eight"]) {
     const state = {...defaults, sort};
     assert.deepEqual(parseView(new URLSearchParams(query(state)),runs), state);
   }
   assert.deepEqual(board(runs,{...defaults, sort:"replay"}).rows,[a,b,c]);
   assert.deepEqual(board(runs,{...defaults, sort:"replay",reverse:true}).rows,[b,a,c]);
   assert.equal(parseView(new URLSearchParams("m=timed&order=hard"),runs).sort,"rank");
+});
+
+test("Clean passes pair identical task IDs, deduplicate warnings and apply the deadline per mode", () => {
+  const run = indexRun(1, 10);
+  const { no_think: off, think: on } = run.evidence;
+  // Both take exactly 10 s on every other task. IDs in warnings are one-based.
+  off.warnings = [1, 2, 109];
+  on.warnings = [1, 3, 109];
+  off.centiseconds[3] = 1001;
+  on.centiseconds[4] = 1001;
+  on.centiseconds[0] = 1001; // A warned full pass is counted once, before lateness.
+  const before = structuredClone(run);
+  assert.deepEqual(cleanPasses(run, 10), { passed: 103, incomplete: 0, warned: 4, late: 2, ungraded: 0 });
+  assert.equal(cleanPasses(run, 10.01).passed, 105);
+  assert.equal(cleanPasses(run, 0).passed, 105);
+  assert.equal(cleanPasses(run, 9.99).passed, 0);
+  assert.deepEqual(run, before);
+
+  // Preserve both reported grades while shifting the same losses to different tasks.
+  const imperfect = timedRun(2);
+  const other = structuredClone(imperfect.evidence.no_think);
+  other.points.reverse();
+  other.centiseconds.reverse();
+  other.warnings = [68, 69, 70];
+  imperfect.metrics.tool_eval_hard_score.think = 99;
+  imperfect.evidence.think = other;
+  assert.deepEqual(cleanPasses(imperfect, 10), { passed: 103, incomplete: 4, warned: 0, late: 0, ungraded: 2 });
+});
+
+test("Clean passes need validated two-mode task evidence and distinguish zero from unavailable", () => {
+  assert.equal(cleanPasses(timedRun(1), 10), null);
+  for (const breakEvidence of [
+    r => { delete r.evidence.no_think; },
+    r => { r.evidence.think.warnings = [0]; },
+    r => { r.evidence.think.points.pop(); },
+    r => { r.evidence.think.centiseconds[0] = 0; },
+    r => { r.metrics.tool_eval_hard_score.think = 42; },
+    r => { r.harnesses = {}; },
+    r => { r.single_mode_model = true; },
+    r => { r.disclosure = { single_mode_model: true }; },
+    r => { r.hidden = true; },
+    r => { r.cert_level = "submitted"; },
+  ]) {
+    const run = indexRun(1);
+    breakEvidence(run);
+    assert.equal(cleanPasses(run, 0), null);
+  }
+  const taskOnly = indexRun(1);
+  delete taskOnly.evidence.grid;
+  assert.equal(cleanPasses(taskOnly, 1).passed, 0);
+  assert.equal(cleanPasses(taskOnly, 2).passed, 109);
+});
+
+test("Clean sort survives sharing, keeps missing last, and preserves rig rank and historical scores", () => {
+  const fast = indexRun(1), slow = indexRun(2), missing = indexRun(3);
+  fast.evidence.no_think.warnings = [1];
+  slow.evidence.think.centiseconds.fill(1001);
+  delete missing.evidence.think;
+  const runs = [missing, slow, fast];
+  for (const indexVersion of INDEX_VERSIONS) {
+    const view = { ...defaults, indexVersion, sort: "cleanBoth", limit: 10, mode: "think" };
+    const normal = board(runs, { ...defaults, indexVersion });
+    const sorted = board(runs, view);
+    assert.deepEqual(sorted.rows, [fast, slow, missing]);
+    assert.deepEqual(board(runs, { ...view, reverse: true }).rows, [slow, fast, missing]);
+    const allTime = { ...view, limit: 0, mode: "no_think" };
+    assert.deepEqual(board(runs, allTime).rows, [slow, fast, missing]);
+    assert.deepEqual(parseView(new URLSearchParams(query(allTime)), runs), allTime);
+    const fromCompare = new URL(compareHref([fast, slow], view), "https://receiptbench.dev");
+    assert.equal(parseView(fromCompare.searchParams, runs).sort, "cleanBoth");
+    const summaries = boardHighlights(runs, view, sorted.rigScore);
+    const historical = highlights(runs.map(peer), view);
+    for (const r of runs) {
+      assert.equal(sorted.score(r), normal.score(r));
+      assert.equal(sorted.rank(r), normal.rank(r));
+      assert.deepEqual(summaries(r), historical(r));
+    }
+    assert.equal(summaries(fast).metrics.cleanBoth, 108);
+    assert.equal(summaries(missing).metrics.cleanBoth, null);
+  }
+  assert.equal(parseView(new URLSearchParams("m=timed&order=cleanBoth"), runs).sort, "rank");
+});
+
+test("Build names survive filtering and SparkModelBench links share only known tiers and families", () => {
+  const r = indexRun(1);
+  assert.equal(sparkModelBench(r), null);
+  r.model_repo = "private/DeepSeek-V4.1-Flash-1214-BeastLlama";
+  r.model_lineage = { base_model: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
+  r.hardware.hardware_class = "spark-2x";
+  r.software = { engine: "tensorfold", engine_version: "ArcFlash v1.2.0" };
+  assert.equal(buildLabel(r), "TensorFold ArcFlash v1.2.0");
+  assert.ok(matchesSearch(r, "arcflash 1.2"));
+  assert.ok(markdownReceipt(r).includes(buildLabel(r)));
+  const root = "https://enntity.github.io/sparkmodelbench/?view=leaderboard&tier=tp";
+  assert.equal(sparkModelBench(r).href, root + "2&model=DeepSeek-V4.1-Flash");
+  r.model_lineage = { status: "unknown", base_model: null };
+  assert.equal(sparkModelBench(r).href, root + "2");
+  delete r.model_lineage;
+  r.model_repo = "org/GLM-5.3-Flash-EXL3-4bpw";
+  r.hardware.hardware_class = "spark-1x";
+  assert.equal(sparkModelBench(r).href, root + "1&model=GLM-5.3-Flash");
+  r.hardware.hardware_class = "spark-4x";
+  assert.equal(sparkModelBench(r).href, root + "4");
+  r.hardware.hardware_class = "spark-1x";
+  r.model_repo = "private/Model?secret=no&view=none";
+  assert.equal(sparkModelBench(r).href, root + "1");
+  r.hardware.hardware_class = "spark-2x&model=other";
+  assert.equal(sparkModelBench(r), null);
 });
 
 test("pilot uses inclusive centiseconds, separate sets, full passes and scheduled denominators", () => {
@@ -1851,6 +1961,11 @@ test("mixed-case repositories share one selectable family without dropping runs"
 });
 
 test("run picker and leaderboard support the same setup aliases and distinguish similar runs", () => {
+  for (const sample of EXAMPLE_RUNS) {
+    const id = ref(sample);
+    assert.equal(id, "#" + sample.run_id);
+    assert.deepEqual(EXAMPLE_RUNS.filter(r => matchesSearch(r, id)), [sample]);
+  }
   const a = { ...timedRun(6), model_repo: "org/DeepSeek-V4.1-Flash", hardware: { hardware_class: "spark-2x" } };
   a.metrics.c1_draftable_toks = 88.38;
   const b = { ...a, pr: 7, metrics: { ...a.metrics, c1_draftable_toks: 84.4 }, model_revision: "b".repeat(40) };
@@ -1861,6 +1976,8 @@ test("run picker and leaderboard support the same setup aliases and distinguish 
   assert.equal(runVariants([a,{...b, metrics:a.metrics}])(a), "rev aaaaaaaa");
   assert.ok(matchesSearch(a, "2x Spark @alice 88.38"));
   assert.ok(matchesSearch(b, "deepseek bbbbbb #7"));
+  assert.equal(ref(b), "#7");
+  assert.equal(ref({ ...b, pr: undefined, run_id: "12345678-1111-4333-8444-123456789012" }), "#12345678");
   assert.equal(matchesSearch(a,"#7"),false);
   assert.equal(matchesSearch(b,"88.38"),false);
 });
@@ -2268,21 +2385,21 @@ test("v0.8 enforces hard-task weighting (1.0/1.5/129), goodput coupling, warning
   // Share output reports all 17 pending points (6 + 11), omits 0-point buckets, and annotates CAP75.
   assert.deepEqual(formatV08Pending({ pendingBundle2: 11, pendingLongContext: 6, pendingThink: 0 }), [
     "6 long-prompt 32K held out",
-    "11 pending CLI 0.4.0",
+    "11 bundle/2 points pending",
   ]);
   assert.deepEqual(formatV08Pending({ pendingBundle2: 0, pendingLongContext: 6, pendingThink: 0 }), [
     "6 long-prompt 32K held out",
   ]);
   assert.deepEqual(formatV08Pending({ pendingBundle2: 0, pendingLongContext: 0, pendingThink: 0 }), []);
   assert.deepEqual(formatV08Pending({ pendingBundle2: 11, pendingLongContext: 0, pendingThink: 35 }), [
-    "11 pending CLI 0.4.0",
+    "11 bundle/2 points pending",
     "35 thinking-on unmeasured",
   ]);
   const post = postText(w5, "0.8");
   const md = markdownReceipt(w5, "0.8");
   for (const out of [post, md]) {
-    assert.match(out, /75\.00\/100 \(80\.50\/83 measured · 6 long-prompt 32K held out, 11 pending CLI 0\.4\.0\) · capped at 75/);
-    assert.doesNotMatch(out, /0 pending CLI 0\.4\.0/);
+    assert.match(out, /75\.00\/100 \(80\.50\/83 measured · 6 long-prompt 32K held out, 11 bundle\/2 points pending\) · capped at 75/);
+    assert.doesNotMatch(out, /0 bundle\/2 points pending/);
   }
 });
 

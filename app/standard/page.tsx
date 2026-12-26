@@ -7,6 +7,7 @@ import { SchemaExplorer, ToleranceChecker } from "@/components/StandardInteracti
 import { HARNESSES } from "@/lib/harnesses";
 import { HARDWARE } from "@/lib/hardware";
 import { INDEX_ANCHORS, RANK_TILTS } from "@/lib/ranking";
+import { V08_BASELINE } from "@/lib/receipt-index";
 import { datasetUrl, SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "The standard" };
@@ -186,9 +187,7 @@ export default function Standard() {
             How ReceiptBench measures and ranks a run
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted">
-            ReceiptIndex v0.8 splits 100 points across quality &amp; safety (70), smoothness (12), speed (10), and long context (8).
-            83 points are measured today on bundle/1 receipts; 11 await CLI 0.4.0 and 6 long-prompt points stay held out for parity.
-            The benchmark still follows Spec v0.1, and v0.7 stays saved under View options.
+            ReceiptIndex v0.8 scores tool use in both thinking modes, responsiveness and speed. {V08_BASELINE}
           </p>
 
           <nav aria-label="Standard sections" className="flex flex-wrap gap-2">
@@ -590,7 +589,7 @@ Index       = ToolEval + Fidelity + Decode + Concurrency + TTFT + Context32K + S
           <h2 id="schema" className="text-2xl font-bold tracking-tight text-ink">Result schema</h2>
           <p className="mt-1 text-sm text-muted">
             Each line in <a href={`${datasetUrl()}/blob/main/runs.jsonl`} className="prose-link font-mono text-xs">runs.jsonl</a> summarizes a public receipt. Dotted names identify nested fields. The original reports and signature (<code className="font-mono text-xs text-ink">manifest.sig</code>) are in the signed <code className="font-mono text-xs text-ink">.rbz</code> archive. See the{" "}
-            <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">bundle/2 schema and ingest spec</a> for CLI 0.4.0 archive files, validation bounds, and anti-spoofing rules.
+            <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">bundle/2 schema and ingest spec</a> for archive files and validation rules.
           </p>
         </div>
         <SchemaExplorer />
