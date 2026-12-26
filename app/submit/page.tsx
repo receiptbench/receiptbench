@@ -53,7 +53,7 @@ export default async function Submit({ searchParams }: { searchParams: Promise<{
 
       <section aria-labelledby="checks" className="space-y-3">
         <h2 id="checks" className="flex items-center gap-2 text-xl font-semibold"><Icon name="shield-check" size={20} className="text-gold" />The bot checks</h2>
-        <p className="text-muted">The bot is scheduled twice an hour. When all checks pass, it publishes your receipt as Harness-valid, posts the link on your PR, and closes it. The leaderboard refreshes as it picks up the new receipt.</p>
+        <p className="text-muted">The bot checks submissions twice an hour. When all checks pass, it publishes your receipt as Harness-valid, posts the link and closes the pull request. A qualifying revision can become the <Link className="prose-link" href="/standard#build-history">latest run of your build</Link>. Earlier receipts remain available.</p>
         <p className="text-sm text-muted">The number of checks depends on the hardware and optional measurements. If a check fails, open the pull request for details.</p>
         <details className="disclosure">
           <summary>Show {CHECKS.length} check categories</summary>

@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: "The standard" };
 
 const SECTION_JUMPS = [
   { href: "#ranking", label: "ReceiptIndex v0.8" },
+  { href: "#build-history", label: "Build history" },
   { href: "#on-time", label: "On-time pilot" },
   { href: "#attribution", label: "Who built what" },
   { href: "#ladder", label: "Trust ladder" },

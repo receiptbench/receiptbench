@@ -84,6 +84,8 @@ Every Certified run also automatically builds `provenance/thermal.json` from the
 
 Track the Hugging Face pull request at [Submission status](https://receiptbench.dev/submit#status). After validation, open the bot’s receipt link. Check the model, build and hardware before comparing.
 
+Each submission keeps its own receipt. [Latest](https://receiptbench.dev/) ranks one qualifying run per build, even if the new score is lower. Expand the build to compare revisions or search [All runs](https://receiptbench.dev/?history=1) by receipt number. The site [matches published evidence](https://receiptbench.dev/standard#build-history) automatically. No extra CLI flags are needed.
+
 [Clean passes](https://receiptbench.dev/standard#clean-passes) uses existing Tool-Eval results. Each task needs full credit and no warnings with thinking off and on, within the limit in each mode. You can change the deadline without a rerun. The count, tool latency and lane fairness are unscored.
 
 On DGX Spark, [run both benchmarks](https://receiptbench.dev/standard#run-both) separately on the same setup. A ReceiptBench archive is only for ReceiptBench.

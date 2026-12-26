@@ -342,7 +342,7 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
       <div className="rb-row spread">
         <div>
           <p className={s.kicker}>ReceiptIndex · Scoring comparison</p>
-          <h1>How v0.8 changes the rankings</h1>
+          <h1>Compare v0.7 and v0.8</h1>
         </div>
         <div className="rb-row">
           <Link href="/standard#ranking" className="rb-btn">
@@ -357,7 +357,7 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
       <div className={s.why}>
         <p className={s.lead}>
           v0.7 scores accuracy and task speed with thinking off. v0.8 scores both modes and adds penalties for warnings
-          and ungraded tasks. Switch versions in View options.
+          and ungraded tasks. This comparison includes earlier receipts. Only the <Link className="rb-link" href="/standard#build-history">latest qualifying run</Link> of each build ranks on the leaderboard.
         </p>
         <div className={s.pillars} aria-label="ReceiptIndex v0.8 point split">
           {V08_PARTS.map(p => (
@@ -421,7 +421,7 @@ export default async function ScoringPreview({ searchParams }: { searchParams: P
             </nav>
             <p className="rb-small">
               {byHardware
-                ? "Rig ranks need at least two scored runs."
+                ? "Historical comparison · Positions include earlier runs on the same hardware."
                 : "Mixed hardware · This order is for comparison only."}{" "}
               Select a run for its 4-pillar breakdown.
             </p>
