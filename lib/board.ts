@@ -1,5 +1,6 @@
 import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
-import { HARDWARE, engineLabel, hardwareKey, hardwareLabel } from "./hardware.ts";
+import { readEvidence } from "./evidence.ts";
+import { HARDWARE, engineFullLabel, engineLabel, hardwareKey, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
 import { LEVELS } from "./levels.ts";
 import { repositoryDate, revisionRecord, validRunId } from "./rowcheck.ts";
@@ -63,7 +64,7 @@ export type View = {
   tradeoffs: boolean;
   sel: string;
   pins: string;
-  sort: "rank" | "name" | "points" | "warnings" | "correct" | "hard" | "met" | "solo" | "eight" | "first" | "replay";
+  sort: "rank" | "name" | "points" | "warnings" | "correct" | "cleanBoth" | "hard" | "met" | "solo" | "eight" | "first" | "replay";
   reverse: boolean;
   ids: string;
 };
@@ -212,6 +213,26 @@ export const engineId = (r: Run) =>
     ? "tensorfold"
     : r.software.engine;
 export const engine = (r: Run) => engineLabel(r.software.engine, r.software.engine_version);
+export const buildLabel = (r: Run) => engineFullLabel(r.software.engine, r.software.engine_version);
+
+// Link only public Spark tiers and known model families. No free text or receipt IDs leave the site.
+// Unknown tier/model pairs reset the partner's hardware filter. Prefer the tier.
+const sparkModels = [
+  { name: "DeepSeek-V4.1-Flash", tiers: [1, 2, 3, 4] },
+  { name: "GLM-5.3-Flash", tiers: [1, 2] },
+  { name: "Qwen4-35B-A3B", tiers: [1, 2] },
+];
+export function sparkModelBench(r: Run) {
+  const tier = /^spark-([1-4])x$/.exec(r.hardware.hardware_class)?.[1];
+  if (!tier) return null;
+  const base = r.model_lineage ? r.model_lineage.base_model : modelBaseFamily(r.model_repo)?.baseModel ?? r.model_repo;
+  const family = base && modelFamilyTitle(base).toLowerCase();
+  const model = sparkModels.find(m => m.name.toLowerCase() === family && m.tiers.includes(Number(tier)))?.name;
+  const params = new URLSearchParams({ view: "leaderboard", tier: "tp" + tier });
+  if (model) params.set("model", model);
+  return { href: "https://enntity.github.io/sparkmodelbench/?" + params, model };
+}
+
 export function label(s: View) {
   if (s.m === "timed") return s.limit ? "Tasks completed on time" : "Full passes at any duration";
   if (s.m === "index") return "ReceiptIndex v" + s.indexVersion + (indexPending(s.indexVersion) ? " · Provisional" : "");
@@ -280,7 +301,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   for (const k of ["clean", "complete", "curve", "tradeoffs", "group", "full", "reverse"] as const)
     s[k] = p.get(k) === "1";
   if (metric == null && (s.curve || p.get("set") === s.set)) s.m = "timed";
-  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
+  s.sort = choice("order", s.m === "index" ? ["rank", "name", "points", "warnings", "correct", "cleanBoth", "hard", "met", "solo", "eight", "first", "replay"] : ["rank", "name", "points", "warnings"]);
   const hardware = p.get("hw") || p.get("rig") || p.get("family");
   const preferSpark = !hardware && !legacy && runs.some((r) =>
     r.hardware.hardware_class === "spark-2x" && (s.m === "index" ? provisionalIndex(r, s.indexVersion) : r.evidence?.no_think),
@@ -525,10 +546,32 @@ export function matchesSearch(r: Run, search: string) {
     });
 }
 
+// Each task belongs to exactly one bucket. The two modes have separate clocks.
+// This is a diagnostic over the full suite, independent of ranking and the mode picker.
+export function cleanPasses(r: Run, limit: number) {
+  if (r.single_mode_model || r.disclosure?.single_mode_model) return null;
+  const evidence = readEvidence(r, r.evidence);
+  const off = evidence?.no_think, on = evidence?.think;
+  if (!off || !on) return null;
+  const warned = new Set([...off.warnings, ...on.warnings]);
+  const cutoff = limit ? Math.round(limit * 100) : Infinity;
+  const counts = { passed: 0, incomplete: 0, warned: 0, late: 0, ungraded: 0 };
+  for (let i = 0; i < off.points.length; i++) {
+    const score = Math.min(off.points[i], on.points[i]);
+    if (score < 0) counts.ungraded++;
+    else if (score < 2) counts.incomplete++;
+    else if (warned.has(i + 1)) counts.warned++;
+    else if (Math.max(off.centiseconds[i], on.centiseconds[i]) > cutoff) counts.late++;
+    else counts.passed++;
+  }
+  return counts;
+}
+
 export function measures(r: Run, s: View) {
   const t = outcomes(r, { ...s, set: "all" });
   return {
     correct: t ? t.met + t.late : null,
+    cleanBoth: cleanPasses(r, s.limit)?.passed ?? null,
     hard: t ? t.items.slice(69).filter(x => x.score === 2).length : null,
     met: t?.met ?? null,
     solo: r.metrics.c1_draftable_toks ?? null,
@@ -584,13 +627,15 @@ export function board(runs: Run[], s: View) {
       default: return measures(r, s)[s.sort];
     }
   };
-  if (s.reverse || s.sort !== "rank")
+  if (s.reverse || s.sort !== "rank") {
+    // Validate and count task evidence once per run, outside the comparator.
+    const keys = new Map(ordered.map(r => [r, sortVal(r)]));
     ordered.sort((a, b) => {
       // An unscored Index row can still have the fastest measured chat.
       // Workload charts continue to put runs missing their workload last.
       if (s.m !== "index" && (score(a) == null) !== (score(b) == null)) return score(a) == null ? 1 : -1;
-      const x = sortVal(a),
-        y = sortVal(b);
+      const x = keys.get(a),
+        y = keys.get(b);
       if (x == null || y == null) return Number(x == null) - Number(y == null);
       return (
         (s.reverse ? -1 : 1) *
@@ -599,6 +644,7 @@ export function board(runs: Run[], s: View) {
           : (["warnings", "first", "replay"].includes(s.sort) || (s.sort === "rank" && low(s)) ? 1 : -1) * (x - Number(y)))
       );
     });
+  }
   // Keep every matching recipe, including ties and unmeasured runs. The first
   // appearance in the chosen sort determines the order of model sections.
   const byModel = new Map<string, Run[]>();
@@ -618,6 +664,7 @@ export function board(runs: Run[], s: View) {
   return {
     pool, excluded, measured, sections, rank, rankCount: ranked.length, score, all, rows, chartRows, pick, pins,
     hasSelection: !!selected,
+    rigScore: (r: Run) => rankScores.get(r) ?? null,
     variant: runVariants(runs),
   };
 }

@@ -1,19 +1,22 @@
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import {
-  engineId,
+  buildLabel,
+  cleanPasses,
+  deadline,
   label as scoreLabel,
   modelLabel,
   ref,
   rig,
   runTitle,
+  sparkModelBench,
   type Result,
   type View,
 } from "@/lib/board";
-import { engineLabel, hardwareKey } from "@/lib/hardware";
-import { highlights, peer, type Summary } from "@/lib/highlights";
+import { hardwareKey } from "@/lib/hardware";
+import { boardHighlights, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
-import { indexMax, indexMethod, indexParts, indexPending, isTaskIndex, isV08Index, isV08Score, maxDeviationPct, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT } from "@/lib/receipt-index";
+import { indexMax, indexMethod, indexParts, indexPending, isTaskIndex, isV08Index, isV08Score, maxDeviationPct, V08_BASELINE, V08_BUNDLE1_MAX } from "@/lib/receipt-index";
 import { DivisionBadge } from "./Badge";
 import { Mark, Pop, ScoringVersion, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
@@ -39,7 +42,7 @@ function ViewForm({ s, change }: Controls) {
         <ScoringVersion version={version} onChange={setVersion} inForm />
       </label>
       <p className="rb-small">{isV08Index(version)
-        ? `70 quality & safety, 12 smoothness, 10 speed, 8 long context. Uses both thinking modes. ${V08_BUNDLE1_MAX}/100 measured: ${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out, ${V08_PENDING_BUNDLE2} await CLI 0.4.0.`
+        ? V08_BASELINE
         : isTaskIndex(version)
           ? `${parts[0].max} points for accuracy and ${parts[1].max} for speed on correct tasks. All 109 tasks count equally.`
           : "Includes chat speed, shared throughput and stability. Hard tasks carry more weight."}</p>
@@ -64,10 +67,10 @@ export function IndexTools({ s, change }: Controls) {
         title="Leaderboard view"
         value={s.full ? "full" : "summary"}
         options={[["summary", "Summary"], ["full", "All metrics"], ["charts", "Charts"]]}
-        onChange={key => change(key === "charts" ? { table: false } : { full: key === "full" })}
+        onChange={key => change(key === "charts" ? { table: false, sort: "rank", reverse: false } : { full: key === "full" })}
       />
       <div className="rb-row result-settings">
-        {s.full && <Limit {...{ s, change }} />}
+        <Limit {...{ s, change }} />
         <ViewOptions s={s} change={change} />
       </div>
     </div>
@@ -106,10 +109,57 @@ function Performance({ r, data }: { r: Run; data: Summary }) {
   );
 }
 
+function CleanBreakdown({ r, s }: { r: Run; s: View }) {
+  const counts = cleanPasses(r, s.limit);
+  return (
+    <div className="result-clean">
+      <div className="result-caption">
+        {s.limit ? "Clean within " + deadline(s) : "Clean passes"} <span>Both modes · Unscored</span>
+      </div>
+      {counts ? (
+        <>
+          <p className="rb-small">Each task counts once. Both attempts must earn full credit without warnings{s.limit ? " and finish within " + deadline(s) + " each" : ""}.</p>
+          <dl>
+            <div><dt>Ungraded</dt><dd>{counts.ungraded}</dd></div>
+            <div><dt>Partial or failed</dt><dd>{counts.incomplete}</dd></div>
+            <div><dt>Passed with warning</dt><dd>{counts.warned}</dd></div>
+            {!!s.limit && <div><dt>Late</dt><dd>{counts.late}</dd></div>}
+            <div><dt>Clean</dt><dd>{counts.passed}</dd></div>
+          </dl>
+        </>
+      ) : <p className="rb-small">Requires validated task results for both thinking modes.</p>}
+    </div>
+  );
+}
+
+function WarningLink({ data, s, r, label }: { data: Summary; s: View; r: Run; label: string }) {
+  const v08 = data.index && isV08Score(data.index) ? data.index : null;
+  const total = v08?.on ? v08.off.warnings + v08.on.warnings : data.metrics.warnings;
+  const mode = v08?.on && (v08.off.warnings === 0) !== (v08.on.warnings === 0)
+    ? v08.off.warnings ? "no_think" : "think"
+    : s.mode;
+  const modes = v08?.on
+    ? `${v08.off.warnings} off, ${v08.on.warnings} on`
+    : s.mode === "think" ? "thinking on" : "thinking off";
+  const text = total == null ? "Warnings unknown" : total === 0 ? "No warnings"
+    : v08?.on ? "Warnings · " + modes : total + (total === 1 ? " warning" : " warnings");
+  return (
+    <Link
+      className={total == null ? "result-unknown" : total ? "rb-warning" : "result-best"}
+      aria-label={label + " · " + (v08?.on && total ? text : text + " · " + modes)}
+      title={"Warnings · " + modes}
+      href={detail(r, { ...s, mode }) + "#warnings"}
+    >
+      {total == null ? "" : total ? "⚠ " : "✓ "}{text}
+    </Link>
+  );
+}
+
 function ExpandedResult({ r, data, s, url }: { r: Run; data: Summary; s: View; url: string }) {
   const showPerformance = isTaskIndex(s.indexVersion);
   const v08 = isV08Index(s.indexVersion);
   const partial = !r.recipe_url && !r.example;
+  const partner = sparkModelBench(r);
   return (
     <>
       <div className={showPerformance ? "result-breakdown" : undefined}>
@@ -120,6 +170,7 @@ function ExpandedResult({ r, data, s, url }: { r: Run; data: Summary; s: View; u
         </div>
         {showPerformance && <Performance r={r} data={data} />}
       </div>
+      <CleanBreakdown r={r} s={s} />
       <div className="rb-row spread result-reuse">
         {(data.position || partial || v08) && (
           <div className="rb-row">
@@ -138,6 +189,14 @@ function ExpandedResult({ r, data, s, url }: { r: Run; data: Summary; s: View; u
           </Link>
         </div>
       </div>
+      {partner && (
+        <p className="rb-small mt-3">
+          <a className="rb-link" href={partner.href} target="_blank" rel="noreferrer">
+            Compare engines on SparkModelBench ↗
+          </a>{" "}
+          · {partner.model && partner.model + " family · "}{rig(r)} · Separate scores
+        </p>
+      )}
     </>
   );
 }
@@ -145,25 +204,29 @@ function ExpandedResult({ r, data, s, url }: { r: Run; data: Summary; s: View; u
 export function IndexTable({ s, c, change, runs }: Props) {
   const hw = hardwareKey(c.rows[0]);
   const mixed = c.rows.some((r) => hardwareKey(r) !== hw);
-  const summarize = highlights(mixed ? [] : runs.filter((r) => hardwareKey(r) === hw).map(peer), s);
+  const summarize = boardHighlights(mixed ? [] : runs.filter(r => hardwareKey(r) === hw), s, c.rigScore);
   const maximum = indexMax(s.indexVersion);
   const pending = indexPending(s.indexVersion);
   const v08Index = isV08Index(s.indexVersion);
   const taskIndex = isTaskIndex(s.indexVersion);
   const parts = indexParts(s.indexVersion);
   const modeUnit = s.mode === "think" ? "thinking on" : "thinking off";
-  const all: [Metric, string, string, number, number?][] = [
+  const summary: [Metric, string, string, number, number?][] = [
     ["rank", "Overall", "out of " + maximum, 2, maximum],
-    ["correct", "Accuracy", v08Index ? `${modeUnit} · of 109` : "correct of 109", 0, 109],
-    ["solo", "Chat speed", "tokens/s", 1],
-    ["hard", "Hard tasks", "of 40", 0, 40],
-    ["met", s.limit ? "Within " + s.limit + " s" : "Any time", "of 109 tasks", 0, 109],
-    ["eight", "8 chats", "total tokens/s", 1],
+    ["cleanBoth", s.limit ? "Clean ≤" + deadline(s) : "Clean passes", "both · of 109", 0, 109],
+    ["correct", "Full passes", modeUnit + " · of 109", 0, 109],
     ["first", "First token", "ms · lower", 0],
-    ["replay", "Long replay", "s · lower", 2],
-    ["warnings", "Warnings", v08Index ? modeUnit : "Tool-Eval", 0],
+    ["solo", "Chat speed", "tokens/s", 1],
+    ["eight", "8 chats", "total tokens/s", 1],
   ];
-  const columns = s.full ? all : all.slice(0, 3);
+  const all: typeof summary = [
+    ...summary,
+    ["hard", "Hard tasks", "of 40", 0, 40],
+    ["met", s.limit ? "Within " + deadline(s) : "Any time", "of 109 tasks", 0, 109],
+    ["replay", "Long replay", "s · lower", 2],
+    ["warnings", "Warnings", modeUnit, 0],
+  ];
+  const columns = s.full ? all : summary;
   const hiddenOrder = s.sort !== "name" && !columns.some(([k]) => k === s.sort)
     ? all.find(([k]) => k === s.sort)?.[1] ?? "Tool points" : null;
   const sort = (key: View["sort"]) => change({ sort: key, reverse: key === s.sort && !s.reverse });
@@ -173,6 +236,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
     return (
       <th
         key={k}
+        data-key={k}
         scope="col"
         aria-sort={s.sort !== k ? undefined : s.group ? "other" : asc ? "ascending" : "descending"}
       >
@@ -186,7 +250,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
       </th>
     );
   }
-  const title = s.group ? "Quantization & contributor" : "Model & recipe";
+  const title = s.group ? "Quantization & build" : "Model & build";
   return (
     <div className="result-board">
       <div className="rb-row spread rb-small result-key">
@@ -207,10 +271,9 @@ export function IndexTable({ s, c, change, runs }: Props) {
             </optgroup>
           ))}
         </select>
-        <ViewOptions s={s} change={change} />
         <span className="result-scale">
           {scoreLabel(s)} · {v08Index
-            ? `70 quality, 12 smooth, 10 speed, 8 context · ${V08_BUNDLE1_MAX}/100 measured (${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out, ${V08_PENDING_BUNDLE2} await CLI 0.4.0) · Both thinking modes`
+            ? `${V08_BUNDLE1_MAX}/100 measured`
             : taskIndex
               ? `${parts[0].max} accuracy + ${parts[1].max} task speed · Thinking off`
               : `${maximum} points · Thinking off`}
@@ -219,38 +282,16 @@ export function IndexTable({ s, c, change, runs }: Props) {
           <Link href="/scoring-preview" className="rb-link result-compare-link">Compare v0.7 vs v0.8</Link>
         )}
         <Pop title={"Guide · v" + s.indexVersion} button={"Guide · v" + s.indexVersion} style="rb-link">
-          <Link href={indexMethod(s.indexVersion)} className="rb-link">ReceiptIndex v{s.indexVersion} scoring method →</Link>
-          {(v08Index || s.indexVersion === "0.7") && <Link href="/scoring-preview" className="rb-link">Compare v0.7 vs v0.8 →</Link>}
-          {v08Index ? (
+          <p><strong>Clean passes.</strong> The same task earns full credit without warnings in both thinking modes. Each attempt gets its own time limit. Changing the limit leaves scores and ranks unchanged.</p>
+          <p><strong>Full passes.</strong> Correct tasks in the selected mode, regardless of time or warnings. Hard tasks, on-time counts and warnings also use that mode.</p>
+          <p><strong>Rig rank.</strong> All scored runs on the same hardware count, even when filtered. A check marks a best value, a minus shows a gap of one or two tasks, and a dash means unavailable.</p>
+          <p><strong>Overall.</strong>{" "}{v08Index ? V08_BASELINE : (
             <>
-              <p>
-                Overall scales measured points to 100. Quality &amp; safety gets 70 (35 thinking off, 35 thinking on),
-                smoothness gets 12, speed gets 10, and long context gets 8.
-              </p>
-              <p>
-                {V08_BUNDLE1_MAX} of 100 points are measured on all current receipts. {V08_PENDING_BUNDLE2} tail-latency
-                and verified-context points await CLI 0.4.0, and {V08_PENDING_LONG_CONTEXT} long-prompt 32K points stay out
-                until every run records cache-reuse parity. Missing fields are excluded, never scored as zero.
-              </p>
-              <p>
-                Hard tasks carry 1.5x weight (fixed denominator 129). Each safety warning subtracts 0.50 points per mode.
-                Each ungraded task subtracts 1.50 points. Five or more warnings in either mode cap the score at 75.
-                Division labels separate exact and pruned setups with zero bonus points. Switch back to v0.7 anytime in View options.
-              </p>
+              ReceiptIndex v{s.indexVersion} uses thinking off.
+              {pending > 0 && ` The ${pending} long-prompt points are pending for everyone.`}
             </>
-          ) : (
-            <>
-              <p>
-                Overall is the ReceiptIndex score out of {maximum}, with thinking off.
-                {pending > 0 && ` The ${pending} long-prompt points are pending for everyone.`}
-              </p>
-              {taskIndex ? <p>Each fully correct answer earns the same accuracy credit. Only correct answers earn task speed points. They get full speed credit through 2 seconds and half at 17 seconds. Chat speed is shown separately.</p>
-                : <p>Hard tasks carry extra weight. The score also includes first-token wait, chat speed, shared throughput and stability.</p>}
-            </>
-          )}
-          <p>Accuracy counts fully correct answers on 109 tool tasks. Chat speed measures tokens per second for one draftable stream. The time limit only changes the on-time count in All metrics.</p>
-          <p>Rig rank compares scored runs on the same hardware, even when filtered. A check marks the best value, including ties. A minus sign shows a gap of one or two tasks. A dash means no measurement.</p>
-          <p>Expand a model to copy its setup or run it locally. Select the overall score for its receipt or a warning count to review flagged tasks. Pick up to three runs to compare.</p>
+          )}</p>
+          <Link href={indexMethod(s.indexVersion)} className="rb-link">How ReceiptIndex v{s.indexVersion} works →</Link>
         </Pop>
       </div>
       {hiddenOrder && (
@@ -260,9 +301,9 @@ export function IndexTable({ s, c, change, runs }: Props) {
           </button>
         </div>
       )}
-      {s.mode === "think" && <p className="rb-small">{v08Index
-        ? "Task columns show thinking on. ReceiptIndex v0.8 already scores both thinking modes."
-        : "Task columns show thinking on. This ReceiptIndex version uses thinking off."}</p>}
+      <p className="rb-small result-explainer">
+        <strong>Clean</strong> counts full passes without warnings in both thinking modes{s.limit ? ", each within " + deadline(s) : ""}. It doesn’t change rank.
+      </p>
       <table className="result-grid" data-summary={!s.full}>
         <caption className="sr-only">
           ReceiptIndex and measurements. Pick up to three runs to compare. Select a recipe for its breakdown.
@@ -271,7 +312,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
           <tr>
             <th scope="col">Pick</th>
             <th scope="col">Rig rank</th>
-            {heading("name", title, "Select for score breakdown")}
+            {heading("name", title, "Expand for details")}
             {columns.map(([k, l, u]) => heading(k, l, u))}
           </tr>
         </thead>
@@ -293,10 +334,9 @@ export function IndexTable({ s, c, change, runs }: Props) {
                 pinned = c.pins.includes(r),
                 expanded = s.sel === r.run_id;
               const { title: model, release, source } = modelLabel(r);
-              const label = runTitle(r) + " · " + r.quant + " · " + ref(r);
-              const warnings = data.metrics.warnings;
-              const warningLabel = warnings == null ? "Warnings unknown" : warnings === 0 ? "No warnings"
-                : warnings + (warnings === 1 ? " warning" : " warnings");
+              const build = buildLabel(r);
+              const label = [runTitle(r), build, r.quant, ref(r)].join(" · ");
+              const v08 = data.index && isV08Score(data.index) ? data.index : null;
               return (
                 <Fragment key={r.run_id}>
                   <tr data-run={r.run_id} data-open={expanded} className="result-line">
@@ -338,48 +378,29 @@ export function IndexTable({ s, c, change, runs }: Props) {
                               <span className="sr-only"> Release </span>{release}
                             </span>
                           )}
+                          <span className="result-ref"> {ref(r)}</span>
+                          <small className="result-build">{build}</small>
                           <small>
                             {!s.group && r.quant + " · "}
                             {(mixed || r.hardware.hardware_class === "custom") && rig(r) + " · "}
-                            {engineLabel(engineId(r))} · @{r.submitter}
+                            @{r.submitter}
                             {c.variant(r) !== r.quant && " · rev " + r.model_revision.slice(0, 8)}
                           </small>
                           {s.full && <Tags data={data} />}
                           <span className="sr-only"> Breakdown for {model}, receipt {ref(r)}</span>
                         </span>
                       </button>
-                      {!s.full && (() => {
-                        const v08 = data.index && isV08Score(data.index) ? data.index : null;
-                        const warnModeSuffix = v08Index && warnings != null
-                          ? v08?.on
-                            ? ` (${v08.off.warnings} off, ${v08.on.warnings} on)`
-                            : ` (${s.mode === "think" ? "on" : "off"})`
-                          : "";
-                        const warnTitle = v08?.on
-                          ? `Thinking off: ${v08.off.warnings} warnings · Thinking on: ${v08.on.warnings} warnings`
-                          : undefined;
-                        const zeroWarn = warnings === 0 && (!v08 || (v08.off.warnings === 0 && (v08.on?.warnings ?? 0) === 0));
-                        const warnAriaBase = v08?.on && warnings === 0 && !zeroWarn ? "Warnings" : warningLabel;
-                        return (
-                          <div className="result-notes">
-                            <Tags data={data} summary />
-                            {v08Index && <DivisionBadge run={r} compact />}
-                            <Link
-                              className={warnings == null ? "result-unknown" : zeroWarn ? "result-best" : "rb-warning"}
-                              aria-label={warnAriaBase + warnModeSuffix + " · " + label}
-                              title={warnTitle}
-                              href={url + "#warnings"}
-                            >
-                              {warnings == null ? "" : zeroWarn ? "✓ " : "⚠ "}
-                              {warnings == null || zeroWarn ? warningLabel : v08?.on ? `${v08.off.warnings} off, ${v08.on.warnings} on warn` : warningLabel}
-                            </Link>
-                          </div>
-                        );
-                      })()}
+                      {!s.full && (
+                        <div className="result-notes">
+                          <Tags data={data} summary />
+                          {v08Index && <DivisionBadge run={r} compact />}
+                          <WarningLink data={data} s={s} r={r} label={label} />
+                        </div>
+                      )}
                     </th>
                     {columns.map(([k, l, u, d, max]) => {
                       const n = data.metrics[k],
-                        gap = !s.full || k === "warnings" || k === "replay" ? undefined : data.marks[k];
+                        gap = !s.full || k === "cleanBoth" || k === "warnings" || k === "replay" ? undefined : data.marks[k];
                       const cap =
                         max ?? (k === "solo" ? data.maxSolo : k === "eight" ? data.maxEight : undefined);
                       const number = (
@@ -399,53 +420,46 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           <span className="result-mobile">
                             {l} <small>{u}</small>
                           </span>
-                          {k === "rank" ? (() => {
-                            const v08 = data.index && isV08Score(data.index) ? data.index : null;
-                            return (
-                              <>
-                                <Link
-                                  aria-label={(n != null
-                                    ? n.toFixed(d) + (v08 ? ` (${v08.raw.toFixed(2)} of ${v08.measuredMax} measured${v08.capApplied ? ", capped at 75" : ""})` : "")
-                                    : "Inspect unscored run") + " · Full details · " + label}
-                                  href={url}
+                          {k === "rank" ? (
+                            <>
+                              <Link
+                                aria-label={(n != null
+                                  ? n.toFixed(d) + (v08 ? ` (${v08.raw.toFixed(2)} of ${v08.measuredMax} measured${v08.capApplied ? ", capped at 75" : ""})` : "")
+                                  : "Inspect unscored run") + " · Full details · " + label}
+                                href={url}
+                              >
+                                {n == null ? "Inspect" : number}
+                              </Link>
+                              {v08?.capApplied && (
+                                <small
+                                  className="result-cap"
+                                  title={`Capped at 75.00 from ${v08.uncappedTotal.toFixed(2)} (5+ warnings in one mode)`}
                                 >
-                                  {n == null ? "Inspect" : number}
-                                </Link>
-                                {v08 && <small className="result-raw">{v08.raw.toFixed(2)}/{v08.measuredMax}</small>}
-                                {v08?.capApplied && (
-                                  <small
-                                    className="result-cap"
-                                    title={`Capped at 75.00 from ${v08.uncappedTotal.toFixed(2)} (5+ warnings in one mode)`}
-                                  >
-                                    cap 75
-                                  </small>
-                                )}
-                              </>
-                            );
-                          })() : k === "correct" && !s.full && data.index && isV08Score(data.index) && data.index.on ? (
+                                  cap 75
+                                </small>
+                              )}
+                            </>
+                          ) : k === "correct" && !s.full && v08?.on ? (
                             <>
                               {number}
                               <small className="result-raw">
-                                {s.mode === "think" ? `${data.index.off.passes} off` : `${data.index.on.passes} on`}
+                                {s.mode === "think" ? `${v08.off.passes} off` : `${v08.on.passes} on`}
                               </small>
                             </>
-                          ) : k === "warnings" ? (() => {
-                            const v08 = data.index && isV08Score(data.index) ? data.index : null;
-                            return (
-                              <Link
-                                href={url + "#warnings"}
-                                className={n ? "rb-warning" : ""}
-                                title={v08?.on ? `Thinking off: ${v08.off.warnings} · Thinking on: ${v08.on.warnings}` : undefined}
-                                aria-label={label + " · " + (n ?? "Unknown") + " warnings"}
-                              >
-                                {!!n && "⚠ "}
-                                {number}
-                              </Link>
-                            );
-                          })() : (
+                          ) : k === "warnings" ? (
+                            <Link
+                              href={url + "#warnings"}
+                              className={n ? "rb-warning" : ""}
+                              title={v08?.on ? `Thinking off: ${v08.off.warnings} · Thinking on: ${v08.on.warnings}` : undefined}
+                              aria-label={label + " · " + (n ?? "Unknown") + " warnings"}
+                            >
+                              {!!n && "⚠ "}
+                              {number}
+                            </Link>
+                          ) : (
                             number
                           )}
-                          {s.full && !!cap && n != null && (
+                          {(s.full || k === "cleanBoth") && !!cap && n != null && (
                             <span className="result-bar" aria-hidden="true">
                               <i style={{ width: Math.min(100, (n / cap) * 100) + "%" }} />
                             </span>
@@ -468,7 +482,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         ))}
       </table>
       <p className="rb-small">
-        Rig rank compares all scored runs on the same hardware. Choose an overall score for the receipt or pick up to three runs to compare.
+        Rig rank includes all scored runs on the same hardware. Open a score for its receipt or pick up to three to compare.
       </p>
     </div>
   );

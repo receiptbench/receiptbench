@@ -108,7 +108,7 @@ export function Breakdown({ data, run }: { data: Summary; run?: Run }) {
           <strong>{(index.capApplied ? index.uncappedTotal : index.total).toFixed(2)} / 100</strong>
           {index.capApplied ? <>, capped at <strong className="rb-warning">75.00</strong> (5+ warnings in one mode).</> : "."}
           {index.pendingLongContext > 0 && ` ${index.pendingLongContext} long-prompt 32K pts held out for parity.`}
-          {index.pendingBundle2 > 0 && ` ${index.pendingBundle2} pts await CLI 0.4.0.`}
+          {index.pendingBundle2 > 0 && ` ${index.pendingBundle2} bundle/2 pts held out.`}
           {index.pendingThink > 0 && ` ${index.pendingThink} thinking-on pts unmeasured.`}
           {index.longContextObserved && ` Observed 32K preview: ${index.longContextObserved.earned.toFixed(2)} / ${index.longContextObserved.max}.`}
           {(index.warnPenalty > 0 || index.ungradedPenalty > 0 || index.errorPenalty > 0) && (

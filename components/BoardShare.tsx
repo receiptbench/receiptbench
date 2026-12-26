@@ -1,5 +1,6 @@
 "use client";
 import {
+  buildLabel,
   deadline,
   display,
   label,
@@ -20,7 +21,7 @@ import {
   type View,
 } from "@/lib/board";
 import { resolveDivision } from "@/lib/divisions";
-import { indexMax, indexParts, indexPending, isTaskIndex, isV08Index, isV08Score, provisionalIndex, type V08Score, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, V08_SAFETY_CAP, V08_WARNING_CAP_THRESHOLD } from "@/lib/receipt-index";
+import { indexMax, indexParts, indexPending, isTaskIndex, isV08Index, isV08Score, provisionalIndex, type V08Score, V08_BASELINE, V08_BUNDLE1_MAX, V08_PENDING_BUNDLE2, V08_PENDING_LONG_CONTEXT, V08_SAFETY_CAP, V08_WARNING_CAP_THRESHOLD } from "@/lib/receipt-index";
 import type { Run } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import { Mark, Pop } from "./BoardControls";
@@ -97,7 +98,6 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       ? { version: "0.3", preset: s.m, mode: "no_think", maxPoints: 100 }
       : undefined;
   const mixedModes = index && !v08 && s.mode === "think";
-  const v08PendingSummary = `${V08_BUNDLE1_MAX} measured (${V08_PENDING_LONG_CONTEXT} long-prompt 32K held out, ${V08_PENDING_BUNDLE2} pending CLI 0.4.0)`;
   const title = [
     label(s),
     s.m === "timed"
@@ -107,7 +107,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
         : "",
     s.m === "index" ? `Out of ${maximum}` : "",
     s.m === "index" && pending > 0
-      ? v08 ? v08PendingSummary : `${pending} long-prompt points pending`
+      ? v08 ? V08_BASELINE : `${pending} long-prompt points pending`
       : "",
     v08 && s.m === "index"
       ? v08ModeText
@@ -134,6 +134,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       model: r.model_repo,
       revision: r.model_revision,
       quant: r.quant,
+      build: buildLabel(r),
       division: div.meta.label,
       divisionReason: div.reason,
       repeatWaitsMs: profile(s) === "shared" || profile(s) === "solo" ? waits(r, s) : undefined,
@@ -141,7 +142,9 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       value: score(r),
       result: display(score(r), s),
       indexBreakdown: s.m === "index" ? breakdowns[i] : undefined,
-      overview: s.m === "index" && s.table && !path ? {
+      overview: s.m === "index" && (s.table || path) ? {
+        cleanPassesBothModes: reading.cleanBoth,
+        timeLimitSecondsPerMode: s.limit || null,
         correct: reading.correct, hardPasses: reading.hard, withinLimit: reading.met,
         singleChatTokensPerSecond: reading.solo, eightChatsTokensPerSecond: reading.eight,
         firstTokenMs: reading.first, replaySeconds: reading.replay,
@@ -171,11 +174,17 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
           display(score(r), s),
           (totals(r, s)?.warnings ?? "?") + " warnings",
         ].join(" · ");
-        return `<a href="${xml(url)}"><text x="25" y="${109 + offset + i * 80}">${xml(row)}</text><text x="25" y="${130 + offset + i * 80}" font-size="14">@${xml(r.submitter)}</text><text x="25" y="${149 + offset + i * 80}" font-size="12">${xml(url)}</text></a>`;
+        const overview = data[i].overview;
+        const detail = [
+          "@" + r.submitter,
+          buildLabel(r).slice(0, 55),
+          overview && `Clean · both modes · ${deadline(s)} · ${overview.cleanPassesBothModes ?? "—"}/109`,
+        ].filter(Boolean).join(" · ");
+        return `<a href="${xml(url)}"><text x="25" y="${109 + offset + i * 80}">${xml(row)}</text><text x="25" y="${130 + offset + i * 80}" font-size="14">${xml(detail)}</text><text x="25" y="${149 + offset + i * 80}" font-size="12">${xml(url)}</text></a>`;
       })
       .join("");
     const header = twoLine
-      ? `<text x="25" y="34" font-size="20" fill="#91b1ff">${xml(`ReceiptBench · ${label(s)} · Out of ${maximum}`)}</text><text x="25" y="55" font-size="14" fill="#adbbd0">${xml(`${v08PendingSummary} · ${v08ModeText}`)}</text>`
+      ? `<text x="25" y="34" font-size="20" fill="#91b1ff">${xml(`ReceiptBench · ${label(s)} · Out of ${maximum}`)}</text><text x="25" y="55" font-size="14" fill="#adbbd0">${xml(`${V08_BASELINE} · ${v08ModeText}`)}</text>`
       : `<text x="25" y="38" font-size="${title.length > 90 ? 15 : mixedModes ? 18 : 23}" fill="#91b1ff">ReceiptBench · ${xml(title)}</text>`;
     download(
       `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${178 + offset + runs.length * 80}"><rect width="100%" height="100%" fill="#151c29"/><g font-family="sans-serif" font-size="16" fill="white">${header}<text x="25" y="${72 + offset}" font-size="14">Selected receipts · one trial per task · reported times · full-suite warnings${index ? " (" + xml(modeName(s)) + ")" : ""} · independent replication not implied</text>${lines}<text x="25" y="${138 + offset + runs.length * 80}" font-size="13">Derived results · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · ${xml(dataset)} · ${xml(method)}</text></g></svg>`,

@@ -6,7 +6,7 @@ import {
   board,
   compareHref,
   display,
-  engine,
+  buildLabel,
   label,
   isCyberFrost,
   low,
@@ -152,7 +152,7 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
                     </td>
                     <td>
                       {rig(r)}
-                      <small>{engine(r)}</small>
+                      <small className="[overflow-wrap:anywhere] whitespace-normal!">{buildLabel(r)}</small>
                     </td>
                     <td>
                       <span className="rb-compact">{scoreHeading(s)} </span>
@@ -285,16 +285,15 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
             options={hardwareOptions}
             onChange={(hw) => change({ hw, sel: "" })}
           />
-          {!overview && <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />}
-          {overview && (
+          <ModelFilter runs={runs} value={s.model} onChange={(model) => change({ model, sel: "" })} />
+          {overview ? (
             <form role="search" className="board-search" onSubmit={e => { e.preventDefault(); search(e.currentTarget); }}>
               <button aria-label="Search receipts"><Mark k="search" /></button>
               <input ref={searchField} name="q" type="search" maxLength={160} defaultValue={s.q}
-                aria-label="Search models, recipes or runs" placeholder="Search models, recipes or runs" />
+                onChange={e => { if (!e.target.value && s.q) search(e.currentTarget.form!); }}
+                aria-label="Search models, builds or receipts" placeholder="Model, build or #receipt" />
             </form>
-          )}
-          <Pop
-            style="rb-btn search-popup"
+          ) : <Pop
             title="Search receipts"
             button={
               <>
@@ -322,7 +321,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
               </label>
               <button className="rb-btn primary">Search</button>
             </form>
-          </Pop>
+          </Pop>}
           <Pop
             panel="filters-dialog"
             heading="Filters"
@@ -371,7 +370,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         </div>
       )}
       {pins.length > 0 && (
-        <div className={"rb-row rb-chips" + (pins.length ? " rb-pins" : "")}>
+        <div className="rb-row rb-chips rb-pins">
           {pins.map((r) => (
             <button
               className="rb-chip"
@@ -384,10 +383,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
                     .join(","),
                 })
               }
-              aria-label={"Unpin " + runTitle(r) + " · " + c.variant(r) + " · " + ref(r)}
+              aria-label={"Unpin " + runTitle(r) + " · " + buildLabel(r) + " · " + ref(r)}
             >
               <Mark k="pin" size={14} />
-              {ref(r)} <span className="rb-pin-name">{runTitle(r)} · {c.variant(r)}</span>{" "}
+              {ref(r)} <span className="rb-pin-name">{buildLabel(r)} · {runTitle(r)}</span>{" "}
               {!c.rows.includes(r) ? " · outside view" : ""} <Mark k="close" size={14} />
             </button>
           ))}
