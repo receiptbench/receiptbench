@@ -116,7 +116,11 @@ function summarize(peers: (ReturnType<typeof readings> & { rank: number | null }
         tags.push({
           key: k,
           tone: "near",
-          label: gap + " fewer " + { correct: "correct", hard: "hard passes", met: "on time" }[k],
+          label: gap + " fewer " + {
+            correct: "correct",
+            hard: gap === 1 ? "hard pass" : "hard passes",
+            met: "on time",
+          }[k],
         });
     }
     if (index && index.spreadPct <= 3) tags.push({ tone: "info", label: "≤3% spread" });

@@ -1485,6 +1485,18 @@ test("Board color thresholds count full passes, never partial credit or missing 
   assert.equal(summarize().index, null);
 });
 
+test("hard-pass badges use the singular for a one-task gap and the plural for two", () => {
+  const leader = indexRun(1), run = timedRun(2);
+  // Keep speed badges out of the two visible slots.
+  run.metrics.c1_draftable_toks = 90;
+  run.metrics.ttft_ms_p50 = 350;
+  const badge = () => highlights([peer(leader), peer(run)], defaults)(run).tags.find(t => t.key === "hard")?.label;
+  assert.equal(badge(), "1 fewer hard pass");
+  run.evidence.no_think.points[108] = 1;
+  run.metrics.tool_eval_hard_score.no_think = 98;
+  assert.equal(badge(), "2 fewer hard passes");
+});
+
 test("sorting by chat speed includes measured runs without promoting them to ranked", () => {
   const a = indexRun(1), b = indexRun(2, 12), fast = timedRun(3), missing = timedRun(4);
   fast.metrics.c1_draftable_toks = 140;
