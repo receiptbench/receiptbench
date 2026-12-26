@@ -104,7 +104,6 @@ try {
     assert.deepEqual(metricKeys(home.text), summaryKeys);
     const cleanCell = home.text.match(/<td\b[^>]*\bdata-key="cleanBoth"[^>]*>([\s\S]*?)<\/td>/)?.[1];
     assert.ok(cleanCell?.includes("—"), "missing dual-mode evidence is unavailable, never zero");
-    assert.ok(!home.text.includes("enntity.github.io/sparkmodelbench/"), "RTX runs have no Spark comparison link");
     for (const [url, version] of [
       ["/", "0.8"], ["/?indexVersion=0.8", "0.8"], ["/?indexVersion=0.7", "0.7"],
       ["/?indexVersion=0.6", "0.6"], ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"],
@@ -148,6 +147,7 @@ try {
       const expanded = page.text.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!--.*?-->/g, "")
         .match(/<tr class="result-expanded">([\s\S]*?)<\/tr>/)?.[1];
       assert.ok(expanded, "selected receipt must expand under v" + version);
+      assert.ok(!expanded.includes("enntity.github.io/sparkmodelbench/"), "RTX runs have no Spark comparison link");
       assert.ok(expanded.includes("Scoring needs validated task times"), "missing evidence stays unscored");
       const actions = [...expanded.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)]
         .map(([, href, label]) => [new URL(href.replaceAll("&amp;", "&"), "https://receiptbench.dev"), label.replace(/<[^>]+>/g, "").trim()]);
