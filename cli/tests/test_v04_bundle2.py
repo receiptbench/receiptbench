@@ -1,4 +1,4 @@
-"""Comprehensive tests for ReceiptBench CLI 0.4.0 and receiptbench-bundle/2.
+"""Comprehensive tests for ReceiptBench CLI 0.4.x and receiptbench-bundle/2.
 
 All tests are CPU-only, deterministic, use only loopback HTTP servers (127.0.0.1:0)
 and mock subprocess probes (never invoking real GPU tools or external network calls).
@@ -405,7 +405,7 @@ def _build_full_bundle2(
 
 class VersionAndPinTests(unittest.TestCase):
     def test_version_and_bundle_format(self):
-        self.assertEqual(receiptbench.__version__, "0.4.0")
+        self.assertEqual(receiptbench.__version__, "0.4.1")
         self.assertEqual(BUNDLE_FORMAT, "receiptbench-bundle/2")
         self.assertEqual(BUNDLE_FORMAT_V1, "receiptbench-bundle/1")
         self.assertEqual(SUPPORTED_BUNDLE_FORMATS, ("receiptbench-bundle/1", "receiptbench-bundle/2"))
@@ -561,6 +561,68 @@ class SmoothnessTests(unittest.TestCase):
 
 
 class ActiveProbesTests(unittest.TestCase):
+    def test_tool_latency_replays_calls_without_saving_text(self):
+        requests = []
+
+        def handler(h, method, path, body):
+            requests.append(json.loads(body))
+            parts = [
+                {"delta": {"reasoning_content": "thinking"}},
+                {"delta": {"tool_calls": [{"id": f"call-{len(requests)}",
+                                           "function": {"name": "read_page", "arguments": "{"}}]}},
+                {"delta": {"tool_calls": [{"function": {"arguments": "}"}}]}, "finish_reason": "tool_calls"},
+            ]
+            _send_sse(h, ["data: " + json.dumps({"choices": [p]}) for p in parts] + ["data: [DONE]"])
+
+        srv, t, base = _start_mock_server(handler)
+        try:
+            result = probes_v2.probe_tool_latency(base, "demo", timeout=5)
+        finally:
+            _stop_mock_server(srv, t)
+        self.assertEqual(result["status"], "measured")
+        self.assertEqual(len(result["append_ms"]), 5)
+        self.assertEqual([t["function_ms"] for t in result["turns"]], result["append_ms"])
+        for timing in result["turns"]:
+            self.assertLessEqual(timing["first_delta_ms"], timing["function_ms"])
+            self.assertLessEqual(timing["function_ms"], timing["complete_ms"])
+        self.assertEqual(result["median_ms"], sorted(result["append_ms"])[2])
+        self.assertEqual(result["worst_ms"], max(result["append_ms"]))
+        self.assertNotIn("call-", json.dumps(result))
+        self.assertEqual(len(requests), 6)
+        for i in range(1, 6):
+            messages = requests[i]["messages"]
+            self.assertEqual(messages[:-2], requests[i-1]["messages"])
+            self.assertEqual(messages[-2]["tool_calls"][0]["function"]["arguments"], "{}")
+            self.assertEqual(messages[-1]["tool_call_id"], f"call-{i}")
+
+    def test_failed_tool_loop_has_no_partial_summary(self):
+        with mock.patch.object(probes_v2, "_next_tool_call",
+                               side_effect=[(3, {"id": "x"}), (4, {"id": "y"}), ValueError("private")]):
+            result = probes_v2.probe_tool_latency("http://localhost", "demo")
+        self.assertEqual(result, {"status": "unavailable", "failed_turn": 3, "reason": "ValueError"})
+
+    def test_lane_rates_preserve_serial_and_partial_overlap(self):
+        streams = [dict(first_delta_s=i, last_delta_s=5, wall_s=5, ttft_ms=i*100, completion_tokens=n,
+                        truncated=False, malformed_sse_lines=0) for i, n in enumerate([50, 50, 100, 100])]
+        probe = {"available": True, "repeats": []}
+        for duration in (1, 2, 4):
+            repeat = probes_v2._lane_diagnostics(
+                [dict(r, last_delta_s=i + duration) for i, r in enumerate(streams)], 100)
+            self.assertEqual(repeat["lane_tps"], [10, 10, 20, 20])
+            probe["repeats"].append(repeat)
+        self.assertEqual(probes_v2.lane_fairness(probe), {
+            "status": "measured", "p10_tps": 10, "p90_over_p10": 2,
+            "peak_output_lanes": [1, 2, 4], "lane_ttft_median_ms": [0, 100, 200, 300]})
+        self.assertEqual(probes_v2.lane_fairness({"status": "skipped"})["status"], "skipped")
+        for count in (None, 0, True, 101, 10**400):
+            row = probes_v2._lane_diagnostics([dict(streams[0], completion_tokens=count), *streams[1:]], 100)
+            self.assertIsNone(row["lane_tps"])
+            self.assertEqual(probes_v2.lane_fairness({"available": True,"repeats": [row]})["status"], "partial")
+        for change in ({"truncated": True}, {"malformed_sse_lines": 1}):
+            self.assertFalse(probes_v2._lane_diagnostics([{**streams[0], **change}, *streams[1:]], 100))
+        probe["repeats"].append({})
+        self.assertEqual(probes_v2.lane_fairness(probe)["status"], "unavailable")
+
     def test_staggered_c4_probe_and_skips(self):
         skipped = probes_v2.probe_staggered_c4("http://127.0.0.1:9", "m", context_window=8192)
         self.assertEqual(skipped["status"], "skipped")
@@ -586,6 +648,7 @@ class ActiveProbesTests(unittest.TestCase):
             self.assertEqual(res["status"], "measured")
             self.assertTrue(res["available"])
             self.assertEqual(len(res["repeats"]), 3)
+            self.assertEqual(probes_v2.lane_fairness(res)["status"], "measured")
             self.assertIsNotNone(res["max_gap_ms"])
             self.assertGreaterEqual(res["max_gap_ms_worst"], res["max_gap_ms"])
             self.assertIsNotNone(res["p99_itl_ms"])

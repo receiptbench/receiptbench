@@ -1,4 +1,4 @@
-"""ReceiptBench CLI 0.4.0 (bundle/2) active probes over /v1/chat/completions.
+"""ReceiptBench CLI 0.4.x (bundle/2) active probes over /v1/chat/completions.
 
 All probes are pure Python stdlib, deterministic given a salt, fail-soft (never
 crash a Certified run on an unsupported or text-only server), and never fabricate
@@ -91,7 +91,7 @@ def _post_json(url, payload, api_key=None, timeout=180, max_bytes=2 * 1024 * 102
         return status, json.loads(raw.decode("utf-8", errors="replace"))
 
 
-def _stream_sse_chat(url, payload, api_key=None, timeout=300):
+def _stream_sse_chat(url, payload, api_key=None, timeout=300, on_choice=None):
     """Run one streaming /v1/chat/completions call and return timing and SSE line stats."""
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=_headers(api_key, "text/event-stream"), method="POST")
@@ -127,6 +127,8 @@ def _stream_sse_chat(url, payload, api_key=None, timeout=300):
                         completion_tokens = ct
                 choices = obj.get("choices")
                 if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                    if on_choice:
+                        on_choice(choices[0], (ts - t0) * 1000)
                     if choices[0].get("finish_reason") is not None:
                         saw_finish = True
                 if has_token_delta(obj):
@@ -136,6 +138,8 @@ def _stream_sse_chat(url, payload, api_key=None, timeout=300):
         raise RuntimeError("empty stream")
     return {
         "wall_s": max(0.001, t1 - t0),
+        "first_delta_s": tok_times[0],
+        "last_delta_s": tok_times[-1],
         "ttft_ms": max(0.0, (tok_times[0] - t0) * 1000.0),
         "itl_deltas_ms": [(b - a) * 1000.0 for a, b in zip(tok_times, tok_times[1:])],
         "prompt_tokens": prompt_tokens,
@@ -148,6 +152,116 @@ def _stream_sse_chat(url, payload, api_key=None, timeout=300):
 
 def _r3(val):
     return round(float(val), 3) if val is not None and math.isfinite(val) else None
+
+
+def _lane_diagnostics(results, max_tokens):
+    """Keep queueing in the wall rate. Measure output overlap independently."""
+    if len(results) < 2 or any(
+        not r or r["truncated"] or r["malformed_sse_lines"]
+        for r in results
+    ):
+        return {}
+    # Half-open intervals avoid double counting adjacent output windows.
+    windows = [(r["first_delta_s"], r["last_delta_s"]) for r in results]
+    peak = None
+    if all(start < end for start, end in windows):
+        peak = max(sum(a <= start < b for a, b in windows) for start, _ in windows)
+    counts = [r["completion_tokens"] for r in results]
+    rates = None
+    if all(type(n) is int and 0 < n <= max_tokens for n in counts):
+        rates = [_r3(r["completion_tokens"] / r["wall_s"]) for r in results]
+    return {
+        "lane_ttft_ms": [_r3(r["ttft_ms"]) for r in results],
+        "lane_wall_s": [_r3(r["wall_s"]) for r in results],
+        "lane_completion_tokens": counts if rates else None,
+        "lane_tps": rates if rates and all(rates) else None,
+        "peak_output_lanes": peak,
+    }
+
+
+def lane_fairness(staggered):
+    if not staggered.get("available"):
+        return {"status": staggered.get("status", "unavailable")}
+    repeats = staggered["repeats"]
+    if not repeats or not all(r.get("lane_ttft_ms") for r in repeats):
+        return {"status": "unavailable"}
+    summary = {
+        "status": "partial",
+        "peak_output_lanes": [r["peak_output_lanes"] for r in repeats],
+        "lane_ttft_median_ms": [_r3(statistics.median(col)) for col in
+                                zip(*(r["lane_ttft_ms"] for r in repeats))],
+    }
+    rates = [r.get("lane_tps") for r in repeats]
+    if not all(rates):
+        return summary
+    floors = [percentile(row, 10) for row in rates]
+    ratios = [percentile(row, 90) / floor for row, floor in zip(rates, floors)]
+    return {**summary, "status": "measured", "p10_tps": _r3(statistics.median(floors)),
+            "p90_over_p10": _r3(statistics.median(ratios))}
+
+
+def _next_tool_call(url, payload, timeout):
+    # Reassemble a single forced call. Never execute model output.
+    call_id = name = args = ""
+    first = None
+    finish = None
+
+    def collect(choice, elapsed_ms):
+        nonlocal call_id, name, args, first, finish
+        finish = choice.get("finish_reason") or finish
+        delta = choice.get("delta") or {}
+        if delta.get("content"):
+            raise ValueError("unexpected assistant text")
+        for part in delta.get("tool_calls") or []:
+            if part.get("index", 0) != 0:
+                raise ValueError("multiple calls")
+            call_id += part.get("id") or ""
+            fn = part.get("function") or {}
+            name += fn.get("name") or ""
+            args += fn.get("arguments") or ""
+            if first is None and (name or args):
+                first = elapsed_ms
+
+    stream = _stream_sse_chat(url, payload, timeout=timeout, on_choice=collect)
+    if (stream["malformed_sse_lines"] or finish not in ("tool_calls", "stop")
+            or not call_id or name != "read_page" or json.loads(args) != {}):
+        raise ValueError("incomplete tool call")
+    timing = {"first_delta_ms": _r3(stream["ttft_ms"]), "function_ms": _r3(first),
+              "complete_ms": _r3(stream["wall_s"] * 1000)}
+    return timing, {"id": call_id, "type": "function",
+                    "function": {"name": name, "arguments": args}}
+
+
+def probe_tool_latency(base_url, model, timeout=60):
+    """Measure request to first function delta after each synthetic tool result."""
+    salt = secrets.token_hex(6)
+    messages = [{"role": "user", "content": f"Session {salt}. Keep calling read_page for the next page."}]
+    payload = {
+        "model": model, "messages": messages, "stream": True, "temperature": 0, "max_tokens": 128,
+        "tools": [{"type": "function", "function": {"name": "read_page",
+                   "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}}],
+        "tool_choice": {"type": "function", "function": {"name": "read_page"}},
+    }
+    samples = []
+    turn = 0
+    try:
+        url = normalize_openai_base_url(base_url) + "/chat/completions"
+        for turn in range(6):
+            timing, call = _next_tool_call(url, payload, timeout)
+            if turn:
+                samples.append(timing)
+            if turn < 5:
+                messages.extend([
+                    {"role": "assistant", "tool_calls": [call]},
+                    {"role": "tool", "tool_call_id": call["id"],
+                     "content": build_prefix(f"{salt}-{turn}", target_chars=2400)},
+                ])
+    except Exception as exc:
+        return {"status": "unavailable", "failed_turn": turn + 1,
+                "reason": type(exc).__name__}
+    times = [s["function_ms"] for s in samples]
+    return {"status": "measured", "append_ms": times, "turns": samples,
+            "median_ms": statistics.median(times), "worst_ms": max(times)}
 
 
 def recompute_staggered_summary(repeats_list, expected_streams):
@@ -276,6 +390,7 @@ def probe_staggered_c4(
         repeat_entries.append({
             "repeat": rep,
             "streams_ok": len(ok_res),
+            **_lane_diagnostics(results, int(max_tokens)),
             "streams_err": int(streams) - len(ok_res),
             "wall_s": _r3(rep_wall),
             "max_gap_ms": _r3(max(all_itls)) if all_itls else None,

@@ -1,7 +1,7 @@
 # receiptbench CLI
 
 ```
-python -m pip install --upgrade "receiptbench[hub]==0.4.0"
+python -m pip install --upgrade "receiptbench[hub]==0.4.1"
 receiptbench versions
 receiptbench run --submit
 ```
@@ -51,7 +51,7 @@ Optional precision & environmental flags:
 - `--start-state {cold,warm}`: self-reported machine thermal state before ReceiptBench begins warmup.
 - `--skip-prefix-replay` / `--skip-fidelity-probe`: skip the optional ~15s 32K prefix-cache replay or ~2s teacher-forced NLL probe.
 
-## CLI 0.4.0 (`receiptbench-bundle/2`)
+## CLI 0.4.1 (`receiptbench-bundle/2`)
 
 Starting in `0.4.0`, `receiptbench run` writes signed `receiptbench-bundle/2` archives while keeping the pinned `sparklab` and `tool-eval-bench` commits unchanged. `receiptbench validate` and the submission bot continue to accept legacy `receiptbench-bundle/1` archives.
 
@@ -59,6 +59,10 @@ Additional probes and provenance written on Certified runs (skipped cleanly on `
 
 - **Smoothness observer (`probes/smoothness.json`):** passive `127.0.0.1` loopback SSE observer wrapping `sparklab` without modifying requests or signed CSVs. Records `itl_chunk_*`, `tbt_ms_*`, `burst_ratio`, `ttft_p95_ms`/`ttft_p99_ms`, and separates `malformed_sse_lines` from benign `:` keep-alive comments. Opt out with `--no-smoothness-proxy`.
 - **Staggered `4x16K` (`probes/staggered_c4.json`):** 4 salted `~16K`-token streams launched 1 s apart (256 output tokens, 3 repeats). Opt out with `--skip-staggered`; skipped automatically below 17K context.
+- **Unscored agent diagnostics** appear in the terminal and signed `provenance/agent_diagnostics.json` on full runs. They have no effect on ranking or eligibility.
+  - Tool latency measures request start to first streamed function name or arguments after each of five synthetic page results (~2,400 characters each). The first forced call primes the conversation. The receipt stores all five times, median and worst in ms. No tools execute. Unsupported or incomplete calls give an unavailable result. Opt out with `--skip-tool-latency`.
+  - Each tool turn also records time to first output (including reasoning) and stream completion. Function latency can include server buffering and reasoning.
+  - C4 fairness uses each staggered lane’s reported completion tokens divided by full request time, including waiting and prefill. The summary reports the median of repeat p10 rates and the median of repeat p90/p10 ratios (1 means equal rates). It includes serialized runs. Compare median first-output times by launch order and peak overlapping output windows per repeat. These windows span first to last delta, including pauses. They cannot establish GPU concurrency. A single-delta stream makes overlap unknown (`?`). Missing usage preserves timing but omits rates. Raw per-lane data is in `probes/staggered_c4.json`. Opt out with `--skip-staggered`.
 - **32K replay parity (`probes/prefix_replay.json`):** extends 32K replay with `cached_tokens_reused`, `reuse_ratio` (from `usage.prompt_tokens_details.cached_tokens`, `null` if omitted), and a Pass 3 cold-vs-warm greedy 8-token parity check.
 - **C8-vs-C1 batch parity (`probes/batch_parity.json`):** 8 salted prompts (`64` tokens, `temperature=0`, `seed=42`) run solo and concurrently, logging `top1_match_rate` and optional `mean_kl`. Opt out with `--skip-batch-parity`.
 - **Vision sanity (`probes/vision.json`):** 3 small deterministic pure-Python CC0 PNG images (OCR `"42"`, solid red swatch, 3 blue circles). Marks text-only servers `unsupported` or use `--text-only` / `--skip-vision-probe`.
