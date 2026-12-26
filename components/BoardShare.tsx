@@ -128,6 +128,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       source: "https://receiptbench.dev" + publicReceiptPath(r,s),
       id: r.run_id,
       receipt: ref(r),
+      latestRunId: r.latest_run_id ?? r.run_id,
       sha256: r.bundle_sha256,
       submitter: r.submitter,
       hardware: rig(r),

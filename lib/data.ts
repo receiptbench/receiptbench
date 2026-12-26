@@ -1,4 +1,5 @@
 import { EXAMPLE_RUNS } from "./examples";
+import { linkBuilds } from "./build-history";
 import {
   BUNDLE2_METRIC_KEYS,
   checkRow,
@@ -111,9 +112,7 @@ async function getDatasetRuns(): Promise<Run[]> {
         const entry = isDefault && typeof row.bundle_sha256 === "string"
           ? (archive as Record<string, { id: string; data: unknown }>)[row.bundle_sha256] : undefined;
         const evidence = readEvidence(row, entry?.id === row.run_id ? entry.data : row.evidence);
-        const { engine, engine_version, stack_hash, spec_decoding, launch_args } = row.software;
-        const software = { engine, engine_version, stack_hash, spec_decoding };
-        const inferred_fidelity = inferFidelityTier(row.quant, launch_args);
+        const inferred_fidelity = inferFidelityTier(row.quant, row.software.launch_args);
         const computed = inferDivision({ ...rest, disclosure, notes, software: row.software }, isDefault);
         const resolved = resolvePublishedDivision(isV2, rawDivision, computed);
         const inferred_division = resolved.division;
@@ -133,7 +132,6 @@ async function getDatasetRuns(): Promise<Run[]> {
           ...(single_mode_model !== undefined ? { single_mode_model } : {}),
           evidence,
           hardware,
-          software,
           inferred_fidelity,
           inferred_division,
           division_reason,
@@ -143,7 +141,7 @@ async function getDatasetRuns(): Promise<Run[]> {
       }
     } catch {}
   }
-  return rows;
+  return linkBuilds(rows);
 }
 
 /** Real rows from the dataset. On Preview with examples on, the example runs are added after them. */

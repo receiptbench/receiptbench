@@ -196,16 +196,17 @@ async function RunDetails({run}: {run: Run}) {
     : datasetUrl().replace(/\/$/, "") + "/resolve/main/" + (run.bundle_path?.replace(/^\/+/, "") || "submissions/" + encodeURIComponent(run.run_id) + ".rbz");
   const ranked = isRanked(run.cert_level);
 
-  const onFrontier = ranked && pool.length >= 2 && frontierIds(pool).has(run.run_id);
+  const current = pool.filter(r => !r.latest_run_id);
+  const onFrontier = ranked && current.length >= 2 && frontierIds(current).has(run.run_id);
   // Use the leaderboard's exact ranks in this hardware class, independent of a visitor's filters.
 
   const key = hardwareKey(run);
-  const cohort = pool.filter(r => hardwareKey(r) === key);
+  const cohort = current.filter(r => hardwareKey(r) === key);
   // Send only score summaries to the preset switcher, never the entire pool.
   const scoreForPreset = (tilt: RankTilt) => {
     const breakdown = indexBreakdown(run, tilt, pool);
     if (!breakdown) return { breakdown, count: 0, rigCount: 0 };
-    const overallPool = pool
+    const overallPool = current
       .filter((r) => overallScore(r, tilt, pool) !== null)
       .sort((a, b) => overallScore(b, tilt, pool)! - overallScore(a, tilt, pool)!);
     const rig = overallPool.filter((r) => hardwareKey(r) === key);
@@ -365,7 +366,7 @@ async function RunDetails({run}: {run: Run}) {
       <section aria-labelledby="metrics">
         <h2 id="metrics" className="sr-only">Key metrics</h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {HERO.map((t) => <HeroTile key={t.field} run={run} pool={pool} t={t} />)}
+          {HERO.map((t) => <HeroTile key={t.field} run={run} pool={current} t={t} />)}
         </dl>
       </section>
 

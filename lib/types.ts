@@ -143,6 +143,8 @@ export type Evidence = Partial<Record<Mode, TaskEvidence>> & { version: 1; grid?
 export type Run = {
   evidence?: Evidence;
   run_id: string;
+  /** Derived by the site after validation. Only earlier revisions have a pointer. */
+  latest_run_id?: string;
   submitter: string;
   submitted_at: string;
   spec_version: string;

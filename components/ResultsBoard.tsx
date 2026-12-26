@@ -10,6 +10,7 @@ import {
   label,
   isCyberFrost,
   low,
+  needsHistory,
   methodHref,
   runTitle,
   parseView,
@@ -37,6 +38,7 @@ import {
 } from "./BoardControls";
 import { ChartPanel, detail, Ticket } from "./BoardCharts";
 import { IndexTools, IndexTable } from "./IndexTable";
+import { BuildScope } from "./BuildHistory";
 import { Share } from "./BoardShare";
 import { FilterForm } from "./BoardFilters";
 import { boardChange, chips, filterPatch, resetFilters } from "@/lib/filters";
@@ -62,7 +64,7 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
         <Toggle
           title="Group results"
           options={[
-            ["all", "All runs"],
+            ["all", "Flat list"],
             ["model", "By model"],
           ]}
           value={s.group ? "model" : "all"}
@@ -147,6 +149,7 @@ function ReceiptTable({ s, c, change, runs }: Controls & { c: Result; runs: Run[
                       <small>
                         {r.example && "Example · "}
                         Receipt {ref(r)} · {!s.group && isCyberFrost(r) && "Cyber-Frost · "}
+                        {r.latest_run_id && "Earlier · "}
                         {s.group ? "@" + r.submitter : r.quant} · {r.model_revision.slice(0, 9)}
                       </small>
                     </td>
@@ -257,8 +260,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
     <button className="rb-link" onClick={() => change(undo, false)}>Undo</button>
   );
   const clear = () => change(filterPatch(s, { ...s, ...resetFilters, base: "points" }));
-  const search = (form: HTMLFormElement) =>
-    change({ q: String(new FormData(form).get("q")).trim(), ids: "", sel: "" });
+  const search = (form: HTMLFormElement) => {
+    const next = { q: String(new FormData(form).get("q")).trim(), ids: "", sel: "" };
+    change({ ...next, history: s.history || needsHistory(runs, next) });
+  };
   const show = s.table || !measured.length;
   const reason = excluded.length ? (
     <Pop
@@ -281,7 +286,8 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
       <div className="rb-row spread rb-intro">
         <div>
           <h1 tabIndex={-1} ref={intro}>Local AI leaderboard</h1>
-          <RunSource runs={pool} total={runs.filter(r => !r.example).length} dataset={dataset} />
+          <RunSource runs={pool} total={runs.filter(r => !r.example).length} dataset={dataset}
+            latest={!s.history && c.histories.size > 0} />
         </div>
         <div className={"rb-row rb-tools" + (overview ? " overview-tools" : "")}>
           <Select
@@ -345,7 +351,10 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         </div>
       </div>
       {overview ? <IndexTools {...props} /> : <>
-        <button className="rb-link self-start" onClick={()=>change(s.m==="index"?{table:true}:{m:"index",table:true,mode:"no_think",sort:"rank",reverse:false,sel:""})}>← Leaderboard overview</button>
+        <div className="rb-row spread">
+          <button className="rb-link" onClick={()=>change(s.m==="index"?{table:true}:{m:"index",table:true,mode:"no_think",sort:"rank",reverse:false,sel:""})}>← Leaderboard overview</button>
+          <BuildScope {...props} />
+        </div>
         <Workload {...props} />
       </>}
       {(s.group || filters.length > 0 || (undo && !pins.length)) && (
@@ -434,7 +443,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           <h2>{pool.length ? "No measurements for this view" : "No matching receipts"}</h2>
           <p>
             {!pool.length
-              ? "Review the exclusions or broaden your filters."
+              ? c.matchCount ? "Only earlier runs match your filters." : "Review the exclusions or broaden your filters."
               : s.m === "index"
                 ? "ReceiptIndex needs validated task times (both thinking modes for v0.8), repeat measurements and speed results. You can still inspect these runs."
               : s.m === "strict"
@@ -444,6 +453,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
           <div className="rb-row">
             {!pool.length ? (
               <>
+                {!!c.matchCount && <button className="rb-btn primary" onClick={() => change({ history: true })}>Show earlier runs</button>}
                 {reason}
                 {filters.length > 0 && <button className="rb-btn primary" onClick={clear}>
                   Clear filters

@@ -960,7 +960,7 @@ export function Comparison({ runs, dataset }: { runs: Run[]; dataset: string }) 
                           </small>
                         </button>
                         <Link className="rb-link" href={detail(r, s)}>
-                          {r.example && "Example · "}View {ref(r)}
+                          {r.example && "Example · "}{r.latest_run_id ? "Earlier · " : "View "}{ref(r)}
                         </Link>
                       </th>
                     ))}

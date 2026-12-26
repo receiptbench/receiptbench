@@ -1,4 +1,5 @@
 import { modelBaseFamily, modelFamilyTitle, resolveFidelity } from "./fidelity.ts";
+import { buildHistories } from "./build-history.ts";
 import { readEvidence } from "./evidence.ts";
 import { HARDWARE, engineFullLabel, engineLabel, hardwareKey, hardwareLabel } from "./hardware.ts";
 import { day } from "./format.ts";
@@ -58,6 +59,7 @@ export type View = {
   clean: boolean;
   complete: boolean;
   group: boolean;
+  history: boolean;
   full: boolean;
   table: boolean;
   curve: boolean;
@@ -91,6 +93,7 @@ export const defaults: View = {
   clean: false,
   complete: false,
   group: false,
+  history: false,
   full: false,
   table: true,
   curve: false,
@@ -309,6 +312,7 @@ export function parseView(p: URLSearchParams, runs: Run[]): View {
   s.hw = (hardware || (preferSpark ? "spark-2x" : "all")).slice(0, 240);
   if (s.hw === "rtx-pro") s.hw = "rtx-pro-blackwell";
   if (!p.has("group") && p.get("view") === "models") s.group = true;
+  s.history = p.has("history") ? p.get("history") === "1" : needsHistory(runs, s);
   s.table = p.get("table") !== "0" && p.get("view") !== "chart";
   if (legacy && p.get("dir")) s.reverse = p.get("dir") === (low(s) ? "desc" : "asc");
   return s;
@@ -323,6 +327,7 @@ export function query(s: View) {
   for (const k of Object.keys(s) as (keyof View)[]) {
     if (s[k] !== defaults[k]) p.set(k === "sort" ? "order" : k, typeof s[k] === "boolean" ? String(Number(s[k])) : String(s[k]));
   }
+  if (!s.history && (s.q || s.ids)) p.set("history", "0");
   return p.toString();
 }
 // Share only public display settings, never search terms, selections or pins.
@@ -331,6 +336,7 @@ export function publicReceiptPath(r: Run, s: View) {
     indexVersion:s.indexVersion, m:s.m, limit:String(s.limit), set:s.set, mode:s.mode,
   });
   if (mix(s) && s.corpus !== "both") params.set("corpus", s.corpus);
+  if (s.history) params.set("history", "1");
   return "/run/" + encodeURIComponent(r.run_id) + "?" + params;
 }
 
@@ -546,6 +552,15 @@ export function matchesSearch(r: Run, search: string) {
     });
 }
 
+// An explicit older receipt or search for an earlier version must still work
+// in saved links. Broad searches start with current builds.
+export function needsHistory(runs: Run[], s: Pick<View, "q" | "ids" | "sel">) {
+  const ids = new Set([s.sel, ...s.ids.split(",")]);
+  if (runs.some(r => r.latest_run_id && ids.has(r.run_id))) return true;
+  const matches = s.q.trim() ? runs.filter(r => matchesSearch(r, s.q)) : [];
+  return matches.length > 0 && matches.every(r => !!r.latest_run_id);
+}
+
 // Each task belongs to exactly one bucket. The two modes have separate clocks.
 // This is a diagnostic over the full suite, independent of ranking and the mode picker.
 export function cleanPasses(r: Run, limit: number) {
@@ -583,9 +598,23 @@ export function measures(r: Run, s: View) {
 }
 
 export function board(runs: Run[], s: View) {
-  const excluded = runs.map((r) => ({ r, why: reasons(r, s) })).filter((x) => x.why.length);
-  const out = new Set(excluded.map((x) => x.r));
-  const pool = runs.filter((r) => !out.has(r));
+  // Select one representative before any filters. A stricter filter must
+  // never put an older, faster revision back in the ranking pool.
+  const histories = buildHistories(runs);
+  const excluded: { r: Run; why: string[] }[] = [];
+  const pool: Run[] = [];
+  let latestCount = 0, matchCount = 0;
+  for (const r of runs) {
+    const why = reasons(r, s);
+    const visible = s.history || !r.latest_run_id;
+    if (why.length) {
+      if (visible) excluded.push({ r, why });
+    } else {
+      if (!r.latest_run_id) latestCount++;
+      matchCount++;
+      if (visible) pool.push(r);
+    }
+  }
   const scores = new Map(pool.map((r) => [r, value(r, s, runs)]));
   const score = (r: Run) => scores.get(r) ?? null;
   const measured = pool
@@ -600,10 +629,10 @@ export function board(runs: Run[], s: View) {
   // A filtered Index view should never promote the only visible run to first.
   const classes = new Set(pool.map(hardwareKey));
   const peers = s.m === "index"
-    ? runs.filter(r => classes.size === 1 && classes.has(hardwareKey(r)))
+    ? runs.filter(r => !r.latest_run_id && classes.size === 1 && classes.has(hardwareKey(r)))
     : pool;
   const rankScores = peers === pool ? scores : new Map(peers.map(r => [r, scores.has(r) ? score(r) : provisionalIndex(r, s.indexVersion)?.total ?? null]));
-  const ranked = peers === pool ? measured : peers.filter(r => rankScores.get(r) != null)
+  const ranked = peers === pool ? measured.filter(r => !r.latest_run_id) : peers.filter(r => rankScores.get(r) != null)
     .sort((a,b) => rankScores.get(b)! - rankScores.get(a)!);
   let place = 0;
   const positions = new Map(
@@ -663,6 +692,7 @@ export function board(runs: Run[], s: View) {
   const chartRows = rows.filter((r) => score(r) != null);
   return {
     pool, excluded, measured, sections, rank, rankCount: ranked.length, score, all, rows, chartRows, pick, pins,
+    histories, latestCount, matchCount,
     hasSelection: !!selected,
     rigScore: (r: Run) => rankScores.get(r) ?? null,
     variant: runVariants(runs),

@@ -19,6 +19,7 @@ import type { Run } from "@/lib/types";
 import { indexMax, indexMethod, indexParts, indexPending, isTaskIndex, isV08Index, isV08Score, maxDeviationPct, V08_BASELINE, V08_BUNDLE1_MAX } from "@/lib/receipt-index";
 import { DivisionBadge } from "./Badge";
 import { Mark, Mode, Pop, ScoringVersion, Toggle, type Controls } from "./BoardControls";
+import { BuildHistory, BuildScope } from "./BuildHistory";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, ScoredTasks, Tags } from "./RunSummary";
 import { setupText } from "@/lib/local-run";
@@ -66,7 +67,7 @@ function ViewOptions({ s, change }: Controls) {
   );
 }
 
-export function IndexTools({ s, change }: Controls) {
+export function IndexTools({ s, change, c }: Controls & { c: Result }) {
   return (
     <div className="rb-row spread result-tools">
       <Toggle
@@ -75,6 +76,7 @@ export function IndexTools({ s, change }: Controls) {
         options={[["summary", "Summary"], ["full", "All metrics"], ["charts", "Charts"]]}
         onChange={key => change(key === "charts" ? { table: false, sort: "rank", reverse: false } : { full: key === "full" })}
       />
+      <BuildScope {...{ s, change, c }} />
       <div className="rb-row result-settings">
         <Limit {...{ s, change }} />
         <ViewOptions s={s} change={change} />
@@ -258,7 +260,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
       </th>
     );
   }
-  const title = s.group ? "Quantization & build" : "Model & build";
+  const title = s.group ? "Build & quantization" : "Build & model";
   return (
     <div className="result-board">
       <div className="rb-row spread rb-small result-key">
@@ -294,7 +296,9 @@ export function IndexTable({ s, c, change, runs }: Props) {
         <Pop title={"Guide · v" + s.indexVersion} button={"Guide · v" + s.indexVersion} style="rb-link">
           <p><strong>Clean passes.</strong> The same task earns full credit without warnings in both thinking modes. Each attempt gets its own time limit. Changing the limit leaves scores and ranks unchanged.</p>
           <p><strong>Full passes.</strong> Correct tasks in the selected mode, regardless of time or warnings. Hard tasks, on-time counts and warnings also use that mode.</p>
-          <p><strong>Rig rank.</strong> All scored runs on the same hardware count, even when filtered. A check marks a best value, a minus shows a gap of one or two tasks, and a dash means unavailable.</p>
+          <p><strong>Latest.</strong> Each build ranks once, using its newest qualifying run even if it slowed down. Expand a row for its history. All runs also shows earlier receipts.</p>
+          <p><strong>Rig rank.</strong> Filters keep the same hardware ranking. A check marks a best value, a minus shows a gap of one or two tasks, and a dash means unavailable.</p>
+          <Link className="rb-link" href="/standard#build-history">How builds are grouped →</Link>
           <p><strong>Overall.</strong>{" "}{v08Index ? V08_BASELINE : (
             <>
               ReceiptIndex v{s.indexVersion} uses thinking off.
@@ -311,9 +315,6 @@ export function IndexTable({ s, c, change, runs }: Props) {
           </button>
         </div>
       )}
-      <p className="rb-small result-explainer">
-        <strong>Clean passes</strong> require full credit without warnings in both modes{s.limit ? ", each within " + deadline(s) : ""}. 109 tasks · Unscored.
-      </p>
       <table className="result-grid" data-summary={!s.full}>
         <caption className="sr-only">
           ReceiptIndex and measurements. Pick up to three runs to compare. Select a recipe for its breakdown.
@@ -345,11 +346,15 @@ export function IndexTable({ s, c, change, runs }: Props) {
                 expanded = s.sel === r.run_id;
               const { title: model, release, source } = modelLabel(r);
               const build = buildLabel(r);
+              const versions = c.histories.get(r.latest_run_id ?? r.run_id);
+              const rank = mixed ? null : c.rank(r);
+              const podium = rank != null && rank <= 3 ? rank : undefined;
               const label = [runTitle(r), build, r.quant, ref(r)].join(" · ");
               const v08 = data.index && isV08Score(data.index) ? data.index : null;
               return (
                 <Fragment key={r.run_id}>
-                  <tr data-run={r.run_id} data-open={expanded} className="result-line">
+                  <tr data-run={r.run_id} data-open={expanded} data-podium={podium}
+                    data-earlier={r.latest_run_id ? "true" : undefined} className="result-line">
                     <td>
                       <label className="result-pick">
                         <input
@@ -368,8 +373,8 @@ export function IndexTable({ s, c, change, runs }: Props) {
                       </label>
                     </td>
                     <td>
-                      <span className="result-mobile">Rig rank </span>
-                      {mixed ? "—" : (c.rank(r) ?? "—")}
+                      <span className="sr-only">Rig rank </span>
+                      <span className={podium ? "result-stub" : "result-place"}>{rank ?? "—"}</span>
                     </td>
                     <th scope="row">
                       <button
@@ -379,7 +384,14 @@ export function IndexTable({ s, c, change, runs }: Props) {
                       >
                         <Mark k={expanded ? "down" : "right"} />
                         <span>
-                          {r.example && "Example · "}
+                          <span className="result-build">{r.example && "Example · "}{build}</span>
+                          <span className="result-ref"> {ref(r)}</span>
+                          {r.latest_run_id ? (
+                            <span className="build-count earlier">Earlier run</span>
+                          ) : versions && (
+                            <span className="build-count">{versions.length} runs</span>
+                          )}
+                          <small className="result-model">
                           {s.group ? r.quant : model}
                           {release && (
                             <span className="result-release" title={source || r.model_lineage
@@ -388,8 +400,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                               <span className="sr-only"> Release </span>{release}
                             </span>
                           )}
-                          <span className="result-ref"> {ref(r)}</span>
-                          <small className="result-build">{build}</small>
+                          </small>
                           <small>
                             {!s.group && r.quant + " · "}
                             {(mixed || r.hardware.hardware_class === "custom") && rig(r) + " · "}
@@ -426,7 +437,8 @@ export function IndexTable({ s, c, change, runs }: Props) {
                         </>
                       );
                       return (
-                        <td key={k} data-key={k} data-tone={gap === 0 ? "best" : gap ? "near" : undefined}>
+                        <td key={k} data-key={k} data-tone={gap === 0 ? "best" : gap ? "near" : undefined}
+                          data-leader={data.marks[k as keyof Summary["marks"]] === 0 || undefined}>
                           <span className="result-mobile">
                             {l} <small>{u}</small>
                           </span>
@@ -469,7 +481,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                           ) : (
                             number
                           )}
-                          {(s.full || k === "cleanBoth") && !!cap && n != null && (
+                          {(s.full || k === "cleanBoth" || k === "rank") && !!cap && n != null && (
                             <span className="result-bar" aria-hidden="true">
                               <i style={{ width: Math.min(100, (n / cap) * 100) + "%" }} />
                             </span>
@@ -481,6 +493,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
                   {expanded && (
                     <tr className="result-expanded">
                       <td colSpan={3 + columns.length}>
+                        {versions && <BuildHistory runs={versions} s={s} selected={r} />}
                         <ExpandedResult r={r} data={data} s={s} url={url} />
                       </td>
                     </tr>
@@ -492,7 +505,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         ))}
       </table>
       <p className="rb-small">
-        Rig rank includes all scored runs on the same hardware. Open a score for its receipt or pick up to three to compare.
+        Only the latest run of each build can rank. Open a score for its receipt or pick up to three to compare.
       </p>
     </div>
   );

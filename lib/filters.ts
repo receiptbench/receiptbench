@@ -33,7 +33,7 @@ export function boardChange(view: View, patch: Partial<View>, pending: Partial<V
   if (next.m !== view.m && patch.wait === undefined) next.wait = 0;
   if (next.m === "index" && next.table) next.set = "all";
   const changed = (Object.keys(next) as (keyof View)[]).filter(k => next[k] !== view[k]);
-  const transient = ["sel", "table", "full", "curve", "tradeoffs", "sort", "reverse", "group"];
+  const transient = ["sel", "table", "full", "curve", "tradeoffs", "sort", "reverse", "group", "history"];
   if (changed.some(k => !transient.includes(k))) {
     return { next, undo: Object.fromEntries(changed.map(k => [k, view[k]])) as Partial<View> };
   }
@@ -70,6 +70,7 @@ export function filterCounts(runs: Run[], draft: View) {
   const counts = new Map<string, number>();
   let all = 0;
   for (const r of runs) {
+    if (!draft.history && r.latest_run_id) continue;
     if (reasons(r, anyModel).length) continue;
     const key = modelFamily(r).toLowerCase();
     counts.set(key, (counts.get(key) ?? 0) + 1);

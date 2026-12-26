@@ -2,7 +2,9 @@
 .rb-home,
 .rb-detail {
   --task: light-dark(#6233a6, #ceb3ff);
-  --speed: light-dark(#005d83, #76d8ff);
+  --speed: light-dark(#005d83, #68dfff);
+  --latency: light-dark(#9e4509, #ffb978);
+  --warning: light-dark(#a52155, #ff94b5);
   --near: light-dark(#765000, #ffdb68);
   --review: light-dark(#8b3a06, #ffac71);
   --success: light-dark(#00644e, #62e4c1);
@@ -75,8 +77,22 @@
   font-size: 14px;
   padding-inline: 18px;
 }
-.result-line:focus-within {
+.build-scope {
+  margin-inline-end: auto;
+}
+.build-scope .rb-switch {
+  background: transparent;
+}
+.build-scope .rb-switch button {
+  padding-inline: 12px;
+}
+.build-scope .rb-switch button[aria-pressed="true"] {
   background: var(--rb-soft);
+  color: var(--rb-accent);
+}
+.build-scope button span {
+  font: 600 12px var(--tabular);
+  margin-inline-start: 4px;
 }
 .result-board {
   display: grid;
@@ -193,10 +209,6 @@
   font-style: normal;
   font-size: 0.72em;
 }
-.result-line td[data-key="rank"],
-.result-grid thead [aria-sort] {
-  color: var(--rb-accent);
-}
 .result-line td[data-key="warnings"] {
   font: 600 15px var(--font-geist);
 }
@@ -206,18 +218,52 @@
   align-items: center;
   gap: 4px;
 }
-.result-line td[data-tone="best"],
-.result-tags [data-tone="best"] {
-  color: var(--success);
-  background: light-dark(#d9f5ea, #103931);
-}
-.result-line td[data-tone="near"],
 .result-tags [data-tone="near"] {
   color: var(--near);
   background: light-dark(#fff2c7, #3d341d);
 }
-.result-line:is(:hover, [data-open="true"]) {
-  background: color-mix(in srgb, var(--rb-accent) 6%, var(--panel));
+.result-line[data-podium="1"] { --metal: #ffd269; --edge: #c38a19; }
+.result-line[data-podium="2"] { --metal: #cddcf3; --edge: #7587a3; }
+.result-line[data-podium="3"] { --metal: #f1a578; --edge: #b4673e; }
+.result-line {
+  --wash: color-mix(in srgb, var(--metal, transparent) 19%, transparent);
+  background: linear-gradient(95deg, var(--wash), transparent 45%);
+  transition: background-color 140ms ease;
+}
+.result-line:is(:hover, :focus-within, [data-open="true"]) {
+  background-color: color-mix(in srgb, var(--rb-accent) 7%, var(--panel));
+}
+.result-line:is([data-open="true"], :has(input:checked)) > td:first-child {
+  box-shadow: inset 3px 0 var(--rb-accent);
+}
+.result-place {
+  color: var(--muted);
+  font: 600 17px var(--tabular);
+}
+/* A torn receipt stub. The number is the actual rig rank, including ties. */
+.result-stub {
+  display: inline-grid;
+  position: relative;
+  place-items: center;
+  width: 34px;
+  height: 42px;
+  padding-bottom: 8px;
+  border-radius: 5px 5px 0 0;
+  clip-path: polygon(0 0,100% 0,100% 100%,87.5% 91%,75% 100%,62.5% 91%,50% 100%,37.5% 91%,25% 100%,12.5% 91%,0 100%);
+  font: 800 23px/1 var(--tabular);
+  color: #191e2b;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--metal) 62%, white), var(--metal) 55%, var(--edge));
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.result-stub::after {
+  content: "";
+  position: absolute;
+  inset: auto 3px 10px;
+  border-bottom: 1px dashed currentColor;
+  opacity: .65;
+}
+@media (prefers-reduced-motion: reduce) {
+  .result-line { transition: none; }
 }
 .result-pick {
   display: grid;
@@ -250,20 +296,33 @@
 }
 .result-grid .result-recipe .result-build {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 700;
+}
+.result-recipe .result-model {
+  color: var(--ink);
+  font-weight: 500;
+}
+.build-count {
+  display: inline-block;
+  margin-inline-start: 7px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--rb-accent) 11%, var(--panel));
+  color: var(--rb-accent);
+  font: 650 12px/1.25 var(--font-geist);
+  white-space: nowrap;
+}
+.build-count.earlier {
+  color: var(--muted);
+  background: var(--panel2);
 }
 .result-ref {
   color: var(--muted);
   font: 500 12px var(--tabular);
   white-space: nowrap;
 }
-.result-explainer strong,
-.result-grid [data-key="cleanBoth"],
 .result-clean dl div:last-child {
   color: var(--success);
-}
-.result-grid [data-key="cleanBoth"] .result-bar i {
-  background-color: currentColor;
 }
 .result-clean dl {
   display: flex;
@@ -337,6 +396,77 @@
   padding: 16px;
   text-align: left;
   background: var(--bg);
+}
+.build-history {
+  padding-bottom: 15px;
+  margin-bottom: 16px;
+  border-bottom: 1px dashed var(--line-strong);
+  font-size: 14px;
+}
+.build-history .result-caption {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.build-history li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 10em 8em 6em;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 3px 12px;
+  border-inline-start: 3px solid var(--line);
+  text-align: right;
+}
+.build-history li[aria-current] {
+  border-inline-start-color: var(--rb-accent);
+  background: var(--panel);
+}
+.build-revision, .build-compare {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+}
+.build-history .build-revision {
+  align-items: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.build-revision:is(:hover, :focus-visible) span {
+  text-decoration: underline;
+}
+.build-revision time {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.build-score, .build-speed {
+  font: 550 14px var(--tabular);
+}
+.build-score {
+  display: grid;
+  grid-template-columns: 1fr 4.6em;
+}
+.build-score span { color: var(--muted); }
+.build-score [data-change="1"], .build-current { color: var(--success); }
+.build-score [data-change="-1"] { color: var(--warning); }
+.build-speed { color: var(--speed); }
+.build-current { font-weight: 650; }
+.build-notice {
+  border-left: 3px solid var(--rb-accent);
+  padding: 10px 14px;
+  background: var(--panel2);
+}
+@media (max-width: 720px) {
+  .build-history li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .build-revision { grid-column: 1/-1; }
+  .build-score { grid-template-columns: auto auto; gap: 10px; justify-self: start; }
+  .build-speed { display: none; }
+  .build-current { line-height: 44px; }
 }
 .score-lines {
   display: grid;
@@ -450,13 +580,48 @@
 .run-context:not(:has(.result-tags span, strong, .rb-row span)) {
   display: none;
 }
-:is(.run-context, .result-notes) .result-tags :is([data-key="hard"], [data-key="correct"], [data-key="met"]) {
-  background: light-dark(#efe5ff, #332944);
-  color: var(--task);
+/* Use the same ink for the heading, measurement, winner and receipt. */
+:is(.result-grid, .result-tags, .run-strip) [data-key="rank"] { --metric: var(--rb-accent); }
+:is(.result-grid, .result-tags, .run-strip) [data-key="cleanBoth"] { --metric: var(--success); }
+:is(.result-grid, .result-tags, .run-strip) :is([data-key="correct"], [data-key="hard"], [data-key="met"]) { --metric: var(--task); }
+:is(.result-grid, .result-tags, .run-strip) :is([data-key="solo"], [data-key="eight"]) { --metric: var(--speed); }
+:is(.result-grid, .result-tags, .run-strip) :is([data-key="first"], [data-key="replay"]) { --metric: var(--latency); }
+:is(.result-grid, .result-tags, .run-strip) [data-key="warnings"] { --metric: var(--warning); }
+.result-grid thead th[data-key]:not([data-key="name"]),
+.result-line td[data-key], .run-strip [data-key] {
+  color: var(--metric, var(--ink));
 }
-:is(.run-context, .result-notes) .result-tags :is([data-key="solo"], [data-key="first"], [data-key="eight"]) {
-  background: light-dark(#d9f4ff, #143444);
-  color: var(--speed);
+.result-grid thead th[data-key]:not([data-key="name"]) {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: calc(100% - 12px) 3px;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+.result-tags [data-tone="best"],
+.result-line td[data-leader] {
+  color: var(--metric, var(--success));
+  background-color: color-mix(in srgb, var(--metric, var(--success)) 10%, transparent);
+}
+.result-tags [data-tone="best"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent);
+}
+.result-line td[data-tone="near"] em {
+  color: var(--near);
+}
+.result-line td[data-key] .result-bar {
+  margin-inline: auto;
+  max-width: 114px;
+  height: 5px;
+  background: color-mix(in srgb, var(--metric) 18%, transparent);
+  mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
+}
+.result-line td[data-key] .result-bar i {
+  background: var(--metric);
+  opacity: 1;
+}
+.result-line td[data-key="rank"] .result-bar {
+  height: 7px;
+  mask-image: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px, #000 5px 6px, transparent 6px 8px);
 }
 .run-strip {
   display: grid;
@@ -848,7 +1013,7 @@
     grid-column: 1/-1;
     grid-row: 1;
     padding: 2px 46px 2px 0;
-    min-height: 80px;
+    min-height: 94px;
   }
   .result-grid .result-line td:nth-child(-n+2) {
     grid-column: -2;
@@ -856,21 +1021,25 @@
     z-index: 1;
     justify-self: end;
     width: 44px;
-    align-self: start;
+    align-self: end;
     font-size: 12px;
     padding-block: 0;
   }
   .result-grid .result-line td:nth-child(2) {
-    align-self: end;
+    align-self: start;
+    padding-top: 3px;
   }
-  .result-grid .result-line td:nth-child(2) span {
-    font-size: 10px;
-    margin-bottom: 0;
+  .result-grid .result-line:is([data-open="true"], :has(input:checked)) {
+    box-shadow: inset 3px 0 var(--rb-accent);
+  }
+  .result-grid .result-line > td:first-child {
+    box-shadow: none;
   }
   .result-line td[data-key] {
     padding: 7px;
     text-align: center;
-    background-color: var(--panel2);
+    background: color-mix(in srgb, var(--metric) 7%, var(--panel));
+    box-shadow: inset 0 2px var(--metric);
     border-radius: 4px;
     font-size: 16px;
   }
@@ -885,17 +1054,19 @@
     font-size: 11px;
     margin: 0;
   }
-  .result-line .result-bar {
+  .result-line td:not([data-key="rank"]) .result-bar {
     display: none;
+  }
+  .result-line td[data-key="rank"] .result-bar {
+    max-width: 74px;
+    height: 4px;
+    margin-top: 0;
   }
   .result-line a {
     min-height: auto;
   }
-  .result-line td[data-tone="best"] {
-    background: light-dark(#d9f5ea, #103931);
-  }
-  .result-line td[data-tone="near"] {
-    background: light-dark(#fff2c7, #3d341d);
+  .result-line td[data-leader] {
+    background: color-mix(in srgb, var(--metric) 13%, var(--panel));
   }
   .result-expanded .score-lines,
   .result-expanded .score-lines[data-version="0.8"] {
@@ -929,6 +1100,15 @@
   }
 }
 @media (max-width: 660px) {
+  .rb-home .rb-source > span {
+    display: none;
+  }
+  .result-tools .build-scope {
+    width: 100%;
+  }
+  .result-tools .build-scope .rb-switch {
+    background: var(--panel);
+  }
   .rb-home .result-key {
     gap: 6px;
   }
@@ -1030,6 +1210,7 @@
   }
   .result-tools .rb-switch button {
     flex: 1 0 auto;
+    min-height: 40px;
     padding-inline: 6px;
     font-size: 13px;
   }
@@ -1176,17 +1357,6 @@
 .result-grid[data-summary="true"] thead [data-key="rank"] {
   width: auto;
 }
-.result-grid thead :is([data-key="correct"], [data-key="hard"], [data-key="met"]),
-.result-grid[data-summary="true"] .result-line td[data-key="correct"] {
-  color: var(--task);
-}
-.result-grid thead :is([data-key="solo"], [data-key="first"], [data-key="eight"], [data-key="replay"]),
-.result-grid[data-summary="true"] .result-line :is([data-key="solo"], [data-key="first"], [data-key="eight"]) {
-  color: var(--speed);
-}
-.result-grid thead [data-key="rank"] {
-  color: var(--rb-accent);
-}
 .result-grid[data-summary="true"] .result-recipe {
   min-height: 42px;
   font-size: 16px;
@@ -1204,7 +1374,15 @@
     font-size: 20px;
   }
   .result-grid[data-summary="true"] .result-line td[data-key="rank"] {
-    background: color-mix(in srgb, var(--rb-accent) 4%, transparent);
+    font-size: clamp(22px, 1.8vw, 27px);
+    font-weight: 750;
+  }
+  .result-grid[data-summary="false"] .result-line td[data-key="rank"] {
+    font-size: clamp(15px, 1.35vw, 21px);
+    font-weight: 750;
+  }
+  .result-grid[data-summary="false"] .result-line td[data-key] .result-bar {
+    margin-inline: auto 0;
   }
   .result-grid[data-summary="true"] thead th {
     font-size: 14px;
@@ -1226,7 +1404,10 @@
   .result-grid[data-summary="true"] .result-line td[data-key] {
     font-size: 17px;
     line-height: 26px;
-    background: color-mix(in srgb, currentColor 7%, var(--panel));
+  }
+  .result-grid[data-summary="true"] .result-line td[data-key="rank"] {
+    font-size: 20px;
+    font-weight: 750;
   }
   .result-grid[data-summary="true"] .result-line .result-mobile {
     color: inherit;

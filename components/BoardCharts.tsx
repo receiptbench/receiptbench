@@ -569,7 +569,7 @@ export function Ticket({ s, c, change }: Chart) {
     <aside id="selected-run" tabIndex={-1} className="rb-ticket rb-stack" aria-label="Selected receipt">
       <div className="rb-row spread">
         <span className="rb-kicker">
-          Receipt {ref(r)} {rank ? "· Rank " + rank + " / " + c.rankCount : "· Unranked"}
+          Receipt {ref(r)} {r.latest_run_id ? "· Earlier run" : rank ? "· Rank " + rank + " / " + c.rankCount : "· Unranked"}
         </span>
         <span className="rb-row">
           <Mark k={r.example ? "info" : "check"} />
