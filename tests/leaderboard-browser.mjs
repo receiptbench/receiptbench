@@ -88,8 +88,9 @@ const viewport = width => command("/goog/cdp/execute", {
   cmd: "Emulation.setDeviceMetricsOverride", params: { width, height: 1024, mobile: width <= 600, deviceScaleFactor: 1 },
 });
 const fits = async width => {
-  const sizes = await js("return [innerWidth,document.documentElement.scrollWidth]");
-  assert.deepEqual(sizes, [width, width], "Page has horizontal overflow at " + width + "px: " + sizes);
+  const [windowWidth, available, content] = await js("return [innerWidth, document.documentElement.clientWidth, document.documentElement.scrollWidth]");
+  assert.equal(windowWidth, width, "Unexpected window width at " + width + "px");
+  assert.ok(content <= available, "Horizontal overflow at " + width + "px: " + content + "px in " + available + "px");
 };
 const row = i => '.result-line[data-run="' + rows[i - 1].run_id + '"]';
 const metric = i => row(i) + ' [data-key="cleanBoth"]';
