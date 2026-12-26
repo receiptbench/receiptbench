@@ -28,7 +28,7 @@ export function BuildHistory({ runs, s, selected }: { runs: Run[]; s: View; sele
   return (
     <section className="build-history" aria-label={"Build history for " + ref(latest)}>
       <div className="result-caption">
-        Build history <span>ReceiptIndex v{s.indexVersion} · Change from previous run</span>
+        Build history <span title="Changes use unrounded scores.">ReceiptIndex v{s.indexVersion} · Change vs previous</span>
       </div>
       <ol>
         {runs.map((r, i) => {

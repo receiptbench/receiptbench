@@ -213,7 +213,7 @@ export function Pop({
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
-export function RunSource({ runs, dataset, total, latest }: { runs: Run[]; dataset: string; total?: number; latest?: boolean }) {
+export function RunSource({ runs, dataset, total, matched }: { runs: Run[]; dataset: string; total?: number; matched?: number }) {
   if (!runs.length) return null;
   const real = runs.filter((r) => !r.example);
   const examples = runs.length - real.length;
@@ -228,7 +228,7 @@ export function RunSource({ runs, dataset, total, latest }: { runs: Run[]; datas
     (n, r) => n + independentChecks(r).filter((v) => v.result === "pass").length,
     0,
   );
-  const published = latest && total != null ? count(real.length, "build") + " · " + count(total, "published run") : total != null && real.length < total
+  const published = matched != null ? count(real.length, "build") + " · " + count(matched, "matching run") : total != null && real.length < total
     ? real.length + " of " + count(total, "published run")
     : count(real.length, "published run");
   const source = [real.length && published, examples && count(examples, "example")]
@@ -249,7 +249,7 @@ export function RunSource({ runs, dataset, total, latest }: { runs: Run[]; datas
         {real.length > 0 && (
           <>
             <p>
-              {latest ? <>Each build shows its latest qualifying run. Open a row for earlier versions or select All runs. </> : total != null && real.length < total && (
+              {matched != null && total != null ? <>{count(total, "published run")} across all hardware. Open a build for its history or select All runs. </> : total != null && real.length < total && (
                 <>Your filters match {real.length} of {total} published runs across all hardware. </>
               )}
               Each receipt records the model, hardware, settings

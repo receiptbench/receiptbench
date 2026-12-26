@@ -287,7 +287,7 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
         <div>
           <h1 tabIndex={-1} ref={intro}>Local AI leaderboard</h1>
           <RunSource runs={pool} total={runs.filter(r => !r.example).length} dataset={dataset}
-            latest={!s.history && c.histories.size > 0} />
+            matched={!s.history && c.histories.size > 0 ? c.matchCount : undefined} />
         </div>
         <div className={"rb-row rb-tools" + (overview ? " overview-tools" : "")}>
           <Select

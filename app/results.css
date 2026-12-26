@@ -84,6 +84,9 @@
   background: transparent;
 }
 .build-scope .rb-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding-inline: 12px;
 }
 .build-scope .rb-switch button[aria-pressed="true"] {
@@ -92,7 +95,10 @@
 }
 .build-scope button span {
   font: 600 12px var(--tabular);
-  margin-inline-start: 4px;
+  margin-inline-start: 7px;
+  border-radius: 4px;
+  padding: 2px 4px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .result-board {
   display: grid;
@@ -150,7 +156,7 @@
   text-align: inherit;
 }
 .result-grid thead button:hover,
-.result-recipe:hover,
+.result-recipe:hover .result-build,
 .result-line a:hover {
   color: var(--rb-accent);
   text-decoration: underline;
@@ -233,8 +239,10 @@
 .result-line:is(:hover, :focus-within, [data-open="true"]) {
   background-color: color-mix(in srgb, var(--rb-accent) 7%, var(--panel));
 }
-.result-line:is([data-open="true"], :has(input:checked)) > td:first-child {
-  box-shadow: inset 3px 0 var(--rb-accent);
+@media (min-width: 1091px) {
+  .result-line:is([data-open="true"], :has(input:checked)) > td:first-child {
+    box-shadow: inset 3px 0 var(--rb-accent);
+  }
 }
 .result-place {
   color: var(--muted);
@@ -608,6 +616,18 @@
 .result-line td[data-tone="near"] em {
   color: var(--near);
 }
+.result-line td[data-key="warnings"] a:not(.rb-warning) {
+  color: var(--muted);
+}
+.result-line td[data-key="warnings"] a.rb-warning {
+  color: var(--warning);
+}
+.result-check {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: 3px;
+}
+.result-check svg { stroke-width: 3; }
 .result-line td[data-key] .result-bar {
   margin-inline: auto;
   max-width: 114px;
@@ -1032,9 +1052,6 @@
   .result-grid .result-line:is([data-open="true"], :has(input:checked)) {
     box-shadow: inset 3px 0 var(--rb-accent);
   }
-  .result-grid .result-line > td:first-child {
-    box-shadow: none;
-  }
   .result-line td[data-key] {
     padding: 7px;
     text-align: center;
@@ -1210,7 +1227,7 @@
   }
   .result-tools .rb-switch button {
     flex: 1 0 auto;
-    min-height: 40px;
+    min-height: 44px;
     padding-inline: 6px;
     font-size: 13px;
   }

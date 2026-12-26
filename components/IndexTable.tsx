@@ -273,7 +273,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
             change({ sort: key as View["sort"], reverse: !!reverse });
           }}
         >
-          {[...columns.map(([k, l]) => [k, l]), ["name", s.group ? "Recipe" : "Model"],
+          {[...columns.map(([k, l]) => [k, l]), ["name", "Build"],
             ...(hiddenOrder ? [[s.sort, hiddenOrder]] : [])].map(([key, label]) => (
             <optgroup key={key} label={label}>
               <option value={key}>{label} {ascending(key) ? "↑" : "↓"}</option>
@@ -296,7 +296,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         <Pop title={"Guide · v" + s.indexVersion} button={"Guide · v" + s.indexVersion} style="rb-link">
           <p><strong>Clean passes.</strong> The same task earns full credit without warnings in both thinking modes. Each attempt gets its own time limit. Changing the limit leaves scores and ranks unchanged.</p>
           <p><strong>Full passes.</strong> Correct tasks in the selected mode, regardless of time or warnings. Hard tasks, on-time counts and warnings also use that mode.</p>
-          <p><strong>Latest.</strong> Each build ranks once, using its newest qualifying run even if it slowed down. Expand a row for its history. All runs also shows earlier receipts.</p>
+          <p><strong>Latest.</strong> Each build ranks once, using its newest qualifying run even if it slowed down. Expand a row for changes from the previous unrounded score. All runs also shows earlier receipts.</p>
           <p><strong>Rig rank.</strong> Filters keep the same hardware ranking. A check marks a best value, a minus shows a gap of one or two tasks, and a dash means unavailable.</p>
           <Link className="rb-link" href="/standard#build-history">How builds are grouped →</Link>
           <p><strong>Overall.</strong>{" "}{v08Index ? V08_BASELINE : (
@@ -392,14 +392,14 @@ export function IndexTable({ s, c, change, runs }: Props) {
                             <span className="build-count">{versions.length} runs</span>
                           )}
                           <small className="result-model">
-                          {s.group ? r.quant : model}
-                          {release && (
-                            <span className="result-release" title={source || r.model_lineage
-                              ? "Declared checkpoint " + r.model_revision.slice(0, 8) + " · See source in receipt evidence"
-                              : "Model release from " + r.model_repo}>
-                              <span className="sr-only"> Release </span>{release}
-                            </span>
-                          )}
+                            {s.group ? r.quant : model}
+                            {release && (
+                              <span className="result-release" title={source || r.model_lineage
+                                ? "Declared checkpoint " + r.model_revision.slice(0, 8) + " · See source in receipt evidence"
+                                : "Model release from " + r.model_repo}>
+                                <span className="sr-only"> Release </span>{release}
+                              </span>
+                            )}
                           </small>
                           <small>
                             {!s.group && r.quant + " · "}
@@ -421,24 +421,19 @@ export function IndexTable({ s, c, change, runs }: Props) {
                     </th>
                     {columns.map(([k, l, u, d, max]) => {
                       const n = data.metrics[k],
-                        gap = !s.full || k === "cleanBoth" || k === "warnings" || k === "replay" ? undefined : data.marks[k];
+                        gap = k === "cleanBoth" || k === "warnings" || k === "replay" ? undefined : data.marks[k];
                       const cap =
                         max ?? (k === "solo" ? data.maxSolo : k === "eight" ? data.maxEight : undefined);
                       const number = (
                         <>
-                          {gap === 0 && (
-                            <>
-                              <span aria-hidden="true">✓ </span>
-                              <span className="sr-only">Best </span>
-                            </>
-                          )}
+                          {gap === 0 && <span className="result-check" role="img" aria-label="Best on this hardware"><Mark k="tick" size={13} /></span>}
                           {n == null ? "—" : n.toFixed(d)}
-                          {!!gap && <em> (−{gap})</em>}
+                          {s.full && !!gap && <em> (−{gap})</em>}
                         </>
                       );
                       return (
                         <td key={k} data-key={k} data-tone={gap === 0 ? "best" : gap ? "near" : undefined}
-                          data-leader={data.marks[k as keyof Summary["marks"]] === 0 || undefined}>
+                          data-leader={gap === 0 || undefined}>
                           <span className="result-mobile">
                             {l} <small>{u}</small>
                           </span>
