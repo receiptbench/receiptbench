@@ -32,7 +32,11 @@ The bot is scheduled at minutes 20 and 50 of each UTC hour to avoid the top-of-h
 
 Run `npm run check` for lint, types, site tests and the production build. Run `node tests/e2e-hostile.mjs` for malformed dataset and submission cases.
 
-The hosted `site` job uses Chrome and synthetic receipts to test desktop and phone widths, model filters, Clean sorting, deadlines, selection and Compare exports. Inspect the **leaderboard-screens** artifact in GitHub Actions. It expires after five days. The browser test is restricted to GitHub-hosted Linux runners.
+The hosted `site` job uses Chrome and synthetic receipts to test desktop and phone widths, build history, model filters, Clean sorting, deadlines, selection and Compare exports. Inspect the **leaderboard-screens** artifact in GitHub Actions. It expires after five days. The browser test is restricted to GitHub-hosted Linux runners.
+
+Check [build history](receiptindex-v08-spec.md#build-history) against the public dataset. Verify that a slower revision can take the current place, an unscorable submission cannot replace a scored one and a different contributor remains independent. Compare **Latest** with **All runs**. Latest ranks and scores must agree across the board, receipt, charts and JSON. Earlier receipts retain their links and scores with a null rank. Mixed hardware has no podium.
+
+Handle confirmed recipe repository renames in [build-history.ts](../lib/build-history.ts). Check the public redirect and add a regression test before updating the alias. Never fetch submitted links in the data loader or publish the launch arguments to the browser.
 
 Keep Clean passes separate from score calculation. When changing [SparkModelBench links](leaderboard-comparison.md), verify supported hardware and model combinations on the partner board. Unknown models should link to the hardware tier alone.
 

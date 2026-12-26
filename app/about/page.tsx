@@ -95,8 +95,8 @@ export default function About() {
         <ol className="divide-y divide-line">
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Find a build</h3>
-            <p>Choose hardware and a model family. Search by engine build, contributor or receipt number.
-              Rig rank includes every scored run on the same hardware, even when you filter.</p>
+            <p>Choose hardware and a model family. <Link className="rb-link" href="/standard#build-history">Latest</Link> ranks one run per build.
+              Use All runs for earlier results or search by receipt number.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Choose a time limit</h3>
@@ -105,8 +105,8 @@ export default function About() {
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Inspect the result</h3>
-            <p>Expand a build to see missed tasks by reason, copy the setup or run it locally.
-              Open the overall score for the signed receipt. All metrics adds hard tasks, timed passes, replay and warnings.</p>
+            <p>Expand a build for its history, score changes and missed tasks. Select the overall score for the signed receipt.
+              Choose All metrics to see hard tasks, timed passes, replay and warnings.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Compare up to three runs</h3>

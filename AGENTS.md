@@ -69,7 +69,9 @@ uvx --from "receiptbench[hub]==0.4.1" receiptbench submit receiptbench-XXXX.rbz
 
 ## 6. Read the result
 
-Find the [receipt](https://receiptbench.dev/) by its number. Check the engine build, hardware and model revision. **Clean** counts tasks that earned full credit without a warning in either mode and finished within the limit in both. The time limit, tool latency and lane fairness leave the score unchanged.
+Find the [receipt](https://receiptbench.dev/) by its number. Check the engine build, hardware and model revision. **Latest** ranks the newest qualifying run of each build. Use [All runs](https://receiptbench.dev/?history=1) or expand the build to compare earlier receipts. [Grouping](https://receiptbench.dev/standard#build-history) uses published evidence. Never change run metadata to force a match.
+
+**Clean** counts tasks that earned full credit without a warning in either mode and finished within the limit in both. The time limit, tool latency and lane fairness leave the score unchanged.
 
 On DGX Spark, the expanded row links to SparkModelBench for [engine comparisons](https://receiptbench.dev/standard#run-both). Each project requires a separate run and submission.
 

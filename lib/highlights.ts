@@ -24,6 +24,7 @@ function readings(r: Run) {
   }
   return {
     id: r.run_id,
+    earlier: !!r.latest_run_id,
     model: modelKey(r),
     solo: r.metrics.c1_draftable_toks ?? null,
     first: r.metrics.ttft_ms_p50 ?? null,
@@ -58,7 +59,8 @@ export function boardHighlights(runs: Run[], s: View, rigScore: (r: Run) => numb
 }
 
 function summarize(peers: (ReturnType<typeof readings> & { rank: number | null })[], s: View) {
-  const values = peers.map((p) => {
+  const current = peers.filter(p => !p.earlier);
+  const values = current.map((p) => {
     const passes = p[s.mode];
     return {
       ...p,
@@ -76,7 +78,7 @@ function summarize(peers: (ReturnType<typeof readings> & { rank: number | null }
   }
   // One descending pass gives competition ranks (1, 1, 3) for both the rig
   // and each model. A row lookup no longer re-scans or re-normalizes peers.
-  const ids = new Set(peers.map(p => p.id));
+  const ids = new Set(current.map(p => p.id));
   const ranked = values.filter(p => p.rank != null).sort((a, b) => b.rank! - a.rank!);
   const places = new Map<number, number>();
   const ties = new Set<number>();

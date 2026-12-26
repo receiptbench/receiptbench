@@ -47,7 +47,8 @@ type Props = {
 function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) {
   // A redacted search link needs the full ranking pool. Downloads use the displayed rows.
   const locked = !!s.q;
-  const view = { ...s, q: "", ids: locked ? matches.map((r) => r.run_id).join(",") : s.ids };
+  // A locked selection must survive a future revision of any chosen build.
+  const view = { ...s, q: "", history: locked || s.history, ids: locked ? matches.map((r) => r.run_id).join(",") : s.ids };
   const url = window.location.origin + (path ?? "/?" + query(view));
   const blocked = locked && (!runs.length || view.ids.length > 4000);
   const method = "https://receiptbench.dev" + methodHref(s);
@@ -128,6 +129,7 @@ function Export({ s, runs, matches = runs, score, rank, dataset, path }: Props) 
       source: "https://receiptbench.dev" + publicReceiptPath(r,s),
       id: r.run_id,
       receipt: ref(r),
+      latestRunId: r.latest_run_id ?? r.run_id,
       sha256: r.bundle_sha256,
       submitter: r.submitter,
       hardware: rig(r),

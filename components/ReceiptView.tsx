@@ -44,6 +44,7 @@ export function ReceiptNav({ r, options }: { r: Run; options: Props["options"] }
   const params = useSearchParams(),
     router = useRouter();
   const s = parseView(new URLSearchParams(params), [r]);
+  if (r.latest_run_id) s.history = true;
   s.pins = livePins(s.pins, Object.keys(options)).join(",");
   useActiveView(isRanked(r.cert_level) ? "/run/" + r.run_id : null, query(s));
   const section = useReceiptFragment();
@@ -340,6 +341,14 @@ export function ReceiptView({
   return (
     <div className="receipt-view space-y-4">
       <div className="rb rb-stack">
+        {r.latest_run_id && (
+          <div className="rb-row build-notice">
+            Earlier run · outside the current ranking
+            <Link className="rb-link" href={"/run/" + r.latest_run_id + "?" + query({
+              ...s, sel: r.latest_run_id, history: false, q: "", ids: "",
+            })}>View latest run →</Link>
+          </div>
+        )}
         <div className="rb-row spread run-context">
           <div className="rb-row">
             <span className="rb-small">

@@ -10,6 +10,23 @@ export const metadata: Metadata = { title: "Changelog" };
 
 const ENTRIES: ChangelogEntry[] = [
   {
+    id: "build-history",
+    version: "Site",
+    date: "2026-12-26",
+    title: "One rank per build",
+    scopes: ["site"],
+    items: [
+      {
+        scope: "site",
+        text: "Latest ranks the newest qualifying revision, even when it scores lower. Expand a build to see score changes or compare versions. All runs keeps every published leaderboard receipt available.",
+      },
+      {
+        scope: "site",
+        text: "Numbered receipt stubs mark the top three on each rig. Color groups related measurements. Rankings can move as older runs leave the ranking pool. Scores are unchanged.",
+      },
+    ],
+  },
+  {
     id: "leaderboard-clean-passes",
     version: "Site",
     date: "2026-12-26",

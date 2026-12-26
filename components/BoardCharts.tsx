@@ -228,9 +228,10 @@ function Curve({ s, c, change }: Chart) {
 }
 
 function Tasks({ s, c, change }: Chart) {
-  const [a, b] = c.measured;
+  const current = c.measured.filter(r => !r.latest_run_id);
+  const [a, b] = current;
   const overall = (r: Run) => outcomes(r, { ...s, limit: 0 })!.met;
-  const best = a && c.measured.reduce((x, y) => (overall(y) > overall(x) ? y : x), a);
+  const best = a && current.reduce((x, y) => (overall(y) > overall(x) ? y : x), a);
   const other = best === a ? b : best;
   const tie = b && c.score(a) === c.score(b);
   return (
@@ -295,7 +296,7 @@ function Tasks({ s, c, change }: Chart) {
       )}
       <figcaption className="rb-small">
         {!b ? (
-          "One observation. No head-to-head ranking."
+          "A head-to-head ranking needs two current runs."
         ) : (
           <>
             <strong>
@@ -569,7 +570,7 @@ export function Ticket({ s, c, change }: Chart) {
     <aside id="selected-run" tabIndex={-1} className="rb-ticket rb-stack" aria-label="Selected receipt">
       <div className="rb-row spread">
         <span className="rb-kicker">
-          Receipt {ref(r)} {rank ? "· Rank " + rank + " / " + c.rankCount : "· Unranked"}
+          Receipt {ref(r)} {r.latest_run_id ? "· Earlier run" : rank ? "· Rank " + rank + " / " + c.rankCount : "· Unranked"}
         </span>
         <span className="rb-row">
           <Mark k={r.example ? "info" : "check"} />

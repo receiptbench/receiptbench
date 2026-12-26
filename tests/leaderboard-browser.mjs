@@ -46,6 +46,18 @@ function fixture(pr, build, model = "DeepSeek-V4.1-Flash-1214") {
       grid: Object.fromEntries(loadKeys.map(k => [k, { speed: repeat(rates[k.at(-1)]), wait: repeat(200) }])),
     },
   };
+  if (pr === 1 || pr === 4) {
+    // The faster old run must remain inspectable without winning a second place.
+    row.bundle_format = "receiptbench-bundle/2";
+    row.submitted_at = pr === 1 ? "2026-12-16T10:00:00Z" : "2026-12-14T10:00:00Z";
+    row.recipe_url = "https://github.com/example/demo/tree/" + pr;
+    row.software.launch_args = ["--fixture-config"];
+    row.disclosure = {
+      schema_version: 1, setup_completeness: "full", rank_count: 2, all_ranks_captured: true,
+      served_weights_sha256: "b".repeat(64), weights_file_count: 2, served_weights_verified: true,
+      routing_exact: true, pruning_flags: [], kv_cache_dtype: "fp8", spec_decoding_mode: "none",
+    };
+  }
   assert.ok(checkRow(row), "Invalid browser fixture " + pr);
   return row;
 }
@@ -54,6 +66,7 @@ const rows = [
   fixture(1, "Example v1.1 (1ce28b96+0001..0202)"),
   fixture(2, "Example v1.2 (1ce28b96+0001..0220)"),
   fixture(3, "Example v2.0+spark.dual.experimental.20261220.rev." + "d18f29c037".repeat(4), "GLM-5.3-Flash"),
+  fixture(4, "Example v1.0"),
 ];
 const hub = createServer((req, res) => {
   if (req.url.endsWith("/runs.jsonl")) res.end(rows.map(r => JSON.stringify(r)).join("\n") + "\n");
@@ -133,6 +146,16 @@ try {
   assert.equal(await number(metric(3)), "—");
   assert.match(await js("return document.querySelector(arguments[0]).href", row(1) + " .result-notes a"), /mode=think.*#warnings$/);
   const rank = await number(row(1) + " td:nth-child(2)");
+  assert.equal(await js("return document.querySelectorAll('.result-stub').length"), 2);
+  assert.equal(await js("return document.documentElement.innerHTML.includes('--fixture-config')"), false);
+  assert.equal(await js("return document.querySelector(arguments[0]).textContent", row(1) + " .build-count"), "2 runs");
+  await click(".build-scope button:last-child");
+  await waitFor("document.querySelectorAll('.result-line').length === 4 && location.search.includes('history=1')");
+  assert.equal(await number(row(1) + " td:nth-child(2)"), rank);
+  assert.ok(await js("return !!document.querySelector(arguments[0])", row(4) + '[data-earlier=true] .result-place'));
+  assert.equal(await js("return document.querySelectorAll('.result-stub').length"), 2);
+  await click(".build-scope button:first-child");
+  await waitFor("document.querySelectorAll('.result-line').length === 3");
   for (const mode of ["think", "no_think"]) {
     await click(".result-options");
     await waitFor("document.querySelector('dialog[open] select')");
@@ -155,6 +178,8 @@ try {
   await waitFor("document.querySelectorAll('.result-line').length === 2");
   await click(row(1) + " .result-recipe");
   await waitFor("document.querySelector('.result-clean')");
+  assert.equal(await js("return document.querySelectorAll('.build-history li').length"), 2);
+  assert.ok(await js("return document.querySelector('.build-history li:first-child [data-change]')?.textContent.startsWith('-')"));
   assert.deepEqual(await js("return [...document.querySelectorAll('.result-clean dd')].map(el => el.innerText)"),
     ["0", "0", "1", "12", "96"]);
   assert.equal(await js("return document.querySelector('.result-expanded a[rel=noreferrer]').href"),
@@ -162,14 +187,14 @@ try {
   await capture("expanded");
   await click(row(1) + " .result-recipe");
   await waitFor("!document.querySelector('.result-expanded')");
-  await click('.result-tools .rb-switch button:nth-child(2)');
+  await click('.result-tools > .rb-switch button:nth-child(2)');
   await waitFor("document.querySelector('[data-summary=false]')");
   for (const width of [1440, 1100, 1024, 768, 661, 390, 320]) {
     await viewport(width);
     await fits(width);
     if (width === 1100 || width === 390) await capture("all-metrics-" + width);
   }
-  await click(".result-tools .rb-switch button:first-child");
+  await click(".result-tools > .rb-switch button:first-child");
   await waitFor("document.querySelector('[data-summary=true]')");
   await click(limit + ' option[value="0"]');
   await waitFor("location.search.includes('limit=0')");
@@ -216,6 +241,23 @@ try {
   await waitFor("document.querySelector('.result-active')?.textContent.includes('Zero warnings · thinking on')");
   assert.equal(await js("return document.querySelector('.result-line').dataset.run"), rows[1].run_id);
   assert.equal(await js("return document.querySelectorAll('.result-line').length"), 1);
+  await navigate("/?m=index&q=%234");
+  await waitFor("document.querySelector('.result-line[data-earlier=true]')");
+  await click(row(4) + " .result-recipe");
+  await waitFor("document.querySelector('.build-history li[aria-current]')");
+  for (const width of [390, 320]) {
+    await viewport(width);
+    await fits(width);
+    await capture("history-" + width);
+  }
+  await click(".build-history .build-compare");
+  await waitFor("location.pathname === '/compare' && document.querySelector('.rb-matrix')");
+  assert.ok(await js("return location.search.includes(arguments[0]) && location.search.includes(arguments[1])", rows[0].run_id, rows[3].run_id));
+  await navigate("/run/" + rows[3].run_id);
+  await waitFor("document.querySelector('.build-notice a')");
+  assert.ok(await js("return document.querySelector('.build-notice a').href.includes(arguments[0])", rows[0].run_id));
+  await click(".build-notice a");
+  await waitFor("location.pathname.endsWith('" + rows[0].run_id + "') && !document.querySelector('.build-notice')");
   console.log("Desktop and mobile leaderboard interactions passed.");
 } catch (error) {
   if (session) await capture("failure").catch(() => {});

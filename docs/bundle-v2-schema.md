@@ -11,6 +11,8 @@ The signed archive adds timing probes, cache and batch checks, routing disclosur
 
 **Clean passes** uses existing per-task points, durations and warning IDs. It adds no fields, upload requirements or score weight. See [the counting rules](receiptindex-v08-spec.md#clean-passes-are-unscored).
 
+[Build history](receiptindex-v08-spec.md#build-history) is a site view. The site derives `latest_run_id` for earlier results after validation and ignores any submitted value. The signed archive and public dataset need no additional field.
+
 ## 1. Archive layout and size caps
 
 A `.rbz` archive is a gzip-compressed tar archive containing only regular files (no symlinks, hardlinks, directories, devices, absolute paths, `..`, backslashes, or duplicate names).

@@ -4,6 +4,12 @@ Reviewed December 26, 2026.
 
 Use [SparkModelBench](https://enntity.github.io/sparkmodelbench/) to compare engines for a model and Spark count. Use [ReceiptBench](https://receiptbench.dev/?m=index&order=cleanBoth&limit=10) to check how often the same build completed a task correctly, on time and without a warning in both thinking modes.
 
+## Compare revisions
+
+Choose **Latest** to compare current builds. Select a row marked **3 runs**, for example, to see the build history. A signed change compares each score with the preceding run. Choose **Compare** beside an earlier receipt to put it next to the latest one. [All runs](https://receiptbench.dev/?history=1) lets you select up to three receipts.
+
+In the December 26 snapshot, [BeastLlama #24, #22 and #17](https://receiptbench.dev/compare?a=17689351-e228-4b9d-9d8e-ff69670aaa0e&b=0d4bf7fd-36ec-4ca5-9588-d00760c4c1a4&c=184fd692-13e7-4395-bc00-6bdf20568985) share one history. #21 has a different quantization label and lacks verified weight hashes. It stays separate. [See the matching rules](receiptindex-v08-spec.md#build-history).
+
 ## Run both
 
 1. Record the model revision, quantization, engine build, routing, clocks, power limit, GPU count and server settings. Keep them fixed. Run one benchmark at a time.

@@ -8,6 +8,24 @@ The shared score scales **83 points to 100**. Quality and safety account for 70,
 
 v0.7 counted task accuracy and speed with thinking off. v0.8 scores both modes, weights hard tasks more heavily and deducts points for warnings and ungraded tasks. **View options** keeps previous formulas available. The original Tool-Eval grades and certifications stay unchanged.
 
+### Build history
+
+The [site](../lib/build-history.ts) picks the newest qualifying run **before filtering**. It uses the benchmark start time (`submitted_at`), then the higher submission number and finally the run ID to break a tie. Upload order, version text and the score itself never select a winner.
+
+A match needs a visible, Harness-valid or higher bundle/2 receipt, a current ReceiptIndex score, verified local weight digest, full setup disclosure, all ranks captured, a recipe URL, meaningful published launch settings and both benchmark commits. Insufficient evidence leaves a receipt separate. An unscorable revision cannot retire a scored run.
+
+| Match | What must agree |
+| --- | --- |
+| Contributor and build | Account, recipe project and path, engine. Custom engines also require the same declared version. |
+| Model | Model repository, verified weight digest, quantization and fidelity tier. A repository revision alone can change. |
+| Hardware | Class, GPU inventory, rank count, parallelism and declared clock and power limits. |
+| Inference | Published launch settings, decoding, draft model and revision, context, cache precision, routing, pruning, mode and inferred division. |
+| Benchmark | Specification, harness version and commit for each harness. |
+
+The site recognizes GitHub version links, root README links and confirmed repository renames. Separate recipe files stay separate. Server host, port and display names are ignored. Redactions limit what a match can prove. Compare the receipts before attributing a change to a particular optimization.
+
+Only the latest qualifying receipt can earn a place or a leader mark. Earlier scores remain inspectable in **All runs**, charts and comparisons. History changes use unrounded scores, then round the difference to two decimals. The scoring preview retains all eligible receipts for historical analysis.
+
 ### Clean passes are unscored
 
 [Clean passes](../lib/board.ts) uses the same 109 scheduled task IDs across both validated reports. Each task counts once. Classify it by the first matching rule.

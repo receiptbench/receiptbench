@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { board, buildLabel, cleanPasses, defaults, display, label, matchesSearch, methodHref, modelFamily, modelLabel, modelOptions, name, outcomes, paired, parseView, profile, publicReceiptPath, query, reasons, runTitle, runVariants, sparkModelBench, totals, value } from "../lib/board.ts";
 import { boardHighlights, highlights, peer } from "../lib/highlights.ts";
+import { linkBuilds, buildHistories } from "../lib/build-history.ts";
 import { scoringPreview, scoringPreviewV07 } from "../lib/scoring-preview.ts";
 import { inferDivision, resolveDivision } from "../lib/divisions.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
@@ -1429,6 +1430,141 @@ test("custom hardware survives sharing without splitting Markdown rows", () => {
   assert.ok(md.includes("Prototype \\| Board + RTX 4090"));
   assert.ok(md.includes("ReceiptIndex v0.4"));
   assert.equal(markdownCell("One\r\nTwo | Three"), "One Two \\| Three");
+});
+
+function revision(n, seconds = 2) {
+  const r = indexRun(n, seconds);
+  r.bundle_format = "receiptbench-bundle/2";
+  r.spec_version = "0.1";
+  r.harness_version = "0.1.0";
+  r.submitted_at = "2026-12-0" + n + "T16:00:00Z";
+  r.model_revision = String(n).repeat(40);
+  r.recipe_url = "https://github.com/team/runner/tree/v1." + n;
+  r.software.engine_version = "Runner v1." + n;
+  r.software.stack_hash = n.toString().repeat(64);
+  r.disclosure = {
+    served_weights_verified: true, served_weights_sha256: "a".repeat(64), weights_file_count: 3,
+    setup_completeness: "full", rank_count: 1, all_ranks_captured: true,
+    kv_cache_dtype: "fp8", spec_decoding_mode: "none", pruning_flags: [], routing_exact: true,
+  };
+  return r;
+}
+
+test("a slower latest revision represents the build, including after filters, sorting and model grouping", () => {
+  const other = { ...revision(4, 6), submitter: "bob" };
+  const runs = linkBuilds([revision(2), revision(3, 12), other, revision(1)]);
+  const [middle, latest, rival, first] = runs;
+  const c = board(runs, defaults);
+  assert.deepEqual(c.rows, [rival, latest]);
+  assert.deepEqual(buildHistories(runs).get(latest.run_id), [latest, middle, first]);
+  assert.equal(c.rank(latest), 2);
+  assert.equal(c.rankCount, 2);
+  assert.deepEqual(c.chartRows, c.rows);
+  assert.deepEqual(c.excluded, []);
+  assert.equal(filterCounts(runs, defaults).matches, 2);
+  assert.equal(c.score(latest), value(latest, defaults, runs));
+  assert.equal(c.rank(first), null);
+  assert.equal(runs.some(r => "launch_args" in r.software), false);
+  assert.ok(!JSON.stringify(runs).includes("--max-model-len"));
+  const filtered = { ...defaults, submitter: "alice", group: true, reverse: true };
+  const one = board(runs, filtered);
+  assert.deepEqual(one.rows, [latest]);
+  assert.equal(one.rank(latest), 2);
+  const all = board(runs, { ...filtered, history: true, pins: first.run_id });
+  assert.equal(all.rows.length, 3);
+  assert.equal(all.rankCount, 2);
+  assert.deepEqual([all.rank(first), all.rank(middle), all.rank(latest)], [null, null, 2]);
+  assert.ok(all.score(first) > all.score(latest));
+  assert.deepEqual(all.pins, [first]);
+  assert.equal(highlights(runs.map(peer), defaults)(latest).place, 2);
+  assert.equal(highlights(runs.map(peer), defaults)(first).place, null);
+  assert.equal(boardHighlights(runs, defaults, all.rigScore)(first).marks.correct, undefined);
+  assert.equal(filterCounts(runs, { ...filtered, history: true }).matches, 3);
+});
+
+test("build identity requires matching evidence and never trusts a supplied latest pointer", () => {
+  const separate = [
+    r => { r.submitter = "another"; },
+    r => { r.software.engine = "sglang"; },
+    r => { r.model_repo = "org/different"; },
+    r => { r.hardware.hardware_class = "rtx-5090"; },
+    r => { r.hardware.gpus.push("RTX 4090"); },
+    r => { r.hardware.parallelism = "TP2"; },
+    r => { r.quant = "FP4"; },
+    r => { r.disclosure.served_weights_sha256 = "b".repeat(64); },
+    r => { r.disclosure.served_weights_verified = false; },
+    r => { r.disclosure.setup_completeness = "partial"; },
+    r => { r.disclosure.rank_count = 2; },
+    r => { r.disclosure.kv_cache_dtype = "q4"; },
+    r => { r.software.spec_decoding = "mtp"; },
+    r => { r.disclosure.pruning_flags = ["experts"]; },
+    r => { r.software.launch_args = ["--other"]; },
+    r => { delete r.evidence.think; },
+    r => { r.recipe_url = "https://github.com/team/runner/blob/main/build-A.yml"; },
+    r => { r.recipe_url = "https://github.com/another/runner"; },
+    r => { r.recipe_url = undefined; },
+    r => { r.harnesses.sparklab.head = "b".repeat(40); },
+    r => { r.cert_level = "submitted"; },
+    r => { r.hidden = true; },
+    r => { r.bundle_format = "receiptbench-bundle/1"; },
+  ];
+  for (const mutate of separate) {
+    const older = revision(1), newer = revision(2);
+    older.latest_run_id = newer.run_id;
+    mutate(newer);
+    const linked = linkBuilds([older, newer]);
+    assert.ok(linked.every(r => !r.latest_run_id), mutate.toString());
+  }
+  const noProof = [revision(1), revision(2)];
+  for (const r of noProof) delete r.disclosure;
+  assert.equal(buildHistories(linkBuilds(noProof)).size, 0);
+  for (const args of [["<redacted>"], ["--host", "localhost", "--port=1234"]]) {
+    const rows = [revision(1), revision(2)];
+    for (const r of rows) r.software.launch_args = args;
+    assert.equal(buildHistories(linkBuilds(rows)).size, 0);
+  }
+});
+
+test("build history uses run time, a deterministic tie break and a stable repository identity", () => {
+  const a = revision(1), b = revision(2);
+  a.recipe_url = "https://github.com/team/runner/blob/a1/README.md";
+  a.software.launch_args.unshift("--host", "127.0.0.1", "--port", "8080");
+  b.software.launch_args.push("--name=Runner2026", "--port=8888");
+  a.software.engine_version = b.software.engine_version;
+  a.accepted_at = "2026-12-19T12:00:00Z";
+  assert.equal(linkBuilds([a,b])[0].latest_run_id, b.run_id);
+  b.submitted_at = a.submitted_at;
+  assert.equal(linkBuilds([b,a])[1].latest_run_id, b.run_id);
+  assert.equal(linkBuilds([a,b])[0].latest_run_id, b.run_id);
+  a.recipe_url = "https://github.com/wojo/dsv41-1214-2x-spark-4m-turbo";
+  b.recipe_url = "https://github.com/wojo/ArcFlash-DSV41-1214-4M-2x-Spark";
+  assert.equal(linkBuilds([a,b])[0].latest_run_id, b.run_id);
+  a.submitted_at = "2026-12-05T14:00:00-05:00";
+  assert.equal(linkBuilds([a,b])[1].latest_run_id, a.run_id);
+});
+
+test("exact earlier links, filters, comparisons and shared views preserve the requested receipt", () => {
+  const runs = linkBuilds([revision(1), revision(2)]);
+  const old = runs[0];
+  const read = text => parseView(new URLSearchParams(text), runs);
+  for (const params of ["q=%231", "q=Runner+v1.1", "sel=" + old.run_id, "ids=" + old.run_id]) {
+    const s = read(params);
+    assert.equal(s.history, true);
+    assert.ok(board(runs, s).rows.includes(old));
+    assert.deepEqual(read(query(s)), s);
+  }
+  assert.equal(read("q=runner").history, false);
+  const earlier = read("history=0&q=%231");
+  assert.deepEqual(read(query(earlier)), earlier);
+  assert.equal(board(runs, earlier).latestCount, 0);
+  assert.equal(board(runs, earlier).matchCount, 1);
+  for (const m of ["index","c1","timed","balanced","replay"]) {
+    const view = { ...defaults, m, history: true };
+    assert.equal(board(runs, view).rank(old), null);
+    assert.equal(board(runs, view).rows.length, 2);
+    assert.equal(board(runs, { ...view, history: false }).rows.length, 1);
+    assert.deepEqual(read(query(view)), view);
+  }
 });
 
 test("Index filtering preserves rig rank and ties, and the chart, overview and exports share that pool", () => {

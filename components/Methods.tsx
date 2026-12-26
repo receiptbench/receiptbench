@@ -319,6 +319,28 @@ function IndexV08Method() {
           </div>
         ))}
       </dl>
+      <div className="space-y-2" id="build-history">
+        <h3 className="text-base font-semibold">One rank per build</h3>
+        <p className="text-sm text-muted">
+          <Link className="rb-link" href="/">Latest</Link> ranks the newest qualifying run, even if its score fell.
+          Open a build for its history. <Link className="rb-link" href="/?history=1">All runs</Link> includes earlier receipts with their scores and no current rank.
+          Gold, silver and copper mark the top three rig ranks, including ties. Sorting keeps those ranks.
+        </p>
+        <details>
+          <summary>Which revisions belong together?</summary>
+          <p>
+            We match the contributor, recipe, engine, model repository, verified weight digest, quantization,
+            hardware, published inference settings and benchmark versions. A new engine release or repository
+            revision can share a history. Different weights, decoding, GPU counts or contributors stay separate.
+          </p>
+          <p>
+            A match needs full bundle/2 evidence and a current score. Incomplete evidence keeps runs separate.
+            The benchmark start time determines the latest result before filtering. Changes use unrounded scores.
+            Redacted settings can hide differences.{" "}
+            <a className="rb-link" href="https://github.com/receiptbench/receiptbench/blob/main/docs/receiptindex-v08-spec.md#build-history">Full matching rules</a>
+          </p>
+        </details>
+      </div>
       <div className="space-y-2" id="clean-passes">
         <h3 className="text-base font-semibold">Clean passes · unscored</h3>
         <p className="text-sm text-muted">
@@ -505,9 +527,9 @@ function IndexMethod() {
         </p>
         <p>
           Which setup completes these tasks best on my hardware? Use rig rank. Already picked a model?
-          Expand a recipe to see its place among scored runs of that model on the same hardware.
+          Expand a recipe to see its place among current builds of that model on the same hardware.
           Check parallelism, revision and precision in Evidence before attributing differences to the engine.
-          Each receipt counts separately. New submissions can change ranks while existing scores stay fixed.
+          New submissions can change ranks while existing scores stay fixed.
         </p>
         <p>
           Our model grouping and leader highlights draw on{" "}
@@ -535,8 +557,8 @@ function IndexMethod() {
             evidence leaves the score unavailable. Certification, signed receipts and Tool-Eval grades stay unchanged.
           </p>
           <p>
-            We rank runs on the same hardware by unrounded total. Filters preserve that place. Exact ties share
-            a place. At least two scored runs are needed for a rank.
+            We rank current builds on the same hardware by unrounded total. Filters preserve that place.
+            Exact ties share a place. A rank requires two scored builds.
           </p>
         </div>
       </details>
@@ -786,14 +808,13 @@ export function Methods() {
       <section className="rb-card rb-pad rb-stack">
         <h2 id="workloads">How places work</h2>
         <p>
-          ReceiptIndex v0.8, v0.7, v0.6, v0.5 and v0.4 keep the hardware rank when you filter. Other views rank the filtered receipts. We use recorded precision. Equal values share a place and the next
+          ReceiptIndex v0.4 through v0.8 keep the hardware rank when you filter. Other views rank the filtered current builds. We use recorded precision. Equal values share a place and the next
           place skips the tie. Unmeasured results, lone observations and long prompts have no place. Mixing
           hardware is exploratory.
         </p>
         <p>
-          Overall rank shows a single list. By model keeps every matching run and groups recipes under each
-          model name. Use the model family filter to show only one family. Ranks stay the same across
-          both views. Check revisions before treating setups as equivalent.
+          Group by model puts the visible rows under model headings. It preserves ranks and works with both
+          Latest and All runs. See <a className="rb-link" href="#build-history">build history</a> for the matching rules.
         </p>
         <details>
           <summary>One user, shared server and tool use</summary>
