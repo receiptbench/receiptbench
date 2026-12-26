@@ -1499,6 +1499,8 @@ test("build identity requires matching evidence and never trusts a supplied late
     r => { r.software.spec_decoding = "mtp"; },
     r => { r.disclosure.pruning_flags = ["experts"]; },
     r => { r.software.launch_args = ["--other"]; },
+    r => { delete r.evidence.think; },
+    r => { r.recipe_url = "https://github.com/team/runner/blob/main/build-A.yml"; },
     r => { r.recipe_url = "https://github.com/another/runner"; },
     r => { r.recipe_url = undefined; },
     r => { r.harnesses.sparklab.head = "b".repeat(40); },
@@ -1516,11 +1518,18 @@ test("build identity requires matching evidence and never trusts a supplied late
   const noProof = [revision(1), revision(2)];
   for (const r of noProof) delete r.disclosure;
   assert.equal(buildHistories(linkBuilds(noProof)).size, 0);
+  for (const args of [["<redacted>"], ["--host", "localhost", "--port=1234"]]) {
+    const rows = [revision(1), revision(2)];
+    for (const r of rows) r.software.launch_args = args;
+    assert.equal(buildHistories(linkBuilds(rows)).size, 0);
+  }
 });
 
 test("build history uses run time, a deterministic tie break and a stable repository identity", () => {
   const a = revision(1), b = revision(2);
   a.recipe_url = "https://github.com/team/runner/blob/a1/README.md";
+  a.software.launch_args.unshift("--host", "127.0.0.1", "--port", "8080");
+  b.software.launch_args.push("--name=Runner2026", "--port=8888");
   a.software.engine_version = b.software.engine_version;
   a.accepted_at = "2026-12-19T12:00:00Z";
   assert.equal(linkBuilds([a,b])[0].latest_run_id, b.run_id);

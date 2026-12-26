@@ -1,14 +1,30 @@
 import { hardwareKey } from "./hardware.ts";
 import { isRanked } from "./levels.ts";
+import { provisionalIndex } from "./receipt-index.ts";
 import type { Run } from "./types";
 
 // GitHub tree/blob URLs pin different versions of the same public recipe.
 // Only fold a known rename. Never follow a submitter's link from the server.
 function recipeFamily(url: string) {
-  const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?:\/(?:tree|blob|releases)\/[^?#]*)?\/?$/i.exec(url)?.[1];
-  if (!repo) return url;
-  const key = repo.toLowerCase().replace(/\.git$/, "");
-  return key === "wojo/dsv41-1214-2x-spark-4m-turbo" ? "wojo/arcflash-dsv41-1214-4m-2x-spark" : key;
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?:\/(?:tree|blob|releases\/tag)\/[\w.-]+(?:\/([^?#]*))?)?\/?$/i.exec(url);
+  if (!match) return url;
+  const repo = match[1].toLowerCase().replace(/\.git$/, "");
+  const key = repo === "wojo/dsv41-1214-2x-spark-4m-turbo" ? "wojo/arcflash-dsv41-1214-4m-2x-spark" : repo;
+  const path = match[2] ?? "";
+  return [key, /^readme\.md$/i.test(path) ? "" : path];
+}
+
+// Host, port and display names do not change inference. Keep the order and
+// repetition of every other option, including any published redactions.
+function settings(args: string[]) {
+  const kept: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (/^--(?:host|port|name|served-model-name)(?:=|$)/.test(arg)) {
+      if (!arg.includes("=") && args[i + 1] && !args[i + 1].startsWith("-")) i++;
+    } else kept.push(arg);
+  }
+  return kept;
 }
 
 // Work only from validated public records. A matching model name, engine
@@ -21,11 +37,13 @@ function buildKey(r: Run) {
     !d.all_ranks_captured || !r.recipe_url || !sw.launch_args?.length ||
     !r.harnesses?.sparklab?.head || !r.harnesses["tool-eval-bench"]?.head ||
     (sw.engine === "other" && !sw.engine_version)) return null;
+  const args = settings(sw.launch_args);
+  if (!args.some(arg => arg.trim() && arg !== "<redacted>") || !provisionalIndex(r)) return null;
   return JSON.stringify([
     r.submitter.toLowerCase(), recipeFamily(r.recipe_url), r.model_repo, d.served_weights_sha256,
     r.quant, r.fidelity_tier, hardwareKey(r), hw.gpus?.map(g => g.trim().toLowerCase()).sort(),
     hw.parallelism, hw.clock_cap_mhz, hw.power_limit_w, d.rank_count,
-    sw.engine, sw.engine === "other" ? sw.engine_version : null, sw.launch_args,
+    sw.engine, sw.engine === "other" ? sw.engine_version : null, args,
     sw.spec_decoding, d.spec_decoding_mode, r.draft_model_repo, r.draft_model_revision, r.context_window,
     d.kv_cache_dtype, d.routing_exact, d.pruning_flags?.slice().sort(), d.single_mode_model, r.inferred_division,
     r.spec_version, r.harness_version, Object.keys(r.harnesses).sort().map(k => [k, r.harnesses![k].head]),

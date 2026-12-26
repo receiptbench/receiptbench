@@ -651,7 +651,7 @@ export function board(runs: Run[], s: View) {
   const sortVal = (r: Run) => {
     switch (s.sort) {
       case "rank": return score(r);
-      case "name": return s.group && s.m === "index" ? r.quant+" "+r.submitter : name(r);
+      case "name": return s.m === "index" ? buildLabel(r) + " " + (s.group ? r.quant : name(r)) : name(r);
       case "points": case "warnings": return totals(r, s)?.[s.sort] ?? null;
       default: return measures(r, s)[s.sort];
     }
