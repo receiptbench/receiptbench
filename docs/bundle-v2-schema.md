@@ -1,7 +1,7 @@
 # `receiptbench-bundle/2` Schema and Ingest Contract
 
-**Status:** Live in CLI `0.4.0` (published on PyPI and pinned on the website)
-**Date:** 2026-12-17
+**Status:** Introduced in CLI `0.4.0`. The website pins [CLI `0.4.1`](https://pypi.org/project/receiptbench/0.4.1/).
+**Updated:** 2026-12-26
 **Companion spec:** [`docs/receiptindex-v08-spec.md`](receiptindex-v08-spec.md)
 **Reference code:** [`cli/receiptbench/bundle.py`](../cli/receiptbench/bundle.py), [`cli/receiptbench/validate.py`](../cli/receiptbench/validate.py), [`cli/receiptbench/disclosure.py`](../cli/receiptbench/disclosure.py), [`cli/receiptbench/smoothness.py`](../cli/receiptbench/smoothness.py), [`cli/receiptbench/probes_v2.py`](../cli/receiptbench/probes_v2.py), [`cli/receiptbench/rows.py`](../cli/receiptbench/rows.py), [`lib/rowcheck.ts`](../lib/rowcheck.ts), [`lib/data.ts`](../lib/data.ts)
 
@@ -43,6 +43,13 @@ A `.rbz` archive is a gzip-compressed tar archive containing only regular files 
 To keep `result.json` safely under its 64 KiB cap, CLI `0.4.0` writes `disclosure.json`, `provenance/ranks/rank-*.json`, and all new `bundle/2` probes (`smoothness`, `staggered_c4`, `batch_parity`, `vision`, `context`) strictly as standalone signed files without embedding them inside `result.json`'s `provenance` object. For backward compatibility with `evidence.py`, the compact `prefix_replay` summary (~1 KiB) remains in `result.json`'s `provenance` object alongside `provenance/prefix_replay.json` and `probes/prefix_replay.json`, and `validate.py` verifies exact JSON equality between `probes/prefix_replay.json` and `provenance/prefix_replay.json` when both exist.
 
 ---
+
+### Unscored agent diagnostics in CLI 0.4.1
+
+Full runs write `provenance/agent_diagnostics.json` and include the same summary in `result.json` under `provenance.agent_diagnostics`. The diagnostics use `schema_version: 2` and do not affect scores or eligibility. Older receipts remain valid.
+
+- `tool_latency` records five transitions after a priming call. Each turn measures milliseconds from request start to the first output delta, the first function name or argument, and stream completion. The median and worst times use the function event.
+- `lane_fairness` reports median first-output waits by launch order and peak overlapping output windows per repeat. With valid usage, it also reports the median p10 throughput and median p90/p10 ratio across repeats. Rates include queueing and prefill. Serialized streams still count. See `probes/staggered_c4.json` for per-lane measurements.
 
 ## 2. Field-by-field JSON schemas
 

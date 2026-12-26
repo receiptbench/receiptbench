@@ -559,7 +559,7 @@ function warningDetail(r){
  <div class="flow space">${btn('cite:'+r.pr,'Copy case references','btn mini')}${ext('https://github.com/SeraphimSerapis/tool-eval-bench/blob/6ba05b80705d47d201fb7bb72827d3e674502f86/README.md#scoring-and-comparability','Scoring rules')}${btn('tab:proof','Signed evidence','link')}</div>`
 }
 function reproduce(r){
- return 'uvx --from "receiptbench[hub]==0.4.0" receiptbench run --model-repo "'+r.repo+'" --revision "'+r.revision+'" --engine tensorfold --quant "'+r.quant+'"'
+ return 'uvx --from "receiptbench[hub]==0.4.1" receiptbench run --model-repo "'+r.repo+'" --revision "'+r.revision+'" --engine tensorfold --quant "'+r.quant+'"'
 }
 function recipe(r){
  return `<h3>1. Set up the server</h3>
@@ -568,7 +568,7 @@ function recipe(r){
  ${kv([['Hardware',rig(r)],['Topology',r.top+' · '+r.net],['Revision','<code>'+r.revision+'</code>'],['Serving build',r.build],['Container','<code>sha256:'+r.digest+'</code>'],['Precision',r.quant],['Draft method',r.spec.toUpperCase()],['Draft artifact, KV policy and template','Unconfirmed'],['Recipe pin','Missing']])}
  <h3>2. Check your setup</h3><p class="small">Self-check only. This page cannot inspect your computer.</p>
  ${['My hardware and topology match','The serving build, precision and revision match','My local endpoint is ready'].map((t,i)=>`<label class="tickline"><input type="checkbox" class="pre" id="pre${i}">${t}</label>`).join('')}<p id="ready" class="small" role="status">0 of 3 confirmed</p>
- <h3>3. Run the benchmark</h3><p>Local run with CLI 0.4.0. Original CLI · ${r.cli}. For aliases or multiple models, pass the exact served ID with <code>--served-model</code>. Hardware detection stays on. The terminal asks for missing details. Review the results before considering publication.</p>
+ <h3>3. Run the benchmark</h3><p>Local run with CLI 0.4.1. Original CLI · ${r.cli}. For aliases or multiple models, pass the exact served ID with <code>--served-model</code>. Hardware detection stays on. The terminal asks for missing details. Review the results before considering publication.</p>
  <pre class="code">${esc(reproduce(r))}</pre><div class="flow">${btn('repro:'+r.pr,icon('copy',15)+'Copy local command','btn solid')}${btn('go:submit','Publication steps','link')}</div>
  <h3>Independent reruns</h3><p class="small">None recorded. Future checks should show agreement and disagreement for each metric with the paired receipt, operator and date.</p>`
 }
@@ -803,7 +803,7 @@ function about(){return `<div class="doc stack loose">${heading('About ReceiptBe
  ${section('Open benchmarks',`<p>${ext('https://github.com/harshilmathur/sparklab/tree/b0b2f3c55250ba95ef04c295df326e92774b35cc','SparkLab')} measures endpoint speed. ${ext('https://github.com/SeraphimSerapis/tool-eval-bench/tree/6ba05b80705d47d201fb7bb72827d3e674502f86','Tool-Eval Bench')} supplies graded scenarios.</p>
  <p>The proposed tracks draw on ${ext('https://github.com/alexellis/rigmark','RigMark')}, ${ext('https://github.com/Enntity/sparkmodelbench','SparkModelBench')}, ${ext('https://github.com/mlcommons/inference_policies/blob/master/inference_rules.adoc','MLPerf Inference')}, ${ext('https://github.com/vllm-project/vllm','vLLM')} and ${ext('https://github.com/stanford-crfm/helm','HELM')}. These are design references.</p>`)}
  ${section('Changes in this preview',`<p>Workload ranking replaces the default composite. The chart and table share one population. Inspect shows repeat evidence and missing measurements. Compare checks recipe differences. The publication flow starts with a private test. The on-time pilot uses recorded tool scenario durations. Hardware pages, warning review and portable comparisons share this frozen snapshot.</p>`)}</div>`}
-const command=()=> 'uvx --from "receiptbench[hub]==0.4.0" receiptbench run '+(s.quick?'--quick':'--submit');
+const command=()=> 'uvx --from "receiptbench[hub]==0.4.1" receiptbench run '+(s.quick?'--quick':'--submit');
 function submit(){return `<div class="doc stack loose">${heading('Submit a run','Preview the terminal workflow. This page cannot upload anything.')}
  ${section('Choose a run',`${seg('quick','Run type',[['yes','Local test'],['no','Certified run']],s.quick?'yes':'no')}
  <div class="space">${note(s.quick?'About 2–3 minutes · unranked · stays on your computer.':'Allow 20–35 minutes or longer. The signed bundle becomes public if you approve publication in your terminal.',!s.quick)}</div>
