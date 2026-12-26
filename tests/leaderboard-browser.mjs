@@ -50,8 +50,11 @@ function fixture(pr, build, model = "DeepSeek-V4.1-Flash-1214") {
   return row;
 }
 
-const rows = [fixture(1, "Example v1.1 (1ce28b96+0001..0202)"), fixture(2, "Example v1.2 (1ce28b96+0001..0220)"),
-  fixture(3, "b".repeat(98), "GLM-5.3-Flash")];
+const rows = [
+  fixture(1, "Example v1.1 (1ce28b96+0001..0202)"),
+  fixture(2, "Example v1.2 (1ce28b96+0001..0220)"),
+  fixture(3, "Example v2.0+spark.dual.experimental.20261220.rev." + "d18f29c037".repeat(4), "GLM-5.3-Flash"),
+];
 const hub = createServer((req, res) => {
   if (req.url.endsWith("/runs.jsonl")) res.end(rows.map(r => JSON.stringify(r)).join("\n") + "\n");
   else res.writeHead(404).end();
@@ -93,7 +96,7 @@ const fits = async width => {
   assert.ok(content <= available, "Horizontal overflow at " + width + "px: " + content + "px in " + available + "px");
 };
 const row = i => '.result-line[data-run="' + rows[i - 1].run_id + '"]';
-const metric = i => row(i) + ' [data-key="cleanBoth"]';
+const metric = i => row(i) + ' td[data-key="cleanBoth"]';
 const header = '.result-grid thead [data-key="cleanBoth"] button';
 const limit = '.rb-limit select';
 const pick = i => row(i) + " input";
@@ -121,11 +124,25 @@ try {
   await navigate("/");
   await waitFor("document.querySelectorAll('.result-line').length === 3 && document.fonts.status === 'loaded'");
   await capture("desktop");
+  await viewport(390);
+  await fits(390);
+  await capture("phone");
+  await viewport(1440);
   assert.equal(await number(metric(1)), "96");
   assert.equal(await number(metric(2)), "109");
   assert.equal(await number(metric(3)), "—");
   assert.match(await js("return document.querySelector(arguments[0]).href", row(1) + " .result-notes a"), /mode=think.*#warnings$/);
   const rank = await number(row(1) + " td:nth-child(2)");
+  for (const mode of ["think", "no_think"]) {
+    await click(".result-options");
+    await waitFor("document.querySelector('dialog[open] select')");
+    await click('dialog[open] select[aria-label="Thinking mode for task columns"] option[value="' + mode + '"]');
+    await click("dialog[open] button.primary");
+    await waitFor("location.search.includes('mode=" + mode + "') && !document.querySelector('dialog[open]')");
+    assert.equal(await number(row(3) + ' td[data-key="correct"]'), mode === "think" ? "—" : "109");
+    assert.equal(await number(metric(1)), "96");
+    assert.equal(await number(row(1) + " td:nth-child(2)"), rank);
+  }
   await click(header);
   await waitFor("location.search.includes('order=cleanBoth')");
   await click(header);
@@ -147,7 +164,7 @@ try {
   await waitFor("!document.querySelector('.result-expanded')");
   await click('.result-tools .rb-switch button:nth-child(2)');
   await waitFor("document.querySelector('[data-summary=false]')");
-  for (const width of [1440, 1100, 1024, 768, 390, 320]) {
+  for (const width of [1440, 1100, 1024, 768, 661, 390, 320]) {
     await viewport(width);
     await fits(width);
     if (width === 1100 || width === 390) await capture("all-metrics-" + width);
@@ -157,9 +174,18 @@ try {
   await click(limit + ' option[value="0"]');
   await waitFor("location.search.includes('limit=0')");
   assert.equal(await number(metric(1)), "108");
+  await click('.result-sort option[value="cleanBoth"]');
+  await waitFor("document.querySelector('.result-line').dataset.run === '" + rows[1].run_id + "'");
+  await click('.result-sort option[value="cleanBoth-reverse"]');
+  await waitFor("document.querySelector('.result-line').dataset.run === '" + rows[0].run_id + "'");
   for (const width of [320, 768, 390]) {
     await viewport(width);
     await fits(width);
+    assert.ok(await js(`
+      const sort = document.querySelector('.result-sort').getBoundingClientRect();
+      const guide = document.querySelector('.result-key button').getBoundingClientRect();
+      return guide.top < sort.bottom && guide.bottom > sort.top;
+    `), "Guide wrapped below the sort control at " + width + "px");
     await js("window.scrollTo(0, 0)");
     await capture("summary-" + width);
     await click(pick(1));
@@ -183,6 +209,13 @@ try {
   const exported = JSON.parse(await readFile(json, "utf8")).derivedResults;
   assert.deepEqual(exported.map(r => r.overview.cleanPassesBothModes), [108, 109]);
   assert.ok(exported.every(r => r.overview.timeLimitSecondsPerMode === null && r.build.includes("Example")));
+  await navigate("/?m=index&clean=1&mode=no_think");
+  await waitFor("document.querySelector('.result-active')?.textContent.includes('Zero warnings · thinking off')");
+  assert.ok(await js("return !!document.querySelector(arguments[0])", row(1)));
+  await navigate("/?m=index&clean=1&mode=think");
+  await waitFor("document.querySelector('.result-active')?.textContent.includes('Zero warnings · thinking on')");
+  assert.equal(await js("return document.querySelector('.result-line').dataset.run"), rows[1].run_id);
+  assert.equal(await js("return document.querySelectorAll('.result-line').length"), 1);
   console.log("Desktop and mobile leaderboard interactions passed.");
 } catch (error) {
   if (session) await capture("failure").catch(() => {});
