@@ -99,8 +99,12 @@ try {
     const home = await get("/");
     assert.equal(home.status, 200);
     assert.ok(home.text.includes("Submit your run"));
-    const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([a-z]+)"/g), match => match[1]);
-    assert.deepEqual(metricKeys(home.text), ["rank", "correct", "solo"]);
+    const metricKeys = html => Array.from(html.matchAll(/<td\b[^>]*\bdata-key="([^"]+)"/g), match => match[1]);
+    const summaryKeys = ["rank", "cleanBoth", "correct", "first", "solo", "eight"];
+    assert.deepEqual(metricKeys(home.text), summaryKeys);
+    const cleanCell = home.text.match(/<td\b[^>]*\bdata-key="cleanBoth"[^>]*>([\s\S]*?)<\/td>/)?.[1];
+    assert.ok(cleanCell?.includes("—"), "missing dual-mode evidence is unavailable, never zero");
+    assert.ok(!home.text.includes("enntity.github.io/sparkmodelbench/"), "RTX runs have no Spark comparison link");
     for (const [url, version] of [
       ["/", "0.8"], ["/?indexVersion=0.8", "0.8"], ["/?indexVersion=0.7", "0.7"],
       ["/?indexVersion=0.6", "0.6"], ["/?indexVersion=0.5", "0.5"], ["/?v=2&m=index", "0.4"],
@@ -164,7 +168,7 @@ try {
     }
     const full = await get("/?full=1");
     assert.equal(full.status, 200);
-    assert.deepEqual(metricKeys(full.text), ["rank", "correct", "solo", "hard", "met", "eight", "first", "replay", "warnings"]);
+    assert.deepEqual(metricKeys(full.text), [...summaryKeys, "hard", "met", "replay", "warnings"]);
     assert.ok(!full.text.includes("submitted-only") && !full.text.includes("hidden-one"));
     assert.ok(home.text.includes('href="https://huggingface.co/receiptbench"'));
     assert.match(home.text, /<link rel="canonical" href="https:\/\/receiptbench\.dev\/?"\/>/);
