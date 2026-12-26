@@ -18,7 +18,7 @@ import s from "./preview.module.css";
 export const metadata = {
   title: "Scoring comparison · ReceiptIndex v0.8",
   description:
-    "Compare ReceiptIndex v0.7 and v0.8 scores for every published run. See how dual-mode quality, safety warnings, smoothness, speed, and divisions change the ranking.",
+    "Compare ReceiptIndex v0.7 and v0.8 scores for published runs. Review both thinking modes, warning deductions and latency previews.",
   alternates: { canonical: "/scoring-preview" },
 };
 
