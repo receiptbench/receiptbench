@@ -325,11 +325,11 @@ function IndexV08Method() {
           Pick a time limit on the <Link className="rb-link" href="/?m=index&order=cleanBoth&limit=10">leaderboard</Link>.
           Each of the 109 tasks counts once if it earns full credit with no warning in both modes.
           At 10 seconds, attempts of 8 and 10 seconds count. Attempts of 1 and 11 seconds miss.
-          No time limit removes only the deadline. A dash means the paired result is unavailable.
+          “No limit” removes only the deadline. A dash means the paired result is unavailable.
         </p>
         <p className="text-sm text-muted">
           Expand a build to see the first reason each task missed, in order of ungraded, partial or failed,
-          warned, then late. The other task columns use the selected mode. Each task runs once per mode,
+          warned, then late. Choose the mode for other task columns in View options. Each task runs once per mode,
           so these counts describe this receipt and cannot establish repeatability.
         </p>
       </div>

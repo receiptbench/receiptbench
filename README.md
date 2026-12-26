@@ -26,7 +26,7 @@ Compare local AI builds using the same tasks, signed results and raw timings.</p
 ## Read a result
 
 1. [Choose hardware and a model family](https://receiptbench.dev/). Search by build, contributor or receipt number. Rig rank includes all scored runs on that hardware, even when filtered.
-2. [Sort by Clean](https://receiptbench.dev/?m=index&order=cleanBoth&limit=10). Each of 109 tasks must pass without warnings in both thinking modes within the time limit per attempt. **Full passes** counts correct tasks in the selected mode at any speed. A dash means unavailable.
+2. [Sort by Clean](https://receiptbench.dev/?m=index&order=cleanBoth&limit=10). Each of 109 tasks must pass without warnings in both thinking modes within the time limit per attempt. **Full passes** counts correct tasks at any speed in the mode you choose under **View options**. A dash means unavailable.
 3. Expand a build for the score calculation, missed tasks by reason, **Copy setup** and **Run locally**. Open the score for evidence. Pick up to three runs to compare or export JSON.
 
 On DGX Spark, use [SparkModelBench](https://enntity.github.io/sparkmodelbench/) to compare engines for a model and Spark count. Use ReceiptBench to see which tasks each build finishes on time. [Run both](https://receiptbench.dev/standard#run-both) on the same setup and share the two result links separately.

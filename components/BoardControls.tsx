@@ -368,10 +368,14 @@ export function Timing({ s, change }: Controls) {
     </div>
   );
 }
-function Mode({ s, change }: Controls) {
+export function Mode({ s, change, title = "Thinking request and token cap" }: {
+  s: View;
+  change: (v: Pick<View, "mode">) => void;
+  title?: string;
+}) {
   return (
     <Select
-      title="Thinking request and token cap"
+      title={title}
       options={{ no_think: modeName({ ...s, mode: "no_think" }), think: modeName({ ...s, mode: "think" }) }}
       value={s.mode}
       onChange={(mode) => change({ mode: mode as View["mode"] })}
@@ -478,7 +482,7 @@ export function Workload({ s, change }: Controls) {
             {kind === "custom" ? (
               <label className="rb-row rb-small">
                 Task details
-                <Mode {...{ s, change }} />
+                <Mode title="Task details" {...{ s, change }} />
               </label>
             ) : <Mode {...{ s, change }} />}
           </div>

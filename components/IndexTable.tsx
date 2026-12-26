@@ -18,7 +18,7 @@ import { boardHighlights, type Summary } from "@/lib/highlights";
 import type { Run } from "@/lib/types";
 import { indexMax, indexMethod, indexParts, indexPending, isTaskIndex, isV08Index, isV08Score, maxDeviationPct, V08_BASELINE, V08_BUNDLE1_MAX } from "@/lib/receipt-index";
 import { DivisionBadge } from "./Badge";
-import { Mark, Pop, ScoringVersion, Toggle, type Controls } from "./BoardControls";
+import { Mark, Mode, Pop, ScoringVersion, Toggle, type Controls } from "./BoardControls";
 import { detail } from "./BoardCharts";
 import { Breakdown, Limit, ScoredTasks, Tags } from "./RunSummary";
 import { setupText } from "@/lib/local-run";
@@ -29,15 +29,21 @@ type Props = Controls & { c: Result; runs: Run[] };
 type Metric = keyof Summary["metrics"];
 function ViewForm({ s, change }: Controls) {
   const [version, setVersion] = useState(s.indexVersion);
+  const [mode, setMode] = useState(s.mode);
+  const modeLabel = "Thinking mode for task columns";
   const parts = indexParts(version);
   return (
     <form method="dialog" className="rb-stack" onSubmit={e => {
-      change({ group: new FormData(e.currentTarget).has("group"), indexVersion: version });
+      change({ group: new FormData(e.currentTarget).has("group"), indexVersion: version, mode });
     }}>
       <label className="filter-check">
         <input type="checkbox" name="group" defaultChecked={s.group} />
         Group by model
       </label>
+      <label>{modeLabel}
+        <Mode title={modeLabel} s={{ ...s, mode }} change={next => setMode(next.mode)} />
+      </label>
+      <small>Overall scores and Clean passes stay the same.</small>
       <label>Scoring version
         <ScoringVersion version={version} onChange={setVersion} inForm />
       </label>

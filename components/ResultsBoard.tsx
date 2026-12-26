@@ -235,7 +235,12 @@ export function ResultsBoard({ runs, dataset }: { runs: Run[]; dataset: string }
       intro.current?.focus({ preventScroll: true });
     pending.current = false;
   }, [params]);
-  const filters = chips(s);
+  const filters = chips(s).map(({ k, label }) => ({
+    k,
+    label: k === "clean" || k === "complete" || (k === "floor" && s.base !== "grade")
+      ? label + (s.mode === "think" ? " · thinking on" : " · thinking off")
+      : label,
+  }));
   const change = (patch: Partial<View>, save = true) => {
     const { next, undo: previous } = boardChange(s, patch, undo);
     setUndo(save ? previous : null);
