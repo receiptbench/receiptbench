@@ -151,6 +151,7 @@ function WarningLink({ data, s, r, label }: { data: Summary; s: View; r: Run; la
       href={detail(r, { ...s, mode }) + "#warnings"}
     >
       {total == null ? "" : total ? "⚠ " : "✓ "}{text}
+      {!v08?.on && total != null && (s.mode === "think" ? " · on" : " · off")}
     </Link>
   );
 }
@@ -211,9 +212,10 @@ export function IndexTable({ s, c, change, runs }: Props) {
   const taskIndex = isTaskIndex(s.indexVersion);
   const parts = indexParts(s.indexVersion);
   const modeUnit = s.mode === "think" ? "thinking on" : "thinking off";
+  const seconds = s.limit + "\u00a0s";
   const summary: [Metric, string, string, number, number?][] = [
     ["rank", "Overall", "out of " + maximum, 2, maximum],
-    ["cleanBoth", s.limit ? "Clean ≤" + deadline(s) : "Clean passes", "both · of 109", 0, 109],
+    ["cleanBoth", s.limit ? "Clean ≤" + seconds : "Clean passes", "both modes", 0, 109],
     ["correct", "Full passes", modeUnit + " · of 109", 0, 109],
     ["first", "First token", "ms · lower", 0],
     ["solo", "Chat speed", "tokens/s", 1],
@@ -222,7 +224,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
   const all: typeof summary = [
     ...summary,
     ["hard", "Hard tasks", "of 40", 0, 40],
-    ["met", s.limit ? "Within " + deadline(s) : "Any time", "of 109 tasks", 0, 109],
+    ["met", s.limit ? "Within " + seconds : "Any time", "of 109 tasks", 0, 109],
     ["replay", "Long replay", "s · lower", 2],
     ["warnings", "Warnings", modeUnit, 0],
   ];
@@ -302,7 +304,7 @@ export function IndexTable({ s, c, change, runs }: Props) {
         </div>
       )}
       <p className="rb-small result-explainer">
-        <strong>Clean</strong> counts full passes without warnings in both thinking modes{s.limit ? ", each within " + deadline(s) : ""}. It doesn’t change rank.
+        <strong>Clean</strong> counts tasks out of 109 that passed without warnings in both modes{s.limit ? ", each within " + deadline(s) : ""}. Unscored.
       </p>
       <table className="result-grid" data-summary={!s.full}>
         <caption className="sr-only">
