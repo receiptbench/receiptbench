@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Attribution } from "@/components/Methods";
 import { PrivacyInspector } from "@/components/AboutInteractive";
 import { Icon, type IconName } from "@/components/Icon";
+import { V08_BASELINE } from "@/lib/receipt-index";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "About" };
@@ -93,58 +94,35 @@ export default function About() {
         <h2 id="read-board">How to read the leaderboard</h2>
         <ol className="divide-y divide-line">
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
-            <h3>Choose your hardware</h3>
-            <p>Summary starts with the highest overall score beside accuracy and chat speed.
-              Choose All metrics for the full table. Filters shows how many runs match before you apply your choices.
-              View options contains Group by model and the scoring version. Rig rank compares scored setups on the same hardware.
-              Filtering to one model keeps its original place. Mixed hardware has no overall Index rank.</p>
+            <h3>Find a build</h3>
+            <p>Choose hardware and a model family. Search by engine build, contributor or receipt number.
+              Rig rank includes every scored run on the same hardware, even when you filter.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
-            <h3>Choose what matters</h3>
-            <div className="space-y-2">
-              <p>For chat, check single-chat speed and the wait for the first token. For a shared server,
-                look at total output across eight chats. For tool use, compare correct answers and hard tasks.
-                Set a time limit to count how many tasks finished correctly within your budget.</p>
-              <p>A check marks the best value, including ties. In All metrics, yellow shows a gap of one or two tasks.
-                Select a warning count to review flagged cases. A dash indicates an unavailable result.</p>
-            </div>
+            <h3>Choose a time limit</h3>
+            <p>Sort by Clean for tasks that passed without warnings in both thinking modes within your limit.
+              Full passes counts correct tasks in one mode, at any speed. A dash means unavailable.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
-            <h3>Check the receipt</h3>
-            <p>Expand a recipe for its score breakdown and, when available, its same-model place.
-              Copy setup saves the reported settings to your clipboard. Run locally prepares a command or agent prompt for a compatible server.
-              Select the score for the task map, sampler settings, output speeds and cold 32K prefill.
-              The latter measures how quickly the server processes a long input. Check the actual token count.
-              Open Setup for rerun instructions and Evidence for signed files and validation history.</p>
+            <h3>Inspect the result</h3>
+            <p>Expand a build to see missed tasks by reason, copy the setup or run it locally.
+              Open the overall score for the signed receipt. All metrics adds hard tasks, timed passes, replay and warnings.</p>
           </li>
           <li className="grid gap-2 py-4 md:grid-cols-[15rem_1fr]">
             <h3>Compare up to three runs</h3>
-            <p>Tick the boxes beside the runs you want. Compare puts their measurements side by side.
-              Check model revisions, precision and parallelism before crediting a speed difference to an engine.
-              Share a view or export its values to keep a record of the comparison.</p>
+            <p>Check the revision, precision and hardware before attributing a difference to an engine.
+              Share the comparison link or export JSON. On DGX Spark,{" "}
+              <Link className="rb-link" href="/standard#run-both">use both benchmarks</Link> to check engines and tasks.</p>
           </li>
         </ol>
         <div className="rb-card rb-pad rb-stack">
           <h2>What ReceiptIndex v0.8 measures</h2>
-          <p><strong>Quality comes first (70 points).</strong> Smoothness &amp; tail latency (12), speed (10),
-            and long context (8) round out the 100-point scale. Both thinking off and thinking on earn 35 points each,
-            with 1.5x weight on hard tasks (fixed denominator 129).</p>
-          <p><strong>Warnings and crashes cost points.</strong> Each safety warning subtracts 0.50 points per mode,
-            each ungraded task subtracts 1.50 points, and 5 or more warnings in either mode cap the total at 75.
-            Read-only division pills (Exact, Approximate, Undisclosed) add zero bonus points.</p>
-          <p><strong>83 of 100 points are measured on current receipts</strong> and scaled to 100.
-            11 tail-latency and verified-context points await CLI 0.4.0, and 6 long-prompt 32K points stay held out
-            until all runs record cache-reuse parity. Missing fields are excluded, never scored as zero.
-            v0.7 stays saved under View options while our 7-day open feedback window runs through December 24, 2026.</p>
+          <p>Quality and safety earn up to 35 points per thinking mode. Speed earns 10 and smoothness currently earns 3.
+            Five warnings in either mode cap the score at 75. {V08_BASELINE}</p>
           <div className="rb-row">
             <Link className="rb-btn primary" href="/">Open leaderboard</Link>
-            <Link className="rb-link" href="/scoring-preview">Compare v0.7 vs v0.8</Link>
-            <Link className="rb-link" href="/standard#ranking">How v0.8 works</Link>
-            <Link className="rb-link" href="/standard#ranking-v07">v0.7 scoring</Link>
-            <Link className="rb-link" href="/standard#ranking-v06">v0.6 scoring</Link>
-            <Link className="rb-link" href="/standard#ranking-v05">v0.5 scoring</Link>
-            <Link className="rb-link" href="/standard#ranking-v04">v0.4 scoring</Link>
-            <Link className="rb-link" href="/standard#ranking-v03">v0.3 presets</Link>
+            <Link className="rb-link" href="/standard#ranking">Scoring guide</Link>
+            <Link className="rb-link" href="/scoring-preview">Compare scoring versions</Link>
           </div>
         </div>
       </section>
@@ -154,7 +132,9 @@ export default function About() {
         <div>
           <h2 id="cli" className="text-2xl font-bold tracking-tight text-ink">What the CLI does on your machine</h2>
           <p className="mt-1 text-sm text-muted">
-            The open-source Python CLI runs through <code className="font-mono text-ink">uvx</code> on Linux, macOS, and Windows. The CLI can record GPU temperature, power and clock speeds as benchmark evidence. CLI 0.4.0 adds <code className="font-mono text-ink">receiptbench-bundle/2</code> with per-GPU provenance (hashed UUIDs) and a structured <code className="font-mono text-ink">disclosure.json</code> that accepts only allowlisted, non-secret serving flags and never reads arbitrary environment variables. The archive stays local until you approve a public submission. Review it before uploading. The site uses cookieless analytics.{" "}
+            Run the CLI with <code className="font-mono text-ink">uvx</code> on Linux, macOS or Windows.
+            The archive can include GPU readings, hashed GPU identifiers and selected serving flags.
+            Review the files before you approve a public upload. The site uses cookieless analytics.{" "}
             <a href={`${SITE.repo}/blob/main/docs/bundle-v2-schema.md`} className="prose-link">Bundle/2 schema</a>
           </p>
         </div>

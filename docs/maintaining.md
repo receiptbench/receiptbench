@@ -28,6 +28,14 @@ Local equivalent: `receiptbench admin manage <action> --run-id ... --dataset res
 
 The bot is scheduled at minutes 20 and 50 of each UTC hour to avoid the top-of-hour load. Each run summarizes the queue and warns when a submission is still open after an hour. Review the `Check submissions` history if new jobs stop appearing. Use **Run workflow** for immediate processing, or **dry run** to inspect decisions without writing. GitHub can delay or drop scheduled runs and disables public schedules after 60 days without repository activity. Re-enable the workflow on the Actions tab if needed.
 
+## Leaderboard checks
+
+Run `npm run check` for lint, types, site tests and the production build. Run `node tests/e2e-hostile.mjs` for malformed dataset and submission cases.
+
+The hosted `site` job uses Chrome and synthetic receipts to test desktop and phone widths, model filters, Clean sorting, deadlines, selection and Compare exports. Inspect the **leaderboard-screens** artifact in GitHub Actions. It expires after five days. The browser test is restricted to GitHub-hosted Linux runners.
+
+Keep Clean passes separate from score calculation. When changing [SparkModelBench links](leaderboard-comparison.md), verify supported hardware and model combinations on the partner board. Unknown models should link to the hardware tier alone.
+
 ## Releasing the CLI to PyPI
 
 `.github/workflows/release.yml` runs only when a tag `cli-v*` is pushed. The build job fails if the tag version does not match `cli/pyproject.toml`. The publish job uses PyPI trusted publishing (OIDC), with no API token.
@@ -36,15 +44,15 @@ Before any `cli-v*` tag is pushed, the `pypi` GitHub environment must exist with
 
 Keep the package version in `cli/pyproject.toml` and `cli/receiptbench/__init__.py` aligned. The Hub install fallback uses that package’s own release tag. Update the CLI README before building because PyPI displays it.
 
-Verify the new wheel from PyPI and test the version-pinned `uvx` command with an empty cache before changing public commands. Then update `lib/site.ts`, `AGENTS.md`, the top-level README and the copyable examples in both `docs/receiptbench-prototype*.html` files together. Add the release to the changelog. Check the generated local and submission commands, both agent prompts and the published `/agents.md`. Keep historical release notes and receipt versions intact. The site’s private package version, benchmark spec, harness version, bundle format and ReceiptIndex formulas have separate version histories.
+### Publish in two pull requests
 
-### Two-PR release procedure (used for CLI `0.4.0` / `bundle/2`)
+The site job tests the pinned PyPI wheel. The CLI job tests the local package. Keep the site on the published version until the new wheel is available.
 
-`.github/workflows/ci.yml` installs `receiptbench[hub]==${CLI_VERSION}` **from PyPI** in the `site` job, while the `cli` job installs `./cli[hub]` locally. Because a new CLI version is not on PyPI until its tag is pushed on `main`, releases that change CLI commands or versions always ship in two PRs:
+1. Update the package version and CLI README together. Keep site commands compatible with both versions. Update the bot’s hash-locked requirements if dependencies change.
+2. After the package PR merges, tag the release `cli-vX.Y.Z`. After smoke checks and reviewer approval, verify the wheel from PyPI with a fresh `uvx` cache.
+3. In a second PR, update `CLI_VERSION` in `lib/site.ts`, `AGENTS.md`, the root README, the changelog and copyable examples in both `docs/receiptbench-prototype*.html` files. Test local and submission commands, agent prompts and published `/agents.md`.
 
-1. **PR A (CLI + backend readiness):** Bump `cli/pyproject.toml` and `cli/receiptbench/__init__.py` (for example to `0.4.0`), keep `lib/site.ts` `CLI_VERSION` on the currently published PyPI wheel (`0.3.2`), keep `AGENTS.md` and root `README.md` `receiptbench[hub]==` pins on `0.3.2`, and keep all commands tested by `cli/tests/smoke_site_commands.py` valid against both versions. Do not add new dependencies to `cli/pyproject.toml` without also updating hash-locked `cli/requirements-bot.txt` (used with `--no-deps` in `submissions.yml`).
-2. **Tag and publish:** After PR A merges to `main`, push the matching tag (`git tag cli-v0.4.0 && git push origin cli-v0.4.0`), approve the `pypi` environment once the wheel smoke check passes, and confirm the wheel installs cleanly from PyPI.
-3. **PR B (promote site pin):** Bump `CLI_VERSION` in `lib/site.ts` along with `AGENTS.md`, root `README.md`, and any site copy-paste examples, then verify `npm run check` and `node tests/e2e-hostile.mjs`.
+Keep historical release notes, receipt versions and unrelated spec or formula versions intact.
 
 ### Validating `receiptbench-bundle/2`
 

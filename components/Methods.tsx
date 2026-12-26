@@ -5,10 +5,10 @@ import { HARNESSES } from "@/lib/harnesses";
 import {
   indexMax,
   indexParts,
-  V08_BUNDLE1_MAX,
+  V08_BASELINE,
   V08_PARTS,
-  V08_PENDING_BUNDLE2,
-  V08_PENDING_LONG_CONTEXT,
+  V08_CUTOVER_MIN_RUNS,
+  V08_CUTOVER_MIN_SUBMITTERS,
   V08_SAFETY_CAP,
 } from "@/lib/receipt-index";
 import { datasetUrl, SITE } from "@/lib/site";
@@ -272,22 +272,22 @@ Total      = Accuracy + Task speed`}</code>
 const v08Descriptions: Record<(typeof V08_PARTS)[number]["key"], { now: string; detail: string; color: string }> = {
   quality: {
     now: "70 / 70 measured today",
-    detail: "35 pts thinking off + 35 pts thinking on (both modes required on the default board). Strict full passes only (1.0 core, 1.5 hard, fixed denominator 129 from 69 + 40 x 1.5). Deducts 0.50 per safety warning per mode (cap -15) and 1.50 per ungraded task (cap -15).",
+    detail: "Each mode earns up to 35 points. Full passes count once for core tasks and 1.5× for hard tasks. Each warning costs 0.5 points and each ungraded task costs 1.5, with each deduction capped at 15.",
     color: "var(--task)",
   },
   smoothness: {
     now: "3 / 12 measured today",
-    detail: "2 pts first-token wait (p50) and 1 pt repeat spread are live now. The other 9 pts (TTFT p95 C4/C8, ITL chunk p99 C1, ITL chunk p95 C8, staggered 4x16K max pause) await CLI 0.4.0.",
+    detail: "The median first-token wait earns up to 2 points and repeat consistency earns 1. The preview adds 9 for slow starts and pauses during streaming.",
     color: "var(--success)",
   },
   speed: {
     now: "10 / 10 measured today",
-    detail: "2 pts thinking-off task speed (full credit through 2 s, half at 17 s, full passes only), plus 2 pts each for C1 draftable, C1 adversarial, C4, and C8 on diminishing-returns curves multiplied by raw accuracy (goodput).",
+    detail: "Speed on correct thinking-off tasks earns 2 points. The other 8 come from throughput across four workloads, adjusted for accuracy.",
     color: "var(--speed)",
   },
   context: {
     now: "0 / 8 in shared board",
-    detail: "3 pts cold 32K prefill and 3 pts warm 32K replay are held out until all runs record cache-reuse (>=80%) and greedy parity (shown separately for CLI 0.3.0+ runs on Scoring comparison). 2 pts verified context await CLI 0.4.0.",
+    detail: "The preview measures cold and repeated 32K prompts (3 points each) and verified context length (2). Warm replay requires at least 80% cache reuse and matching output in bundle/2.",
     color: "var(--rb-accent)",
   },
 };
@@ -297,8 +297,7 @@ function IndexV08Method() {
     <section id="ranking-v08" className="rb-card rb-pad rb-stack" aria-labelledby="ranking">
       <h2 id="ranking">ReceiptIndex v0.8 · Default scoring</h2>
       <p>
-        <strong>Quality comes first (70 points).</strong> Smoothness (12), speed (10), and long context (8)
-        complete the 100-point scale. Missing fields are excluded from the denominator, never scored as zero.
+        {V08_BASELINE} Five or more warnings in either mode cap the total at {V08_SAFETY_CAP}.
       </p>
       <div className="v08-bar" role="img" aria-label="70 quality and safety, 12 smoothness and tail, 10 speed, 8 long context">
         {V08_PARTS.map(p => (
@@ -308,15 +307,6 @@ function IndexV08Method() {
             title={`${p.label}: ${p.max} pts`}
           />
         ))}
-      </div>
-      <div className="space-y-2">
-        <h3 className="text-base font-semibold">Why we changed it</h3>
-        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li><strong className="text-ink">Thinking on counts now.</strong> v0.7 scored only thinking off. v0.8 gives 35 points to thinking off and 35 to thinking on.</li>
-          <li><strong className="text-ink">Warnings and crashes cost points.</strong> Each warning subtracts 0.50 points per mode. Each ungraded crash subtracts 1.50 points. Five or more warnings in either mode cap the total at {V08_SAFETY_CAP}.</li>
-          <li><strong className="text-ink">Smoothness beats raw averages.</strong> Tail latency and mid-stream pauses carry 12 points once CLI 0.4.0 captures them, ahead of 10 points for speed.</li>
-          <li><strong className="text-ink">Exact and pruned runs stay labeled.</strong> Division pills separate unpruned runs from runtime expert pruning, with zero bonus points.</li>
-        </ul>
       </div>
       <dl className="divide-y divide-line">
         {V08_PARTS.map(({ key, label, max }) => (
@@ -329,12 +319,34 @@ function IndexV08Method() {
           </div>
         ))}
       </dl>
-      <p className="text-sm text-muted">
-        <strong className="text-ink">Measured today on bundle/1:</strong>{" "}
-        {V08_BUNDLE1_MAX} of 100 points are measured on every published run and scaled to 100.
-        {" "}{V08_PENDING_LONG_CONTEXT} long-prompt 32K points stay out of the shared board so older CLI 0.2.x runs cannot skip a slow probe to raise their score.
-        {" "}{V08_PENDING_BUNDLE2} new telemetry points await CLI 0.4.0 (bundle/2).
-      </p>
+      <div className="space-y-2" id="clean-passes">
+        <h3 className="text-base font-semibold">Clean passes · unscored</h3>
+        <p className="text-sm text-muted">
+          Pick a time limit on the <Link className="rb-link" href="/?m=index&order=cleanBoth&limit=10">leaderboard</Link>.
+          Each of the 109 tasks counts once if it earns full credit with no warning in both modes.
+          At 10 seconds, attempts of 8 and 10 seconds count. Attempts of 1 and 11 seconds miss.
+          No time limit removes only the deadline. A dash means the paired result is unavailable.
+        </p>
+        <p className="text-sm text-muted">
+          Expand a build to see the first reason each task missed, in order of ungraded, partial or failed,
+          warned, then late. The other task columns use the selected mode. Each task runs once per mode,
+          so these counts describe this receipt and cannot establish repeatability.
+        </p>
+      </div>
+      <div className="space-y-2" id="run-both">
+        <h3 className="text-base font-semibold">Using both benchmarks on DGX Spark</h3>
+        <p className="text-sm text-muted">
+          Use <a className="rb-link" href="https://enntity.github.io/sparkmodelbench/" rel="noreferrer">SparkModelBench</a> to
+          compare engines for one model and Spark count. Use ReceiptBench to check individual tasks, warnings
+          and wait times on the chosen build. Expand a Spark result for the matching hardware tier.
+        </p>
+        <p className="text-sm text-muted">
+          Keep the checkpoint, engine build, precision, clocks and hardware fixed. Run the{" "}
+          <a className="rb-link" href="https://github.com/Enntity/sparkmodelbench#readme" rel="noreferrer">SparkModelBench protocol</a>{" "}
+          and <Link className="rb-link" href="/submit">ReceiptBench</Link> separately. Share both links.
+          Each benchmark has its own checks and scoring scale.
+        </p>
+      </div>
       <div className="space-y-2">
         <h3 className="text-base font-semibold">Routing divisions (no bonus points)</h3>
         <dl className="divide-y divide-line">
@@ -348,35 +360,24 @@ function IndexV08Method() {
           ))}
         </dl>
         <p className="rb-small">
-          Zero published bundle/1 runs claim Exact today. Exact requires structured bundle/2 disclosure, local served weight hashes, a public recipe URL, full setup disclosure, all-rank hardware provenance, and the C8-vs-C1 greedy batch-parity probe.
-        </p>
-      </div>
-      <div className="space-y-2">
-        <h3 className="text-base font-semibold">Bundle/2 probes and orthogonal badges (CLI 0.4.0)</h3>
-        <p className="text-sm text-muted">
-          CLI 0.4.0 adds <code className="font-mono text-xs text-ink">receiptbench-bundle/2</code> while keeping all existing <code className="font-mono text-xs text-ink">bundle/1</code> receipts valid.
-          The default board stays on the shared 83-point baseline until at least 3 independent submitters publish 5 full bundle/2 runs spanning Exact and Approximate divisions with zero open RFC objections.
-        </p>
-        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li><strong className="text-ink">Passive SSE smoothness observer:</strong> Records TTFT p95/p99, inter-chunk ITL percentiles (p50/p95/p99/max), mean TBT, and burst ratio without changing SparkLab requests or CSVs. Separates malformed SSE lines from benign <code className="font-mono text-xs text-ink">:</code> keep-alive comments.</li>
-          <li><strong className="text-ink">Staggered 4x16K probe:</strong> Starts four salted 16K prompts one second apart for three repeats and tracks the worst inter-chunk pause while prefill and decode overlap.</li>
-          <li><strong className="text-ink">32K replay parity:</strong> Reads reported <code className="font-mono text-xs text-ink">cached_tokens</code> (never fabricated) and compares the first 8 greedy output tokens between cold and warm runs.</li>
-          <li><strong className="text-ink">C8-vs-C1 batch parity:</strong> Runs 8 salted prompts solo and concurrently at temperature 0, seed 42, checking top-1 match rate (&gt;= 0.98) or mean KL (&lt;= 0.005).</li>
-          <li><strong className="text-ink">Vision sanity &amp; context boundary:</strong> Runs 3 tiny deterministic CC0 PNG checks (OCR, color, count; text-only servers report unsupported or N/A) and a live context-window request (128K default, opt-in native plus +1 over-limit rejection).</li>
-          <li><strong className="text-ink">Disclosure &amp; all-rank provenance:</strong> Signs <code className="font-mono text-xs text-ink">disclosure.json</code> (allowlisted non-secret flags only, local weight SHA-256 manifest, setup completeness) and per-GPU rank files with hashed UUIDs. Raw environment values are never published to <code className="font-mono text-xs text-ink">runs.jsonl</code>.</li>
-          <li><strong className="text-ink">Orthogonal badges (zero bonus points):</strong> Receipts show Vision status, probed context window (only when confirmed by <code className="font-mono text-xs text-ink">usage.prompt_tokens</code>; otherwise Declared only), setup completeness, total-parameter size class, and diagnostics (<code className="font-mono text-xs text-ink">Buffered-SSE</code> when burst ratio &gt;= 8, <code className="font-mono text-xs text-ink">Replay-Mismatch</code> when cache reuse or parity fails).</li>
-        </ul>
-        <p className="rb-small">
-          <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Read the full bundle/2 schema and ingest contract</a>
+          Exact requires structured bundle/2 disclosure, local served weight hashes, a public recipe URL, full setup disclosure, all-rank hardware provenance, and the C8-vs-C1 greedy batch-parity probe.
         </p>
       </div>
       <p className="text-sm text-muted">
-        <strong className="text-ink">What happens to existing runs?</strong>{" "}
-        Nothing breaks. Signed receipts, certification, and Tool-Eval grades stay untouched.
-        {" "}Earlier formulas stay frozen under View options and permanent links such as{" "}
-        <code className="font-mono text-xs text-ink">?indexVersion=0.7</code>.
-        {" "}A 7-day open feedback window runs through December 24, 2026 before CLI 0.4.0 locks bundle/2.
+        The full score needs {V08_CUTOVER_MIN_RUNS} complete bundle/2 runs from at least {V08_CUTOVER_MIN_SUBMITTERS} independent
+        submitters, both Exact and Approximate runs, and no open objections.{" "}
+        <Link className="rb-link" href="/scoring-preview">Check progress and compare v0.7</Link>.
+        Earlier formulas remain available under View options.
       </p>
+      <details>
+        <summary>What a bundle/2 receipt records</summary>
+        <p>
+          A full run can record streaming pauses, cache reuse, batch parity, context length,
+          vision checks and GPU details. Multi-turn tool latency and fairness across four simultaneous requests
+          are optional diagnostics with no points. The CLI signs the archive before upload.
+        </p>
+        <a className="rb-link" href={SITE.repo + "/blob/main/docs/bundle-v2-schema.md"}>Probe definitions and validation rules →</a>
+      </details>
       <details>
         <summary>Exact v0.8 formula, curves, and anchors</summary>
         <div className="rb-stack">
@@ -396,7 +397,7 @@ ctx(p, n)       = 0 if p < 32768; 1 if n <= 32768 or p >= n;
    quality    = max(0, q_raw - ded_warn - ded_ungr - ded_err)
    safety_cap = 75.0 if warnings >= 5 in either measured mode
 
-2. Smoothness & tail (12 pts; 3 live, 9 pending CLI 0.4.0)
+2. Smoothness & tail (12 pts; 3 live, 9 in bundle/2 preview)
    TTFT p50 C1        = 2 * hyp(ms, 150, 1000)       [live]
    Repeat spread      = 1 * spread(worst_spread_pct) [live]
    TTFT p95 C4/C8 avg = 2 * hyp(ms, 500, 2000)       [bundle/2]
@@ -411,7 +412,7 @@ ctx(p, n)       = 0 if p < 32768; 1 if n <= 32768 or p >= n;
    C4 aggregate       = 2 * log_dim(tok/s, 40, 240) * q_rate
    C8 aggregate       = 2 * log_dim(tok/s, 60, 360) * q_rate
 
-4. Long context (8 pts; 6 parity holdout, 2 pending CLI 0.4.0)
+4. Long context (8 pts; 6 parity holdout, 2 in bundle/2 preview)
    Cold 32K prefill   = 3 * log_dim(tok/s, 500, 6000) * q_rate
    Warm 32K replay    = 3 * hyp(s, 0.5, 3.0)  (needs >=80% reuse + parity)
    Verified context   = 2 * ctx(probed_ctx, native_ctx)
@@ -833,7 +834,7 @@ export function Methods() {
             retrieval quality or repeatability. The legacy 32K field name describes a target. Long prompts
             earn no points in v0.7, v0.6, v0.5 or v0.4. In <a href="#ranking" className="rb-link">v0.8</a>,
             8 points are reserved for long context (3 cold prefill, 3 warm replay requiring cache-reuse parity,
-            2 verified context), held out of the shared board until CLI 0.4.0 collects parity on every run.
+            2 verified context), shown separately in the scoring preview.
             Only the{" "}
             <a href="#ranking-v03" className="rb-link">v0.3 presets</a> assign points for the 32K probe.
           </p>

@@ -5,16 +5,11 @@
 **Companion spec:** [`docs/receiptindex-v08-spec.md`](receiptindex-v08-spec.md)
 **Reference code:** [`cli/receiptbench/bundle.py`](../cli/receiptbench/bundle.py), [`cli/receiptbench/validate.py`](../cli/receiptbench/validate.py), [`cli/receiptbench/disclosure.py`](../cli/receiptbench/disclosure.py), [`cli/receiptbench/smoothness.py`](../cli/receiptbench/smoothness.py), [`cli/receiptbench/probes_v2.py`](../cli/receiptbench/probes_v2.py), [`cli/receiptbench/rows.py`](../cli/receiptbench/rows.py), [`lib/rowcheck.ts`](../lib/rowcheck.ts), [`lib/data.ts`](../lib/data.ts)
 
-## Plain-English summary
+## What changes in bundle/2
 
-`receiptbench-bundle/2` extends the signed `.rbz` archive format (`tar.gz`) with the telemetry, parity probes, structured disclosure, and per-rank hardware snapshots required to score the full `100 / 100` ReceiptIndex `v0.8` formula and classify runs into `Exact (Unpruned)`, `Approximate / Pruned`, or `Undisclosed / Legacy`.
+The signed archive adds timing probes, cache and batch checks, routing disclosure and per-GPU records. Both archive versions use the same pinned benchmarks and share an 83-point scoring baseline. [Scoring comparison](https://receiptbench.dev/scoring-preview) shows the extra measurements separately.
 
-- **Zero fake data.** Missing server fields are recorded as `null` (with `status` or `skipped_reason`) and excluded from scoring denominators. Nothing is fabricated or imputed.
-- **Zero upstream harness edits.** `sparklab@b0b2f3c55250` and `tool-eval-bench@6ba05b80705d` remain pinned and unmodified.
-- **Full `bundle/1` compatibility.** Every existing `receiptbench-bundle/1` receipt remains valid and bit-exact on `v0.4` through `v0.8`.
-- **Shared board stays `83 / 100` until cutover.** Early `bundle/2` runs are displayed with their full `100 / 100` preview on `/run/[id]` and `/scoring-preview`, while the shared leaderboard stays on the `83 / 100` baseline until the cutover gate passes.
-
----
+**Clean passes** uses existing per-task points, durations and warning IDs. It adds no fields, upload requirements or score weight. See [the counting rules](receiptindex-v08-spec.md#clean-passes-are-unscored).
 
 ## 1. Archive layout and size caps
 
@@ -29,18 +24,18 @@ A `.rbz` archive is a gzip-compressed tar archive containing only regular files 
 | `manifest.sig` | 4 KiB | Required | Required | Ed25519 signature over `manifest.json` |
 | `result.json` | 64 KiB | Required | Required | Run metadata, hardware, software, summary metrics |
 | `disclosure.json` | 32 KiB | Forbidden | Required | Structured routing, pruning, weights, and setup disclosure |
-| `probes/smoothness.json` | 256 KiB | Forbidden | Optional (written by CLI 0.4.0) | SSE smoothness percentiles and keep-alive separation |
-| `probes/staggered_c4.json` | 256 KiB | Forbidden | Optional (written by CLI 0.4.0) | Staggered `4x16K` mixed prefill+decode probe |
-| `probes/prefix_replay.json` | 256 KiB | Forbidden | Optional (written by CLI 0.4.0) | Cold/warm `32K` replay cache reuse and greedy parity |
-| `probes/batch_parity.json` | 256 KiB | Forbidden | Optional (written by CLI 0.4.0) | C8-vs-C1 greedy batch-parity probe |
-| `probes/vision.json` | 256 KiB | Forbidden | Optional (written by CLI 0.4.0) | 3-image deterministic CC0 vision sanity probe |
-| `probes/context.json` | 256 KiB | Forbidden | Optional (written by CLI 0.4.0) | Live context boundary and `+1` over-limit check |
+| `probes/smoothness.json` | 256 KiB | Forbidden | Optional | SSE smoothness percentiles and keep-alive separation |
+| `probes/staggered_c4.json` | 256 KiB | Forbidden | Optional | Staggered `4x16K` mixed prefill+decode probe |
+| `probes/prefix_replay.json` | 256 KiB | Forbidden | Optional | Cold/warm `32K` replay cache reuse and greedy parity |
+| `probes/batch_parity.json` | 256 KiB | Forbidden | Optional | C8-vs-C1 greedy batch-parity probe |
+| `probes/vision.json` | 256 KiB | Forbidden | Optional | 3-image deterministic CC0 vision sanity probe |
+| `probes/context.json` | 256 KiB | Forbidden | Optional | Live context boundary and `+1` over-limit check |
 | `provenance/*.json` | 256 KiB | Optional | Optional | Clocks, idle proof, link state, kernel log, weights, thermal, fidelity, prefix_replay |
-| `provenance/ranks/rank-N.json` | 32 KiB | Forbidden | Optional (written by CLI 0.4.0) | Per-rank GPU/host provenance (`N = 0..15`, contiguous) |
+| `provenance/ranks/rank-N.json` | 32 KiB | Forbidden | Optional | Per-rank GPU/host provenance (`N = 0..15`, contiguous) |
 | `raw/*.csv` | 5 MiB | Required | Required | Unmodified signed SparkLab CSV outputs |
 | `raw/tool-eval-{think,no_think}.json` | 20 MiB | Required | Required | Unmodified signed Tool-Eval Hard Mode reports |
 
-To keep `result.json` safely under its 64 KiB cap, CLI `0.4.0` writes `disclosure.json`, `provenance/ranks/rank-*.json`, and all new `bundle/2` probes (`smoothness`, `staggered_c4`, `batch_parity`, `vision`, `context`) strictly as standalone signed files without embedding them inside `result.json`'s `provenance` object. For backward compatibility with `evidence.py`, the compact `prefix_replay` summary (~1 KiB) remains in `result.json`'s `provenance` object alongside `provenance/prefix_replay.json` and `probes/prefix_replay.json`, and `validate.py` verifies exact JSON equality between `probes/prefix_replay.json` and `provenance/prefix_replay.json` when both exist.
+To keep `result.json` safely under its 64 KiB cap, the CLI writes `disclosure.json`, `provenance/ranks/rank-*.json`, and all new `bundle/2` probes (`smoothness`, `staggered_c4`, `batch_parity`, `vision`, `context`) strictly as standalone signed files without embedding them inside `result.json`'s `provenance` object. For backward compatibility with `evidence.py`, the compact `prefix_replay` summary (~1 KiB) remains in `result.json`'s `provenance` object alongside `provenance/prefix_replay.json` and `probes/prefix_replay.json`, and `validate.py` verifies exact JSON equality between `probes/prefix_replay.json` and `provenance/prefix_replay.json` when both exist.
 
 ---
 
@@ -212,8 +207,8 @@ One file per GPU/rank (`rank-0.json` through `rank-15.json`, max 16, strict rege
 | `v0.4` .. `v0.7` scores | Bit-exact unchanged | Same formula on shared core fields |
 | `v0.8` default board | `83 / 100` measured, scaled to `100` | `83 / 100` shared baseline until cutover gate |
 | `v0.8` full preview (`includeBundle2: true`) | Not applicable (`83 / 100`) | Up to `100 / 100` (`83 + 11 + 6`) |
-| `Exact` division | Never (0/9) | Eligible when all 9 criteria pass |
-| Orthogonal UI badges | Omitted (uncluttered) | Shown when verified metadata is present |
+| `Exact` division | Ineligible | Eligible when all 9 criteria pass |
+| Additional labels | Unavailable | Shown when verified metadata is present |
 
 ---
 
@@ -221,10 +216,10 @@ One file per GPU/rank (`rank-0.json` through `rank-15.json`, max 16, strict rege
 
 `provisionalIndex(run, "0.8")` remains strictly on the `83 / 100` shared denominator even when early `bundle/2` receipts are published, preventing `/100` and `/83` rows from silently mixing on one board.
 
-`canActivateFullV08(runs)` in [`lib/receipt-index.ts`](../lib/receipt-index.ts) checks all three gate conditions:
+`canActivateFullV08(runs)` in [`lib/receipt-index.ts`](../lib/receipt-index.ts) evaluates these conditions. The caller supplies the objection count. The website reports dataset coverage and leaves the objection check to maintainers.
 
 1. At least **3 independent submitters** with ranked, non-hidden, non-example `bundle/2` runs scoring `measuredMax === 100`.
 2. At least **5** qualifying `bundle/2` runs spanning both `Exact (Unpruned)` and `Approximate / Pruned`.
 3. **0** open math or telemetry objections from the RFC window.
 
-Activating the `100 / 100` default board after `canActivateFullV08` reports `ready: true` is an explicit maintainer change, not a silent automatic switch.
+Maintainers must explicitly approve and implement a change to the shared baseline.
