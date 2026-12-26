@@ -154,29 +154,49 @@ def _r3(val):
     return round(float(val), 3) if val is not None and math.isfinite(val) else None
 
 
-def _lane_rates(results, max_tokens):
-    """End-to-end output rates only for complete, concurrently decoding streams."""
+def _lane_diagnostics(results, max_tokens):
+    """Keep queueing in the wall rate. Measure output overlap independently."""
     if len(results) < 2 or any(
         not r or r["truncated"] or r["malformed_sse_lines"]
-        or not r["completion_tokens"] or r["completion_tokens"] > max_tokens
         for r in results
     ):
-        return None
-    if max(r["first_delta_s"] for r in results) >= min(r["last_delta_s"] for r in results):
-        return None
-    rates = [_r3(r["completion_tokens"] / r["wall_s"]) for r in results]
-    return rates if all(rates) else None
+        return {}
+    # Half-open intervals avoid double counting adjacent output windows.
+    windows = [(r["first_delta_s"], r["last_delta_s"]) for r in results]
+    peak = None
+    if all(start < end for start, end in windows):
+        peak = max(sum(a <= start < b for a, b in windows) for start, _ in windows)
+    counts = [r["completion_tokens"] for r in results]
+    rates = None
+    if all(type(n) is int and 0 < n <= max_tokens for n in counts):
+        rates = [_r3(r["completion_tokens"] / r["wall_s"]) for r in results]
+    return {
+        "lane_ttft_ms": [_r3(r["ttft_ms"]) for r in results],
+        "lane_wall_s": [_r3(r["wall_s"]) for r in results],
+        "lane_completion_tokens": counts if rates else None,
+        "lane_tps": rates if rates and all(rates) else None,
+        "peak_output_lanes": peak,
+    }
 
 
 def lane_fairness(staggered):
     if not staggered.get("available"):
         return {"status": staggered.get("status", "unavailable")}
-    rates = [r.get("lane_tps") for r in staggered["repeats"]]
-    if not rates or not all(rates):
+    repeats = staggered["repeats"]
+    if not repeats or not all(r.get("lane_ttft_ms") for r in repeats):
         return {"status": "unavailable"}
+    summary = {
+        "status": "partial",
+        "peak_output_lanes": [r["peak_output_lanes"] for r in repeats],
+        "lane_ttft_median_ms": [_r3(statistics.median(col)) for col in
+                                zip(*(r["lane_ttft_ms"] for r in repeats))],
+    }
+    rates = [r.get("lane_tps") for r in repeats]
+    if not all(rates):
+        return summary
     floors = [percentile(row, 10) for row in rates]
     ratios = [percentile(row, 90) / floor for row, floor in zip(rates, floors)]
-    return {"status": "measured", "p10_tps": _r3(statistics.median(floors)),
+    return {**summary, "status": "measured", "p10_tps": _r3(statistics.median(floors)),
             "p90_over_p10": _r3(statistics.median(ratios))}
 
 
@@ -206,8 +226,10 @@ def _next_tool_call(url, payload, timeout):
     if (stream["malformed_sse_lines"] or finish not in ("tool_calls", "stop")
             or not call_id or name != "read_page" or json.loads(args) != {}):
         raise ValueError("incomplete tool call")
-    return _r3(first), {"id": call_id, "type": "function",
-                        "function": {"name": name, "arguments": args}}
+    timing = {"first_delta_ms": _r3(stream["ttft_ms"]), "function_ms": _r3(first),
+              "complete_ms": _r3(stream["wall_s"] * 1000)}
+    return timing, {"id": call_id, "type": "function",
+                    "function": {"name": name, "arguments": args}}
 
 
 def probe_tool_latency(base_url, model, timeout=60):
@@ -225,9 +247,9 @@ def probe_tool_latency(base_url, model, timeout=60):
     try:
         url = normalize_openai_base_url(base_url) + "/chat/completions"
         for turn in range(6):
-            ms, call = _next_tool_call(url, payload, timeout)
+            timing, call = _next_tool_call(url, payload, timeout)
             if turn:
-                samples.append(ms)
+                samples.append(timing)
             if turn < 5:
                 messages.extend([
                     {"role": "assistant", "tool_calls": [call]},
@@ -237,8 +259,9 @@ def probe_tool_latency(base_url, model, timeout=60):
     except Exception as exc:
         return {"status": "unavailable", "failed_turn": turn + 1,
                 "reason": type(exc).__name__}
-    return {"status": "measured", "append_ms": samples,
-            "median_ms": statistics.median(samples), "worst_ms": max(samples)}
+    times = [s["function_ms"] for s in samples]
+    return {"status": "measured", "append_ms": times, "turns": samples,
+            "median_ms": statistics.median(times), "worst_ms": max(times)}
 
 
 def recompute_staggered_summary(repeats_list, expected_streams):
@@ -367,7 +390,7 @@ def probe_staggered_c4(
         repeat_entries.append({
             "repeat": rep,
             "streams_ok": len(ok_res),
-            "lane_tps": _lane_rates(results, int(max_tokens)),
+            **_lane_diagnostics(results, int(max_tokens)),
             "streams_err": int(streams) - len(ok_res),
             "wall_s": _r3(rep_wall),
             "max_gap_ms": _r3(max(all_itls)) if all_itls else None,

@@ -581,6 +581,10 @@ class ActiveProbesTests(unittest.TestCase):
             _stop_mock_server(srv, t)
         self.assertEqual(result["status"], "measured")
         self.assertEqual(len(result["append_ms"]), 5)
+        self.assertEqual([t["function_ms"] for t in result["turns"]], result["append_ms"])
+        for timing in result["turns"]:
+            self.assertLessEqual(timing["first_delta_ms"], timing["function_ms"])
+            self.assertLessEqual(timing["function_ms"], timing["complete_ms"])
         self.assertEqual(result["median_ms"], sorted(result["append_ms"])[2])
         self.assertEqual(result["worst_ms"], max(result["append_ms"]))
         self.assertNotIn("call-", json.dumps(result))
@@ -597,19 +601,26 @@ class ActiveProbesTests(unittest.TestCase):
             result = probes_v2.probe_tool_latency("http://localhost", "demo")
         self.assertEqual(result, {"status": "unavailable", "failed_turn": 3, "reason": "ValueError"})
 
-    def test_lane_rates_require_concurrent_complete_streams(self):
-        streams = [dict(first_delta_s=i, last_delta_s=5, wall_s=5, completion_tokens=n,
+    def test_lane_rates_preserve_serial_and_partial_overlap(self):
+        streams = [dict(first_delta_s=i, last_delta_s=5, wall_s=5, ttft_ms=i*100, completion_tokens=n,
                         truncated=False, malformed_sse_lines=0) for i, n in enumerate([50, 50, 100, 100])]
-        rates = probes_v2._lane_rates(streams, 100)
-        self.assertEqual(rates, [10, 10, 20, 20])
-        probe = {"available": True, "repeats": [{"lane_tps": rates}]}
-        self.assertEqual(probes_v2.lane_fairness(probe),
-                         {"status": "measured", "p10_tps": 10, "p90_over_p10": 2})
+        probe = {"available": True, "repeats": []}
+        for duration in (1, 2, 4):
+            repeat = probes_v2._lane_diagnostics(
+                [dict(r, last_delta_s=i + duration) for i, r in enumerate(streams)], 100)
+            self.assertEqual(repeat["lane_tps"], [10, 10, 20, 20])
+            probe["repeats"].append(repeat)
+        self.assertEqual(probes_v2.lane_fairness(probe), {
+            "status": "measured", "p10_tps": 10, "p90_over_p10": 2,
+            "peak_output_lanes": [1, 2, 4], "lane_ttft_median_ms": [0, 100, 200, 300]})
         self.assertEqual(probes_v2.lane_fairness({"status": "skipped"})["status"], "skipped")
-        for change in ({"completion_tokens": None}, {"truncated": True}, {"last_delta_s": 3},
-                       {"malformed_sse_lines": 1}, {"completion_tokens": 101}, {"completion_tokens": 10**400}):
-            self.assertIsNone(probes_v2._lane_rates([{**streams[0], **change}, *streams[1:]], 100))
-        probe["repeats"].append({"lane_tps": None})
+        for count in (None, 0, True, 101, 10**400):
+            row = probes_v2._lane_diagnostics([dict(streams[0], completion_tokens=count), *streams[1:]], 100)
+            self.assertIsNone(row["lane_tps"])
+            self.assertEqual(probes_v2.lane_fairness({"available": True,"repeats": [row]})["status"], "partial")
+        for change in ({"truncated": True}, {"malformed_sse_lines": 1}):
+            self.assertFalse(probes_v2._lane_diagnostics([{**streams[0], **change}, *streams[1:]], 100))
+        probe["repeats"].append({})
         self.assertEqual(probes_v2.lane_fairness(probe)["status"], "unavailable")
 
     def test_staggered_c4_probe_and_skips(self):
@@ -637,6 +648,7 @@ class ActiveProbesTests(unittest.TestCase):
             self.assertEqual(res["status"], "measured")
             self.assertTrue(res["available"])
             self.assertEqual(len(res["repeats"]), 3)
+            self.assertEqual(probes_v2.lane_fairness(res)["status"], "measured")
             self.assertIsNotNone(res["max_gap_ms"])
             self.assertGreaterEqual(res["max_gap_ms_worst"], res["max_gap_ms"])
             self.assertIsNotNone(res["p99_itl_ms"])

@@ -798,13 +798,17 @@ def cmd_run(args):
             lanes = probes_v2.lane_fairness(staggered_probe)
             latency = ({"status": "skipped"} if getattr(args, "skip_tool_latency", False)
                        else probes_v2.probe_tool_latency(args.base_url, served))
-            prov["agent_diagnostics"] = {"schema_version": 1, "tool_latency": latency, "lane_fairness": lanes}
+            prov["agent_diagnostics"] = {"schema_version": 2, "tool_latency": latency, "lane_fairness": lanes}
             tool_text = latency["status"]
             if tool_text == "measured":
                 tool_text = f"median {latency['median_ms']:.1f} ms, worst {latency['worst_ms']:.1f} ms (5 turns)"
             lane_text = lanes["status"]
             if lane_text == "measured":
                 lane_text = f"p10 {lanes['p10_tps']:.2f} tok/s, p90/p10 {lanes['p90_over_p10']:.2f}x"
+            if "lane_ttft_median_ms" in lanes:
+                waits = ", ".join(f"{ms / 1000:.2f}" for ms in lanes["lane_ttft_median_ms"])
+                peaks = "/".join(str(n) if n is not None else "?" for n in lanes["peak_output_lanes"])
+                lane_text += f", median TTFT by lane (s) [{waits}], peak output lanes by repeat {peaks}"
             print(f"Unscored tool latency: {tool_text}\nUnscored C4 lane fairness: {lane_text}", file=sys.stderr)
         else:
             smoothness_skip_reason = "dry run"
