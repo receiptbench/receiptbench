@@ -1,4 +1,4 @@
-"""Comprehensive tests for ReceiptBench CLI 0.4.0 and receiptbench-bundle/2.
+"""Comprehensive tests for ReceiptBench CLI 0.4.x and receiptbench-bundle/2.
 
 All tests are CPU-only, deterministic, use only loopback HTTP servers (127.0.0.1:0)
 and mock subprocess probes (never invoking real GPU tools or external network calls).
@@ -405,7 +405,7 @@ def _build_full_bundle2(
 
 class VersionAndPinTests(unittest.TestCase):
     def test_version_and_bundle_format(self):
-        self.assertEqual(receiptbench.__version__, "0.4.0")
+        self.assertEqual(receiptbench.__version__, "0.4.1")
         self.assertEqual(BUNDLE_FORMAT, "receiptbench-bundle/2")
         self.assertEqual(BUNDLE_FORMAT_V1, "receiptbench-bundle/1")
         self.assertEqual(SUPPORTED_BUNDLE_FORMATS, ("receiptbench-bundle/1", "receiptbench-bundle/2"))

@@ -1,4 +1,4 @@
-"""ReceiptBench CLI 0.4.0 (bundle/2) active probes over /v1/chat/completions.
+"""ReceiptBench CLI 0.4.x (bundle/2) active probes over /v1/chat/completions.
 
 All probes are pure Python stdlib, deterministic given a salt, fail-soft (never
 crash a Certified run on an unsupported or text-only server), and never fabricate

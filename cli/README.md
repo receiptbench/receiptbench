@@ -1,7 +1,7 @@
 # receiptbench CLI
 
 ```
-python -m pip install --upgrade "receiptbench[hub]==0.4.0"
+python -m pip install --upgrade "receiptbench[hub]==0.4.1"
 receiptbench versions
 receiptbench run --submit
 ```
@@ -51,7 +51,7 @@ Optional precision & environmental flags:
 - `--start-state {cold,warm}`: self-reported machine thermal state before ReceiptBench begins warmup.
 - `--skip-prefix-replay` / `--skip-fidelity-probe`: skip the optional ~15s 32K prefix-cache replay or ~2s teacher-forced NLL probe.
 
-## CLI 0.4.0 (`receiptbench-bundle/2`)
+## CLI 0.4.1 (`receiptbench-bundle/2`)
 
 Starting in `0.4.0`, `receiptbench run` writes signed `receiptbench-bundle/2` archives while keeping the pinned `sparklab` and `tool-eval-bench` commits unchanged. `receiptbench validate` and the submission bot continue to accept legacy `receiptbench-bundle/1` archives.
 
