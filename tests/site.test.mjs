@@ -10,7 +10,8 @@ import { inferDivision, resolveDivision } from "../lib/divisions.ts";
 import { hardwareKey, hardwareLabel } from "../lib/hardware.ts";
 import { formatV08Pending, markdownCell, markdownReceipt, postText } from "../lib/share.ts";
 import { median, reference, range } from "../lib/stats.ts";
-import { compareHref, livePins, receiptCompareHref, viewHref } from "../lib/board.ts";
+import { compareHref, livePins, receiptCompareHref, ref, viewHref } from "../lib/board.ts";
+import { EXAMPLE_RUNS } from "../lib/examples.ts";
 import {
   canActivateFullV08, contextCredit, CURRENT_INDEX, extractBundle2Telemetry, hypCredit, INDEX_MAX, INDEX_PARTS, INDEX_VERSIONS, indexMax, indexParts,
   indexPending, isBundle2Run, isIndexVersion, logDimCredit, maxDeviationPct, provisionalIndex, scoredParts, scoreV8,
@@ -1960,6 +1961,11 @@ test("mixed-case repositories share one selectable family without dropping runs"
 });
 
 test("run picker and leaderboard support the same setup aliases and distinguish similar runs", () => {
+  for (const sample of EXAMPLE_RUNS) {
+    const id = ref(sample);
+    assert.equal(id, "#" + sample.run_id);
+    assert.deepEqual(EXAMPLE_RUNS.filter(r => matchesSearch(r, id)), [sample]);
+  }
   const a = { ...timedRun(6), model_repo: "org/DeepSeek-V4.1-Flash", hardware: { hardware_class: "spark-2x" } };
   a.metrics.c1_draftable_toks = 88.38;
   const b = { ...a, pr: 7, metrics: { ...a.metrics, c1_draftable_toks: 84.4 }, model_revision: "b".repeat(40) };
@@ -1970,6 +1976,8 @@ test("run picker and leaderboard support the same setup aliases and distinguish 
   assert.equal(runVariants([a,{...b, metrics:a.metrics}])(a), "rev aaaaaaaa");
   assert.ok(matchesSearch(a, "2x Spark @alice 88.38"));
   assert.ok(matchesSearch(b, "deepseek bbbbbb #7"));
+  assert.equal(ref(b), "#7");
+  assert.equal(ref({ ...b, pr: undefined, run_id: "12345678-1111-4333-8444-123456789012" }), "#12345678");
   assert.equal(matchesSearch(a,"#7"),false);
   assert.equal(matchesSearch(b,"88.38"),false);
 });

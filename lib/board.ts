@@ -189,7 +189,7 @@ export function modelOptions(runs: Run[], selected = "") {
   }
   return [...labels.values()].sort();
 }
-export const ref = (r: Run) => "#" + (r.pr ?? r.run_id.slice(0, 8));
+export const ref = (r: Run) => "#" + (r.pr ?? (r.example ? r.run_id : r.run_id.slice(0, 8)));
 // Keep duplicate recipes distinguishable across the board and Compare, even after filtering.
 export function runVariants(runs: Run[]) {
   const counts = new Map<string, number>();
